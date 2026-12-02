@@ -210,6 +210,61 @@ func TestTiKVUpgradePolicy(t *testing.T) {
 	}
 }
 
+func TestTiKVWorkerUpgradePolicy(t *testing.T) {
+	cases := []struct {
+		desc       string
+		policy     v1alpha1.UpgradePolicy
+		pd         *v1alpha1.PDGroup
+		canUpgrade bool
+	}{
+		{
+			desc:   "default, pd is not upgraded",
+			policy: v1alpha1.UpgradePolicyDefault,
+			pd:     fakeGroup[scope.PDGroup]("pd", defaultCluster, expectedVersion, previousVersion),
+		},
+		{
+			desc:   "default, pd is not healthy",
+			policy: v1alpha1.UpgradePolicyDefault,
+			pd:     fakeUnhealthyGroup[scope.PDGroup]("pd", defaultCluster, expectedVersion, expectedVersion),
+		},
+		{
+			desc:       "default, pd is upgraded",
+			policy:     v1alpha1.UpgradePolicyDefault,
+			pd:         fakeGroup[scope.PDGroup]("pd", defaultCluster, expectedVersion, expectedVersion),
+			canUpgrade: true,
+		},
+		{
+			desc:       "implicit default, pd is upgraded",
+			pd:         fakeGroup[scope.PDGroup]("pd", defaultCluster, expectedVersion, expectedVersion),
+			canUpgrade: true,
+		},
+		{
+			desc:       "no constraints, pd is not upgraded",
+			policy:     v1alpha1.UpgradePolicyNoConstraints,
+			pd:         fakeGroup[scope.PDGroup]("pd", defaultCluster, expectedVersion, previousVersion),
+			canUpgrade: true,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.desc, func(tt *testing.T) {
+			worker := runtime.FromTiKVWorkerGroup(&v1alpha1.TiKVWorkerGroup{})
+			worker.SetName("worker")
+			worker.SetCluster(defaultCluster)
+			worker.SetVersion(expectedVersion)
+			worker.SetStatusVersion(previousVersion)
+
+			testUpgradePolicy[scope.TiKVWorkerGroup](
+				tt,
+				c.desc,
+				[]client.Object{c.pd},
+				c.policy,
+				runtime.ToTiKVWorkerGroup(worker),
+				c.canUpgrade,
+			)
+		})
+	}
+}
+
 func TestTiProxyUpgradePolicy(t *testing.T) {
 	cases := []struct {
 		desc       string
