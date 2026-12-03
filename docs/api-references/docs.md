@@ -3119,6 +3119,36 @@ map[string]string
 </tr>
 <tr>
 <td>
+<code>affinity</code></br>
+<em>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#affinity-v1-core">
+Kubernetes core/v1.Affinity
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>Affinity of the TidbMonitor pods.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>topologySpreadConstraints</code></br>
+<em>
+<a href="#topologyspreadconstraint">
+[]TopologySpreadConstraint
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>TopologySpreadConstraints describes how TidbMonitor pods ought to spread across topology
+domains. Each constraint uses <code>whenUnsatisfiable: DoNotSchedule</code> and targets pods within the
+same monitor shard (auto-generated labelSelector). All topologySpreadConstraints are ANDed.</p>
+</td>
+</tr>
+<tr>
+<td>
 <code>kubePrometheusURL</code></br>
 <em>
 string
@@ -28208,6 +28238,36 @@ map[string]string
 </tr>
 <tr>
 <td>
+<code>affinity</code></br>
+<em>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#affinity-v1-core">
+Kubernetes core/v1.Affinity
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>Affinity of the TidbMonitor pods.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>topologySpreadConstraints</code></br>
+<em>
+<a href="#topologyspreadconstraint">
+[]TopologySpreadConstraint
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>TopologySpreadConstraints describes how TidbMonitor pods ought to spread across topology
+domains. Each constraint uses <code>whenUnsatisfiable: DoNotSchedule</code> and targets pods within the
+same monitor shard (auto-generated labelSelector). All topologySpreadConstraints are ANDed.</p>
+</td>
+</tr>
+<tr>
+<td>
 <code>kubePrometheusURL</code></br>
 <em>
 string
@@ -28739,7 +28799,8 @@ NGMonitoringStatus
 (<em>Appears on:</em>
 <a href="#componentspec">ComponentSpec</a>, 
 <a href="#dmclusterspec">DMClusterSpec</a>, 
-<a href="#tidbclusterspec">TidbClusterSpec</a>)
+<a href="#tidbclusterspec">TidbClusterSpec</a>, 
+<a href="#tidbmonitorspec">TidbMonitorSpec</a>)
 </p>
 <p>
 <p>TopologySpreadConstraint specifies how to spread matching pods among the given topology.

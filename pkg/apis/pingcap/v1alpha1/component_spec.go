@@ -445,6 +445,33 @@ func (a *componentAccessorImpl) TopologySpreadConstraints() []corev1.TopologySpr
 		tscs = a.ComponentSpec.TopologySpreadConstraints
 	}
 
+	var baseLabels label.Label
+	switch a.kind {
+	case TiDBClusterKind:
+		baseLabels = label.New()
+	case DMClusterKind:
+		baseLabels = label.NewDM()
+	case TiDBNGMonitoringKind:
+		baseLabels = label.NewTiDBNGMonitoring()
+	case TiDBDashboardKind:
+		baseLabels = label.NewTiDBDashboard()
+	}
+
+	// DM Discovery component has a special naming convention: "-dm" suffix is added to the instance label
+	instanceLabelVal := a.name
+	if a.component == DMDiscoveryMemberType {
+		instanceLabelVal = a.name + "-dm"
+	}
+
+	return buildPodTopologySpreadConstraints(tscs, baseLabels, getComponentLabelValue(a.component), instanceLabelVal)
+}
+
+func buildPodTopologySpreadConstraints(
+	tscs []TopologySpreadConstraint,
+	baseLabels label.Label,
+	componentLabelVal string,
+	instanceLabelVal string,
+) []corev1.TopologySpreadConstraint {
 	if len(tscs) == 0 {
 		return nil
 	}
@@ -462,35 +489,19 @@ func (a *componentAccessorImpl) TopologySpreadConstraints() []corev1.TopologySpr
 			ptsc.MaxSkew = tsc.MaxSkew
 		}
 
-		componentLabelVal := getComponentLabelValue(a.component)
-		// The label selector is built from the base labels of the kind this component belongs to.
-		var l label.Label
-		switch a.kind {
-		case TiDBClusterKind:
-			l = label.New()
-		case DMClusterKind:
-			l = label.NewDM()
-		case TiDBNGMonitoringKind:
-			l = label.NewTiDBNGMonitoring()
-		case TiDBDashboardKind:
-			l = label.NewTiDBDashboard()
-		}
+		l := baseLabels.Copy()
+		compVal := componentLabelVal
 		if v, ok := tsc.MatchLabels[label.ComponentLabelKey]; ok {
-			componentLabelVal = v
+			compVal = v
 		}
-		l[label.ComponentLabelKey] = componentLabelVal
+		l[label.ComponentLabelKey] = compVal
 
-		// DM Discovery component has a special naming convention: "-dm" suffix is added to the instance label
-		var instanceLabelVal string
-		if a.component == DMDiscoveryMemberType {
-			instanceLabelVal = a.name + "-dm"
-		} else {
-			instanceLabelVal = a.name
-		}
+		instVal := instanceLabelVal
 		if v, ok := tsc.MatchLabels[label.InstanceLabelKey]; ok {
-			instanceLabelVal = v
+			instVal = v
 		}
-		l[label.InstanceLabelKey] = instanceLabelVal
+		l[label.InstanceLabelKey] = instVal
+
 		ptsc.LabelSelector = &metav1.LabelSelector{
 			MatchLabels: map[string]string(l),
 		}

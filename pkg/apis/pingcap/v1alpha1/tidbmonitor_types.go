@@ -122,6 +122,18 @@ type TidbMonitorSpec struct {
 	// +optional
 	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
 
+	// Affinity of the TidbMonitor pods.
+	// +optional
+	Affinity *corev1.Affinity `json:"affinity,omitempty"`
+
+	// TopologySpreadConstraints describes how TidbMonitor pods ought to spread across topology
+	// domains. Each constraint uses `whenUnsatisfiable: DoNotSchedule` and targets pods within the
+	// same monitor shard (auto-generated labelSelector). All topologySpreadConstraints are ANDed.
+	// +optional
+	// +listType=map
+	// +listMapKey=topologyKey
+	TopologySpreadConstraints []TopologySpreadConstraint `json:"topologySpreadConstraints,omitempty"`
+
 	// kubePrometheusURL is where tidb-monitoring get the  common metrics of kube-prometheus.
 	// Ref: https://github.com/coreos/kube-prometheus
 	// +optional
