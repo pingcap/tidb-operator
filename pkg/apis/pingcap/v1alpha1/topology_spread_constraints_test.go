@@ -208,6 +208,41 @@ func TestTopologySpreadConstraintsMatchLabels(t *testing.T) {
 	}))
 }
 
+func TestTidbMonitorPodTopologySpreadConstraints(t *testing.T) {
+	g := NewGomegaWithT(t)
+
+	empty := &TidbMonitor{ObjectMeta: metav1.ObjectMeta{Name: "tm"}}
+	g.Expect(empty.PodTopologySpreadConstraints("tm")).To(BeNil())
+
+	tm := &TidbMonitor{
+		ObjectMeta: metav1.ObjectMeta{Name: "tm"},
+		Spec: TidbMonitorSpec{
+			TopologySpreadConstraints: topologySpreadConstraintsForTest(),
+		},
+	}
+
+	// Shard 0 uses the monitor name; subsequent shards use "<name>-shard-N".
+	for _, instanceName := range []string{"tm", "tm-shard-1"} {
+		ptscs := tm.PodTopologySpreadConstraints(instanceName)
+		expectedLabels := map[string]string(label.NewMonitor().Instance(instanceName).Monitor())
+
+		g.Expect(ptscs).To(HaveLen(2))
+		g.Expect(ptscs[0].MaxSkew).To(Equal(int32(1)))
+		g.Expect(ptscs[0].TopologyKey).To(Equal("topology.kubernetes.io/zone"))
+		g.Expect(ptscs[0].WhenUnsatisfiable).To(Equal(corev1.DoNotSchedule))
+		g.Expect(ptscs[0].MinDomains).To(BeNil())
+		g.Expect(ptscs[0].NodeAffinityPolicy).To(BeNil())
+		g.Expect(ptscs[0].LabelSelector.MatchLabels).To(Equal(expectedLabels))
+
+		g.Expect(ptscs[1].MaxSkew).To(Equal(int32(2)))
+		g.Expect(ptscs[1].TopologyKey).To(Equal("kubernetes.io/hostname"))
+		g.Expect(ptscs[1].WhenUnsatisfiable).To(Equal(corev1.DoNotSchedule))
+		g.Expect(ptscs[1].MinDomains).To(Equal(pointer.Int32Ptr(3)))
+		g.Expect(ptscs[1].NodeAffinityPolicy).To(Equal(ptrNodeInclusionPolicy(corev1.NodeInclusionPolicyHonor)))
+		g.Expect(ptscs[1].LabelSelector.MatchLabels).To(Equal(expectedLabels))
+	}
+}
+
 func ptrNodeInclusionPolicy(p corev1.NodeInclusionPolicy) *corev1.NodeInclusionPolicy {
 	return &p
 }
