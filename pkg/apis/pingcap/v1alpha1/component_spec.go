@@ -463,12 +463,17 @@ func (a *componentAccessorImpl) TopologySpreadConstraints() []corev1.TopologySpr
 		}
 
 		componentLabelVal := getComponentLabelValue(a.component)
+		// The label selector is built from the base labels of the kind this component belongs to.
 		var l label.Label
 		switch a.kind {
 		case TiDBClusterKind:
 			l = label.New()
 		case DMClusterKind:
 			l = label.NewDM()
+		case TiDBNGMonitoringKind:
+			l = label.NewTiDBNGMonitoring()
+		case TiDBDashboardKind:
+			l = label.NewTiDBDashboard()
 		}
 		if v, ok := tsc.MatchLabels[label.ComponentLabelKey]; ok {
 			componentLabelVal = v
@@ -539,6 +544,8 @@ func getComponentLabelValue(c MemberType) string {
 		return label.DMWorkerLabelVal
 	case NGMonitoringMemberType:
 		return label.NGMonitorLabelVal
+	case TiDBDashboardMemberType:
+		return label.TiDBDashboardLabelVal
 	}
 	return ""
 }
