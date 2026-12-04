@@ -4,6 +4,10 @@
 # Also see rbac.create, controllerManager.serviceAccount, scheduler.create and controllerManager.clusterPermissions.
 clusterScoped: true
 
+# Enable read-only PTP allocation for newly created TiKV Pods on Azure Linux nodes.
+azureHypervPTP:
+  enabled: false
+
 # Also see clusterScoped and controllerManager.serviceAccount
 rbac:
   create: true
