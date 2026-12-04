@@ -1,0 +1,48 @@
+{{- if (.Values.azureHypervPTP).enabled }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: hyperv-ptp
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hyperv-ptp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hyperv-ptp
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/os: linux
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: device-plugin
+          # Upstream revision 0ae001198898ea589dc7b18546f1052d87ee611a.
+          image: docker.io/squat/generic-device-plugin@sha256:6fd8023741b24c0302a97153605ff77f4d55535a4b5a8b0c8502b208e8310525
+          args:
+            - --domain=devices.pingcap.com
+            - --device
+            - '{"name":"hyperv-ptp","groups":[{"count":16,"paths":[{"path":"/dev/ptp_hyperv","mountPath":"/dev/ptp_hyperv","type":"Device","permissions":"r"}]}]}'
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests: {cpu: 50m, memory: 10Mi}
+            limits: {cpu: 50m, memory: 20Mi}
+          volumeMounts:
+            - {name: ptp, mountPath: /dev/ptp_hyperv, readOnly: true}
+            # The plugin creates its registration endpoint alongside kubelet.sock.
+            - {name: kubelet, mountPath: /var/lib/kubelet/device-plugins}
+      volumes:
+        - name: ptp
+          hostPath: {path: /dev/ptp_hyperv, type: CharDevice}
+        - name: kubelet
+          hostPath: {path: /var/lib/kubelet/device-plugins, type: Directory}
+{{- end }}

@@ -1,4 +1,4 @@
-{{- if and ( .Values.admissionWebhook.create ) ( .Values.admissionWebhook.rbac.create ) }}
+{{- if and (or .Values.admissionWebhook.create (.Values.azureHypervPTP).enabled) .Values.admissionWebhook.rbac.create }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -22,6 +22,12 @@ metadata:
     app.kubernetes.io/component: admission-webhook
     helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+"  "_" }}
 rules:
+  {{- if (.Values.azureHypervPTP).enabled }}
+  - apiGroups: ["flowcontrol.apiserver.k8s.io"]
+    resources: ["flowschemas", "prioritylevelconfigurations"]
+    verbs: ["list", "watch"]
+  {{- end }}
+  {{- if .Values.admissionWebhook.create }}
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["get", "list", "watch", "create", "update", "delete"]
@@ -43,6 +49,7 @@ rules:
   - apiGroups: ["apps.pingcap.com"]
     resources: ["statefulsets"]
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  {{- end }}
 ---
 kind: ClusterRoleBinding
 apiVersion: rbac.authorization.k8s.io/v1
@@ -76,7 +83,11 @@ metadata:
     helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+"  "_" }}
 rules:
   - apiGroups: ["admission.tidb.pingcap.com"]
-    resources: ["admissionreviews", "mutatingreviews"]
+    {{- if .Values.admissionWebhook.create }}
+    resources: ["admissionreviews", "mutatingreviews"{{ if (.Values.azureHypervPTP).enabled }}, "hypervptpmutations"{{ end }}]
+    {{- else }}
+    resources: ["hypervptpmutations"]
+    {{- end }}
     verbs: ["create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
