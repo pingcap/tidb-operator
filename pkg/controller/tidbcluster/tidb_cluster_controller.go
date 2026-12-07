@@ -71,7 +71,7 @@ func NewController(deps *controller.Dependencies) *Controller {
 			mm.NewTiCDCMemberManager(deps, mm.NewTiCDCScaler(deps), mm.NewTiCDCUpgrader(deps), suspender, podVolumeModifier),
 			mm.NewTidbDiscoveryManager(deps),
 			mm.NewTidbClusterStatusManager(deps),
-			&tidbClusterConditionUpdater{},
+			NewTidbClusterConditionUpdater(),
 			deps.Recorder,
 		),
 		queue: workqueue.NewNamedRateLimitingQueue(

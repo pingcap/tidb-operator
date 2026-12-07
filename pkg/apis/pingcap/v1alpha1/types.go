@@ -500,6 +500,10 @@ const (
 	// - All TiKV stores are up.
 	// - All TiFlash stores are up.
 	TidbClusterReady TidbClusterConditionType = "Ready"
+
+	// TidbClusterInitialized indicates that this TidbCluster UID has reached Ready=True at least once.
+	// Once set to True, it stays True.
+	TidbClusterInitialized TidbClusterConditionType = "Initialized"
 )
 
 // The `Type` of the component condition

@@ -19,8 +19,10 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/pingcap/tidb-operator/pkg/apis/pingcap/v1alpha1"
 	utiltidbcluster "github.com/pingcap/tidb-operator/pkg/util/tidbcluster"
+	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestTidbClusterConditionUpdater_Ready(t *testing.T) {
@@ -493,6 +495,91 @@ func TestTidbClusterConditionUpdater_Ready(t *testing.T) {
 			if diff := cmp.Diff(tt.wantMessage, cond.Message); diff != "" {
 				t.Errorf("unexpected message (-want, +got): %s", diff)
 			}
+		})
+	}
+}
+
+func TestTidbClusterConditionUpdater_Initialized(t *testing.T) {
+	stable := &appsv1.StatefulSetStatus{
+		Replicas: 1, ReadyReplicas: 1, CurrentReplicas: 1, UpdatedReplicas: 1,
+		CurrentRevision: "stable", UpdateRevision: "stable",
+	}
+	cluster := &v1alpha1.TidbCluster{
+		ObjectMeta: metav1.ObjectMeta{UID: "cluster-uid"},
+		Spec: v1alpha1.TidbClusterSpec{
+			PD:   &v1alpha1.PDSpec{Replicas: 1},
+			TiKV: &v1alpha1.TiKVSpec{Replicas: 1},
+		},
+		Status: v1alpha1.TidbClusterStatus{
+			PD: v1alpha1.PDStatus{
+				StatefulSet: stable.DeepCopy(),
+				Members:     map[string]v1alpha1.PDMember{"pd-0": {Name: "pd-0", Health: true}},
+			},
+			TiKV: v1alpha1.TiKVStatus{
+				StatefulSet: stable.DeepCopy(),
+				Stores:      map[string]v1alpha1.TiKVStore{"1": {ID: "1", State: v1alpha1.TiKVStateUp}},
+			},
+		},
+	}
+	u := &tidbClusterConditionUpdater{}
+	t.Run("first Ready and subsequent outage", func(t *testing.T) {
+		tc := cluster.DeepCopy()
+		tc.Status.PD.Members = nil
+		tc.Status.PD.StatefulSet.ReadyReplicas = 0
+		require.NoError(t, u.Update(tc))
+		require.False(t, isReady(tc.Status))
+		require.Nil(t, utiltidbcluster.GetTidbClusterInitializedCondition(tc.Status))
+
+		tc.Status.PD = *cluster.Status.PD.DeepCopy()
+		require.NoError(t, u.Update(tc))
+		require.True(t, isReady(tc.Status))
+		initialized := utiltidbcluster.GetTidbClusterInitializedCondition(tc.Status)
+		require.NotNil(t, initialized)
+		require.Equal(t, v1.ConditionTrue, initialized.Status)
+		require.Equal(t, utiltidbcluster.ClusterWasReady, initialized.Reason)
+		initialized.LastTransitionTime = metav1.Unix(100, 0)
+		initialized.LastUpdateTime = metav1.Unix(110, 0)
+		tc.Status.Conditions = []v1alpha1.TidbClusterCondition{
+			*utiltidbcluster.GetTidbClusterReadyCondition(tc.Status), *initialized,
+		}
+
+		tc.Status.TiKV.Stores = nil
+		tc.Status.TiKV.StatefulSet.ReadyReplicas = 0
+		for i := 0; i < 2; i++ {
+			require.NoError(t, u.Update(tc))
+			require.False(t, isReady(tc.Status))
+			require.Equal(t, initialized, utiltidbcluster.GetTidbClusterInitializedCondition(tc.Status))
+		}
+	})
+
+	t.Run("legacy Ready immediately before rollout", func(t *testing.T) {
+		tc := cluster.DeepCopy()
+		u.updateReadyCondition(tc)
+		require.True(t, isReady(tc.Status))
+		require.Nil(t, utiltidbcluster.GetTidbClusterInitializedCondition(tc.Status))
+		tc.Status.PD.StatefulSet.UpdateRevision = "rolling"
+		tc.Status.PD.StatefulSet.UpdatedReplicas = 0
+
+		require.NoError(t, u.Update(tc))
+		require.False(t, isReady(tc.Status))
+		initialized := utiltidbcluster.GetTidbClusterInitializedCondition(tc.Status)
+		require.NotNil(t, initialized)
+		require.Equal(t, v1.ConditionTrue, initialized.Status)
+		require.Equal(t, utiltidbcluster.ClusterWasReady, initialized.Reason)
+	})
+
+	for _, status := range []v1.ConditionStatus{v1.ConditionFalse, v1.ConditionUnknown} {
+		t.Run("repair "+string(status), func(t *testing.T) {
+			tc := cluster.DeepCopy()
+			tc.Status.Conditions = []v1alpha1.TidbClusterCondition{
+				{Type: v1alpha1.TidbClusterInitialized, Status: status},
+			}
+			require.NoError(t, u.Update(tc))
+			require.True(t, isReady(tc.Status))
+			initialized := utiltidbcluster.GetTidbClusterInitializedCondition(tc.Status)
+			require.NotNil(t, initialized)
+			require.Equal(t, v1.ConditionTrue, initialized.Status)
+			require.Equal(t, utiltidbcluster.ClusterWasReady, initialized.Reason)
 		})
 	}
 }
