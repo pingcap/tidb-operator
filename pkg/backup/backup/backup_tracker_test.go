@@ -18,6 +18,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"path"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -1454,5 +1456,51 @@ func TestDoubleCheckCommandChangeReset(t *testing.T) {
 	// Check flag is cleared after correction
 	if dep.inconsistencyDetected {
 		t.Error("Expected inconsistencyDetected to be false after correction")
+	}
+}
+
+func TestDoRefreshLogBackupStateDoesNotMutateBackup(t *testing.T) {
+	for _, updateErr := range []error{nil, errors.New("update failed")} {
+		name := "success"
+		if updateErr != nil {
+			name = "update_error"
+		}
+		t.Run(name, func(t *testing.T) {
+			checkpointKey := path.Join(streamKeyPrefix, taskCheckpointPath, "log-backup")
+			infoKey := path.Join(streamKeyPrefix, taskInfoPath, "log-backup")
+			ckData := make([]byte, 8)
+			binary.BigEndian.PutUint64(ckData, 300)
+			client := &mockPDEtcdClient{
+				getResponse: map[string][]*pdapi.KeyValue{
+					infoKey:       {{Key: infoKey, Value: []byte("task")}},
+					checkpointKey: {{Key: checkpointKey, Value: ckData}},
+				},
+			}
+			backup := &v1alpha1.Backup{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "log-backup"},
+				Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, LogSubcommand: v1alpha1.LogStartCommand},
+				Status:     v1alpha1.BackupStatus{Phase: v1alpha1.BackupRunning, LogCheckpointTs: "100"},
+			}
+			original := backup.DeepCopy()
+			dep := &trackDepends{etcdClient: client}
+			var gotCheckpoint string
+			bt := &backupTracker{
+				statusUpdater: &mockStatusUpdater{updateFunc: func(target *v1alpha1.Backup, _ *v1alpha1.BackupCondition, status *controller.BackupUpdateStatus) error {
+					target.Status.LogCheckpointTs = "mutated"
+					if status != nil && status.LogCheckpointTs != nil {
+						gotCheckpoint = *status.LogCheckpointTs
+					}
+					return updateErr
+				}},
+			}
+
+			bt.doRefreshLogBackupState(backup, dep)
+			if gotCheckpoint != "300" {
+				t.Fatalf("expected checkpoint 300, got %q", gotCheckpoint)
+			}
+			if !reflect.DeepEqual(original, backup) {
+				t.Fatalf("expected original backup not to be mutated, got %+v", backup.Status)
+			}
+		})
 	}
 }

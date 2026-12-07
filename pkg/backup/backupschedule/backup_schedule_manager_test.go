@@ -26,6 +26,7 @@ import (
 	"github.com/pingcap/tidb-operator/pkg/apis/pingcap/v1alpha1"
 	"github.com/pingcap/tidb-operator/pkg/backup/constants"
 	"github.com/pingcap/tidb-operator/pkg/controller"
+	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -150,6 +151,68 @@ func TestManager(t *testing.T) {
 	err = m.Sync(bs)
 	g.Expect(err).Should(BeNil())
 	helper.checkBacklist(bs.Namespace, 2, true)
+}
+
+func TestScheduleWaitsForSameBackupAcrossCronTicks(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.close)
+	manager := NewBackupScheduleManager(h.deps).(*backupScheduleManager)
+	now := time.Date(2026, 12, 7, 1, 0, 0, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	schedule := &v1alpha1.BackupSchedule{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "ns", Name: "readiness-schedule",
+			CreationTimestamp: metav1.NewTime(now.Add(-time.Hour)),
+		},
+		Spec: v1alpha1.BackupScheduleSpec{
+			Schedule: "0 * * * *",
+			BackupTemplate: v1alpha1.BackupSpec{
+				Mode: v1alpha1.BackupModeSnapshot,
+				BR:   &v1alpha1.BRConfig{Cluster: "db"},
+			},
+		},
+	}
+	require.NoError(t, manager.Sync(schedule))
+	backups := h.checkBacklist(schedule.Namespace, 1, false)
+	waiting := backups.Items[0].DeepCopy()
+	lastBackupTime := schedule.Status.LastBackupTime.DeepCopy()
+	require.Equal(t, waiting.Name, schedule.Status.LastBackup)
+	require.Empty(t, waiting.Status.Conditions)
+
+	// A Backup waiting on initialization has neither a scheduled nor a terminal condition.
+	for range 3 {
+		now = now.Add(time.Hour)
+		err := manager.Sync(schedule)
+		require.True(t, controller.IsRequeueError(err), "got %v", err)
+		require.Equal(t, waiting.Name, schedule.Status.LastBackup)
+		require.Equal(t, lastBackupTime, schedule.Status.LastBackupTime)
+		h.checkBacklist(schedule.Namespace, 1, false)
+	}
+
+	v1alpha1.UpdateBackupCondition(&waiting.Status, &v1alpha1.BackupCondition{
+		Type: v1alpha1.BackupComplete, Status: v1.ConditionTrue,
+	})
+	h.updateBackup(waiting)
+	require.NoError(t, manager.Sync(schedule))
+	backups = h.checkBacklist(schedule.Namespace, 2, false)
+	require.NotEqual(t, waiting.Name, schedule.Status.LastBackup)
+	if backups.Items[0].Name == waiting.Name {
+		waiting = backups.Items[1].DeepCopy()
+	} else {
+		waiting = backups.Items[0].DeepCopy()
+	}
+	require.Equal(t, waiting.Name, schedule.Status.LastBackup)
+
+	for _, condition := range []v1alpha1.BackupConditionType{v1alpha1.BackupScheduled, v1alpha1.BackupFailed} {
+		v1alpha1.UpdateBackupCondition(&waiting.Status, &v1alpha1.BackupCondition{
+			Type: condition, Status: v1.ConditionTrue,
+		})
+	}
+	h.updateBackup(waiting)
+	now = now.Add(time.Hour)
+	require.NoError(t, manager.Sync(schedule))
+	require.NotEqual(t, waiting.Name, schedule.Status.LastBackup)
+	h.checkBacklist(schedule.Namespace, 3, false)
 }
 
 func TestMultiSchedules(t *testing.T) {
