@@ -2989,40 +2989,70 @@ var _ = ginkgo.Describe("TiDBCluster", func() {
 			framework.ExpectNoError(err, "Expected create tidbmonitor")
 
 			monitorSelector := labels.SelectorFromSet(map[string]string(label.NewMonitor().Instance(tm.Name).Monitor())).String()
-			var monitorPods []corev1.Pod
-			err = wait.PollImmediate(5*time.Second, 5*time.Minute, func() (bool, error) {
-				podList, err := c.CoreV1().Pods(ns).List(context.TODO(), metav1.ListOptions{
-					LabelSelector: monitorSelector,
-				})
-				if err != nil {
-					return false, err
-				}
-				if len(podList.Items) != 2 {
-					return false, nil
-				}
-				for i := range podList.Items {
-					pod := &podList.Items[i]
-					if pod.Spec.NodeName == "" || pod.Status.Phase != corev1.PodRunning {
+			// waitMonitorPods waits until both monitor pods are Running, Ready and pass updated.
+			waitMonitorPods := func(updated func(*corev1.Pod) bool) []corev1.Pod {
+				var monitorPods []corev1.Pod
+				err := wait.PollImmediate(5*time.Second, 5*time.Minute, func() (bool, error) {
+					podList, err := c.CoreV1().Pods(ns).List(context.TODO(), metav1.ListOptions{
+						LabelSelector: monitorSelector,
+					})
+					if err != nil {
+						return false, err
+					}
+					if len(podList.Items) != 2 {
 						return false, nil
 					}
-					ready := false
-					for _, cond := range pod.Status.Conditions {
-						if cond.Type == corev1.PodReady && cond.Status == corev1.ConditionTrue {
-							ready = true
-							break
+					for i := range podList.Items {
+						pod := &podList.Items[i]
+						if pod.Spec.NodeName == "" || pod.Status.Phase != corev1.PodRunning || !updated(pod) {
+							return false, nil
+						}
+						ready := false
+						for _, cond := range pod.Status.Conditions {
+							if cond.Type == corev1.PodReady && cond.Status == corev1.ConditionTrue {
+								ready = true
+								break
+							}
+						}
+						if !ready {
+							return false, nil
 						}
 					}
-					if !ready {
-						return false, nil
-					}
-				}
-				monitorPods = podList.Items
-				return true, nil
-			})
-			framework.ExpectNoError(err, "Expected tidbmonitor pods running and ready")
+					monitorPods = podList.Items
+					return true, nil
+				})
+				framework.ExpectNoError(err, "Expected tidbmonitor pods running and ready")
+				return monitorPods
+			}
 
+			monitorPods := waitMonitorPods(func(*corev1.Pod) bool { return true })
 			err = validatePodSpread(monitorPods, nodeZoneMap, []string{label.TiDBMonitorVal}, 0)
 			framework.ExpectNoError(err, "failed even spread monitor pods: %v")
+
+			ginkgo.By("Update tidbmonitor to a soft constraint with nodeTaintsPolicy")
+			tm, err = cli.PingcapV1alpha1().TidbMonitors(ns).Get(context.TODO(), tm.Name, metav1.GetOptions{})
+			framework.ExpectNoError(err, "Expected get tidbmonitor")
+			honor := corev1.NodeInclusionPolicyHonor
+			tm.Spec.TopologySpreadConstraints = []v1alpha1.TopologySpreadConstraint{
+				{
+					TopologyKey:       tests.LabelKeyTestingZone,
+					WhenUnsatisfiable: corev1.ScheduleAnyway,
+					NodeTaintsPolicy:  &honor,
+				},
+			}
+			_, err = cli.PingcapV1alpha1().TidbMonitors(ns).Update(context.TODO(), tm, metav1.UpdateOptions{})
+			framework.ExpectNoError(err, "Expected update tidbmonitor")
+
+			// A soft constraint only makes the scheduler prefer some nodes, so the pods must be
+			// updated and running wherever they are placed.
+			monitorPods = waitMonitorPods(func(pod *corev1.Pod) bool {
+				tscs := pod.Spec.TopologySpreadConstraints
+				return len(tscs) == 1 && tscs[0].WhenUnsatisfiable == corev1.ScheduleAnyway &&
+					tscs[0].NodeTaintsPolicy != nil && *tscs[0].NodeTaintsPolicy == corev1.NodeInclusionPolicyHonor
+			})
+			for i := range monitorPods {
+				log.Logf("monitor pod %s runs on node %s in zone %s", monitorPods[i].Name, monitorPods[i].Spec.NodeName, nodeZoneMap[monitorPods[i].Spec.NodeName])
+			}
 		})
 	})
 

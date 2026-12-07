@@ -17410,7 +17410,7 @@ func schema_pkg_apis_pingcap_v1alpha1_TidbMonitorSpec(ref common.ReferenceCallba
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "TopologySpreadConstraints describes how TidbMonitor pods ought to spread across topology domains. Each constraint uses `whenUnsatisfiable: DoNotSchedule` and targets pods within the same monitor shard (auto-generated labelSelector). All topologySpreadConstraints are ANDed.",
+							Description: "TopologySpreadConstraints describes how TidbMonitor pods ought to spread across topology domains. Each constraint targets pods within the same monitor shard (auto-generated labelSelector) and is a hard constraint by default (`whenUnsatisfiable: DoNotSchedule`). All topologySpreadConstraints are ANDed.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{

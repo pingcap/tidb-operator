@@ -16370,11 +16370,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -19280,11 +19295,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -19429,11 +19459,26 @@ spec:
                       type: integer
                     nodeAffinityPolicy:
                       type: string
+                    nodeTaintsPolicy:
+                      enum:
+                      - Honor
+                      - Ignore
+                      type: string
                     topologyKey:
+                      type: string
+                    whenUnsatisfiable:
+                      default: DoNotSchedule
+                      enum:
+                      - DoNotSchedule
+                      - ScheduleAnyway
                       type: string
                   required:
                   - topologyKey
                   type: object
+                  x-kubernetes-validations:
+                  - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                    rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable) ||
+                      self.whenUnsatisfiable == ''DoNotSchedule'''
                 type: array
                 x-kubernetes-list-map-keys:
                 - topologyKey
@@ -22265,11 +22310,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -29357,11 +29417,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -32319,11 +32394,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -35221,11 +35311,26 @@ spec:
                             type: integer
                           nodeAffinityPolicy:
                             type: string
+                          nodeTaintsPolicy:
+                            enum:
+                            - Honor
+                            - Ignore
+                            type: string
                           topologyKey:
+                            type: string
+                          whenUnsatisfiable:
+                            default: DoNotSchedule
+                            enum:
+                            - DoNotSchedule
+                            - ScheduleAnyway
                             type: string
                         required:
                         - topologyKey
                         type: object
+                        x-kubernetes-validations:
+                        - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                          rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                            || self.whenUnsatisfiable == ''DoNotSchedule'''
                       type: array
                       x-kubernetes-list-map-keys:
                       - topologyKey
@@ -38123,11 +38228,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -41010,11 +41130,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -43866,11 +44001,26 @@ spec:
                               type: integer
                             nodeAffinityPolicy:
                               type: string
+                            nodeTaintsPolicy:
+                              enum:
+                              - Honor
+                              - Ignore
+                              type: string
                             topologyKey:
+                              type: string
+                            whenUnsatisfiable:
+                              default: DoNotSchedule
+                              enum:
+                              - DoNotSchedule
+                              - ScheduleAnyway
                               type: string
                           required:
                           - topologyKey
                           type: object
+                          x-kubernetes-validations:
+                          - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                            rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                              || self.whenUnsatisfiable == ''DoNotSchedule'''
                         type: array
                         x-kubernetes-list-map-keys:
                         - topologyKey
@@ -46745,11 +46895,26 @@ spec:
                               type: integer
                             nodeAffinityPolicy:
                               type: string
+                            nodeTaintsPolicy:
+                              enum:
+                              - Honor
+                              - Ignore
+                              type: string
                             topologyKey:
+                              type: string
+                            whenUnsatisfiable:
+                              default: DoNotSchedule
+                              enum:
+                              - DoNotSchedule
+                              - ScheduleAnyway
                               type: string
                           required:
                           - topologyKey
                           type: object
+                          x-kubernetes-validations:
+                          - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                            rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                              || self.whenUnsatisfiable == ''DoNotSchedule'''
                         type: array
                         x-kubernetes-list-map-keys:
                         - topologyKey
@@ -49955,11 +50120,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -53039,11 +53219,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -56029,11 +56224,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -58889,11 +59099,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -58944,11 +59169,26 @@ spec:
                       type: integer
                     nodeAffinityPolicy:
                       type: string
+                    nodeTaintsPolicy:
+                      enum:
+                      - Honor
+                      - Ignore
+                      type: string
                     topologyKey:
+                      type: string
+                    whenUnsatisfiable:
+                      default: DoNotSchedule
+                      enum:
+                      - DoNotSchedule
+                      - ScheduleAnyway
                       type: string
                   required:
                   - topologyKey
                   type: object
+                  x-kubernetes-validations:
+                  - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                    rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable) ||
+                      self.whenUnsatisfiable == ''DoNotSchedule'''
                 type: array
                 x-kubernetes-list-map-keys:
                 - topologyKey
@@ -63675,11 +63915,26 @@ spec:
                       type: integer
                     nodeAffinityPolicy:
                       type: string
+                    nodeTaintsPolicy:
+                      enum:
+                      - Honor
+                      - Ignore
+                      type: string
                     topologyKey:
+                      type: string
+                    whenUnsatisfiable:
+                      default: DoNotSchedule
+                      enum:
+                      - DoNotSchedule
+                      - ScheduleAnyway
                       type: string
                   required:
                   - topologyKey
                   type: object
+                  x-kubernetes-validations:
+                  - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                    rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable) ||
+                      self.whenUnsatisfiable == ''DoNotSchedule'''
                 type: array
                 x-kubernetes-list-map-keys:
                 - topologyKey
@@ -67265,11 +67520,26 @@ spec:
                       type: integer
                     nodeAffinityPolicy:
                       type: string
+                    nodeTaintsPolicy:
+                      enum:
+                      - Honor
+                      - Ignore
+                      type: string
                     topologyKey:
+                      type: string
+                    whenUnsatisfiable:
+                      default: DoNotSchedule
+                      enum:
+                      - DoNotSchedule
+                      - ScheduleAnyway
                       type: string
                   required:
                   - topologyKey
                   type: object
+                  x-kubernetes-validations:
+                  - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                    rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable) ||
+                      self.whenUnsatisfiable == ''DoNotSchedule'''
                 type: array
                 x-kubernetes-list-map-keys:
                 - topologyKey
@@ -72791,11 +73061,26 @@ spec:
                           type: integer
                         nodeAffinityPolicy:
                           type: string
+                        nodeTaintsPolicy:
+                          enum:
+                          - Honor
+                          - Ignore
+                          type: string
                         topologyKey:
+                          type: string
+                        whenUnsatisfiable:
+                          default: DoNotSchedule
+                          enum:
+                          - DoNotSchedule
+                          - ScheduleAnyway
                           type: string
                       required:
                       - topologyKey
                       type: object
+                      x-kubernetes-validations:
+                      - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                        rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable)
+                          || self.whenUnsatisfiable == ''DoNotSchedule'''
                     type: array
                     x-kubernetes-list-map-keys:
                     - topologyKey
@@ -73003,11 +73288,26 @@ spec:
                       type: integer
                     nodeAffinityPolicy:
                       type: string
+                    nodeTaintsPolicy:
+                      enum:
+                      - Honor
+                      - Ignore
+                      type: string
                     topologyKey:
+                      type: string
+                    whenUnsatisfiable:
+                      default: DoNotSchedule
+                      enum:
+                      - DoNotSchedule
+                      - ScheduleAnyway
                       type: string
                   required:
                   - topologyKey
                   type: object
+                  x-kubernetes-validations:
+                  - message: minDomains can only be used with whenUnsatisfiable=DoNotSchedule
+                    rule: '!has(self.minDomains) || !has(self.whenUnsatisfiable) ||
+                      self.whenUnsatisfiable == ''DoNotSchedule'''
                 type: array
                 x-kubernetes-list-map-keys:
                 - topologyKey

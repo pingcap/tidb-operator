@@ -484,6 +484,13 @@ func buildPodTopologySpreadConstraints(
 			WhenUnsatisfiable:  corev1.DoNotSchedule,
 			MinDomains:         tsc.MinDomains,
 			NodeAffinityPolicy: tsc.NodeAffinityPolicy,
+			NodeTaintsPolicy:   tsc.NodeTaintsPolicy,
+		}
+		if tsc.WhenUnsatisfiable == corev1.ScheduleAnyway {
+			ptsc.WhenUnsatisfiable = corev1.ScheduleAnyway
+			// minDomains is only valid for DoNotSchedule constraints. The CRD rejects the
+			// combination, drop minDomains anyway so that the rendered pod is always valid.
+			ptsc.MinDomains = nil
 		}
 		if tsc.MaxSkew > 0 {
 			ptsc.MaxSkew = tsc.MaxSkew

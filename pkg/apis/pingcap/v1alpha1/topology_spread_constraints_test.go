@@ -24,8 +24,8 @@ import (
 	"github.com/pingcap/tidb-operator/pkg/apis/label"
 )
 
-// topologySpreadConstraintsForTest returns two constraints: one with defaults only and one
-// with every optional field set.
+// topologySpreadConstraintsForTest returns three constraints: one with defaults only, one hard
+// constraint with every optional field set, and one soft constraint.
 func topologySpreadConstraintsForTest() []TopologySpreadConstraint {
 	return []TopologySpreadConstraint{
 		{TopologyKey: "topology.kubernetes.io/zone"},
@@ -34,6 +34,15 @@ func topologySpreadConstraintsForTest() []TopologySpreadConstraint {
 			MaxSkew:            2,
 			MinDomains:         pointer.Int32Ptr(3),
 			NodeAffinityPolicy: ptrNodeInclusionPolicy(corev1.NodeInclusionPolicyHonor),
+			NodeTaintsPolicy:   ptrNodeInclusionPolicy(corev1.NodeInclusionPolicyHonor),
+		},
+		{
+			TopologyKey:       "topology.kubernetes.io/rack",
+			WhenUnsatisfiable: corev1.ScheduleAnyway,
+			MaxSkew:           2,
+			NodeTaintsPolicy:  ptrNodeInclusionPolicy(corev1.NodeInclusionPolicyIgnore),
+			// minDomains is only valid for DoNotSchedule, so it must not be passed to the pod.
+			MinDomains: pointer.Int32Ptr(3),
 		},
 	}
 }
@@ -51,23 +60,35 @@ func TestTopologySpreadConstraints(t *testing.T) {
 
 		ptscs := test.accessor(topologySpreadConstraintsForTest()).TopologySpreadConstraints()
 
-		g.Expect(ptscs).To(HaveLen(2))
+		g.Expect(ptscs).To(HaveLen(3))
 		// The label selector must match the labels the manager puts on the pods of this component.
 		// Otherwise no pod is counted and the constraint takes no effect.
-		g.Expect(ptscs[0].LabelSelector.MatchLabels).To(Equal(map[string]string(test.podLabels())))
-		g.Expect(ptscs[1].LabelSelector.MatchLabels).To(Equal(map[string]string(test.podLabels())))
+		for i := range ptscs {
+			g.Expect(ptscs[i].LabelSelector.MatchLabels).To(Equal(map[string]string(test.podLabels())))
+		}
 
+		// An empty WhenUnsatisfiable means a hard constraint.
 		g.Expect(ptscs[0].MaxSkew).To(Equal(int32(1)))
 		g.Expect(ptscs[0].TopologyKey).To(Equal("topology.kubernetes.io/zone"))
 		g.Expect(ptscs[0].WhenUnsatisfiable).To(Equal(corev1.DoNotSchedule))
 		g.Expect(ptscs[0].MinDomains).To(BeNil())
 		g.Expect(ptscs[0].NodeAffinityPolicy).To(BeNil())
+		g.Expect(ptscs[0].NodeTaintsPolicy).To(BeNil())
 
 		g.Expect(ptscs[1].MaxSkew).To(Equal(int32(2)))
 		g.Expect(ptscs[1].TopologyKey).To(Equal("kubernetes.io/hostname"))
 		g.Expect(ptscs[1].WhenUnsatisfiable).To(Equal(corev1.DoNotSchedule))
 		g.Expect(ptscs[1].MinDomains).To(Equal(pointer.Int32Ptr(3)))
 		g.Expect(ptscs[1].NodeAffinityPolicy).To(Equal(ptrNodeInclusionPolicy(corev1.NodeInclusionPolicyHonor)))
+		g.Expect(ptscs[1].NodeTaintsPolicy).To(Equal(ptrNodeInclusionPolicy(corev1.NodeInclusionPolicyHonor)))
+
+		// A soft constraint keeps maxSkew and nodeTaintsPolicy, but never minDomains.
+		g.Expect(ptscs[2].MaxSkew).To(Equal(int32(2)))
+		g.Expect(ptscs[2].TopologyKey).To(Equal("topology.kubernetes.io/rack"))
+		g.Expect(ptscs[2].WhenUnsatisfiable).To(Equal(corev1.ScheduleAnyway))
+		g.Expect(ptscs[2].MinDomains).To(BeNil())
+		g.Expect(ptscs[2].NodeAffinityPolicy).To(BeNil())
+		g.Expect(ptscs[2].NodeTaintsPolicy).To(Equal(ptrNodeInclusionPolicy(corev1.NodeInclusionPolicyIgnore)))
 	}
 
 	tests := []testcase{
@@ -226,7 +247,7 @@ func TestTidbMonitorPodTopologySpreadConstraints(t *testing.T) {
 		ptscs := tm.PodTopologySpreadConstraints(instanceName)
 		expectedLabels := map[string]string(label.NewMonitor().Instance(instanceName).Monitor())
 
-		g.Expect(ptscs).To(HaveLen(2))
+		g.Expect(ptscs).To(HaveLen(3))
 		g.Expect(ptscs[0].MaxSkew).To(Equal(int32(1)))
 		g.Expect(ptscs[0].TopologyKey).To(Equal("topology.kubernetes.io/zone"))
 		g.Expect(ptscs[0].WhenUnsatisfiable).To(Equal(corev1.DoNotSchedule))
@@ -239,7 +260,15 @@ func TestTidbMonitorPodTopologySpreadConstraints(t *testing.T) {
 		g.Expect(ptscs[1].WhenUnsatisfiable).To(Equal(corev1.DoNotSchedule))
 		g.Expect(ptscs[1].MinDomains).To(Equal(pointer.Int32Ptr(3)))
 		g.Expect(ptscs[1].NodeAffinityPolicy).To(Equal(ptrNodeInclusionPolicy(corev1.NodeInclusionPolicyHonor)))
+		g.Expect(ptscs[1].NodeTaintsPolicy).To(Equal(ptrNodeInclusionPolicy(corev1.NodeInclusionPolicyHonor)))
 		g.Expect(ptscs[1].LabelSelector.MatchLabels).To(Equal(expectedLabels))
+
+		g.Expect(ptscs[2].MaxSkew).To(Equal(int32(2)))
+		g.Expect(ptscs[2].TopologyKey).To(Equal("topology.kubernetes.io/rack"))
+		g.Expect(ptscs[2].WhenUnsatisfiable).To(Equal(corev1.ScheduleAnyway))
+		g.Expect(ptscs[2].MinDomains).To(BeNil())
+		g.Expect(ptscs[2].NodeTaintsPolicy).To(Equal(ptrNodeInclusionPolicy(corev1.NodeInclusionPolicyIgnore)))
+		g.Expect(ptscs[2].LabelSelector.MatchLabels).To(Equal(expectedLabels))
 	}
 }
 

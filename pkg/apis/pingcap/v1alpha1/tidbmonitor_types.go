@@ -127,8 +127,9 @@ type TidbMonitorSpec struct {
 	Affinity *corev1.Affinity `json:"affinity,omitempty"`
 
 	// TopologySpreadConstraints describes how TidbMonitor pods ought to spread across topology
-	// domains. Each constraint uses `whenUnsatisfiable: DoNotSchedule` and targets pods within the
-	// same monitor shard (auto-generated labelSelector). All topologySpreadConstraints are ANDed.
+	// domains. Each constraint targets pods within the same monitor shard (auto-generated labelSelector)
+	// and is a hard constraint by default (`whenUnsatisfiable: DoNotSchedule`).
+	// All topologySpreadConstraints are ANDed.
 	// +optional
 	// +listType=map
 	// +listMapKey=topologyKey
