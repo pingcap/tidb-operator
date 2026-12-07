@@ -26,6 +26,7 @@ import (
 	"github.com/pingcap/tidb-operator/pkg/apis/pingcap/v1alpha1"
 	"github.com/pingcap/tidb-operator/pkg/backup/constants"
 	"github.com/pingcap/tidb-operator/pkg/controller"
+	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -931,4 +932,61 @@ func getTSOStr(ts int64) string {
 
 func getTSO(ts int64) uint64 {
 	return uint64((ts << 18) * 1000)
+}
+
+func TestScheduleWaitsForSameBackupAcrossCronTicks(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.close)
+	manager := NewBackupScheduleManager(h.deps).(*backupScheduleManager)
+	now := time.Date(2026, 12, 7, 1, 0, 0, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	schedule := &v1alpha1.BackupSchedule{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "ns", Name: "snapshot-schedule",
+			CreationTimestamp: metav1.NewTime(now.Add(-time.Hour)),
+		},
+		Spec: v1alpha1.BackupScheduleSpec{
+			Schedule: "0 * * * *",
+			BackupTemplate: v1alpha1.BackupSpec{
+				Mode: v1alpha1.BackupModeSnapshot,
+				BR:   &v1alpha1.BRConfig{Cluster: "db"},
+			},
+		},
+	}
+	require.NoError(t, manager.Sync(schedule))
+	first := h.checkBacklist(schedule.Namespace, 1, false).Items[0].DeepCopy()
+	require.Equal(t, first.Name, schedule.Status.LastBackup)
+	require.Empty(t, first.Status.Conditions)
+	firstTime := schedule.Status.LastBackupTime.DeepCopy()
+
+	for range 3 {
+		now = now.Add(time.Hour)
+		err := manager.Sync(schedule)
+		require.True(t, controller.IsRequeueError(err), "got %v", err)
+		require.Equal(t, first.Name, schedule.Status.LastBackup)
+		require.Equal(t, firstTime, schedule.Status.LastBackupTime)
+		h.checkBacklist(schedule.Namespace, 1, false)
+	}
+
+	mark := func(backup *v1alpha1.Backup, condition v1alpha1.BackupConditionType) {
+		v1alpha1.UpdateBackupCondition(&backup.Status, &v1alpha1.BackupCondition{Type: condition, Status: v1.ConditionTrue})
+		h.updateBackup(backup)
+	}
+	mark(first, v1alpha1.BackupScheduled)
+	err := manager.Sync(schedule)
+	require.True(t, controller.IsRequeueError(err), "got %v", err)
+	require.Equal(t, first.Name, schedule.Status.LastBackup)
+	mark(first, v1alpha1.BackupComplete)
+	require.NoError(t, manager.Sync(schedule))
+	require.NotEqual(t, first.Name, schedule.Status.LastBackup)
+	h.checkBacklist(schedule.Namespace, 2, false)
+	second, err := h.deps.BackupLister.Backups(schedule.Namespace).Get(schedule.Status.LastBackup)
+	require.NoError(t, err)
+	failed := second.DeepCopy()
+	mark(failed, v1alpha1.BackupScheduled)
+	mark(failed, v1alpha1.BackupFailed)
+	now = now.Add(time.Hour)
+	require.NoError(t, manager.Sync(schedule))
+	require.NotEqual(t, failed.Name, schedule.Status.LastBackup)
+	h.checkBacklist(schedule.Namespace, 3, false)
 }
