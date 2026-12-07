@@ -3029,6 +3029,13 @@ var _ = ginkgo.Describe("TiDBCluster", func() {
 			err = validatePodSpread(monitorPods, nodeZoneMap, []string{label.TiDBMonitorVal}, 0)
 			framework.ExpectNoError(err, "failed even spread monitor pods: %v")
 
+			// The API server drops nodeTaintsPolicy from the pod template unless the
+			// NodeInclusionPolicyInPodTopologySpread feature gate is enabled, which is the
+			// default since Kubernetes v1.26, so only check it on newer clusters.
+			serverVersion, err := c.Discovery().ServerVersion()
+			framework.ExpectNoError(err, "failed to fetch Kubernetes version")
+			nodeTaintsPolicySupported := utilversion.MustParseSemantic(serverVersion.GitVersion).AtLeast(utilversion.MustParseSemantic("v1.26.0"))
+
 			ginkgo.By("Update tidbmonitor to a soft constraint with nodeTaintsPolicy")
 			tm, err = cli.PingcapV1alpha1().TidbMonitors(ns).Get(context.TODO(), tm.Name, metav1.GetOptions{})
 			framework.ExpectNoError(err, "Expected get tidbmonitor")
@@ -3047,8 +3054,11 @@ var _ = ginkgo.Describe("TiDBCluster", func() {
 			// updated and running wherever they are placed.
 			monitorPods = waitMonitorPods(func(pod *corev1.Pod) bool {
 				tscs := pod.Spec.TopologySpreadConstraints
-				return len(tscs) == 1 && tscs[0].WhenUnsatisfiable == corev1.ScheduleAnyway &&
-					tscs[0].NodeTaintsPolicy != nil && *tscs[0].NodeTaintsPolicy == corev1.NodeInclusionPolicyHonor
+				if len(tscs) != 1 || tscs[0].WhenUnsatisfiable != corev1.ScheduleAnyway {
+					return false
+				}
+				return !nodeTaintsPolicySupported ||
+					(tscs[0].NodeTaintsPolicy != nil && *tscs[0].NodeTaintsPolicy == corev1.NodeInclusionPolicyHonor)
 			})
 			for i := range monitorPods {
 				log.Logf("monitor pod %s runs on node %s in zone %s", monitorPods[i].Name, monitorPods[i].Spec.NodeName, nodeZoneMap[monitorPods[i].Spec.NodeName])
