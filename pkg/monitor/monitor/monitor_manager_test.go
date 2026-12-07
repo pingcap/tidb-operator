@@ -567,6 +567,40 @@ func TestTidbMonitorSyncCreate(t *testing.T) {
 			volumeCreated: false,
 		},
 		{
+			name: "create with soft topologySpreadConstraints and nodeTaintsPolicy",
+			prepare: func(tmm *MonitorManager, monitor *v1alpha1.TidbMonitor) {
+				honor := v1.NodeInclusionPolicyHonor
+				monitor.Spec.TopologySpreadConstraints = []v1alpha1.TopologySpreadConstraint{
+					{
+						TopologyKey:       "topology.kubernetes.io/zone",
+						WhenUnsatisfiable: v1.ScheduleAnyway,
+						NodeTaintsPolicy:  &honor,
+						// Only valid for DoNotSchedule, so it must not be passed to the pod.
+						MinDomains: pointer.Int32Ptr(3),
+					},
+				}
+			},
+			errExpectFn: func(g *GomegaWithT, err error, tmm *MonitorManager, monitor *v1alpha1.TidbMonitor) {
+				errExpectRequeuefunc(g, err, tmm, monitor)
+				sts, err := tmm.deps.StatefulSetLister.StatefulSets(monitor.Namespace).Get(GetMonitorObjectName(monitor))
+				g.Expect(err).NotTo(HaveOccurred())
+
+				tscs := sts.Spec.Template.Spec.TopologySpreadConstraints
+				g.Expect(tscs).To(HaveLen(1))
+				g.Expect(tscs[0].TopologyKey).To(Equal("topology.kubernetes.io/zone"))
+				g.Expect(tscs[0].MaxSkew).To(Equal(int32(1)))
+				g.Expect(tscs[0].WhenUnsatisfiable).To(Equal(v1.ScheduleAnyway))
+				g.Expect(tscs[0].MinDomains).To(BeNil())
+
+				honor := v1.NodeInclusionPolicyHonor
+				g.Expect(tscs[0].NodeTaintsPolicy).To(Equal(&honor))
+				g.Expect(tscs[0].LabelSelector.MatchLabels).To(Equal(sts.Spec.Template.Labels))
+			},
+			stsCreated:    true,
+			svcCreated:    true,
+			volumeCreated: false,
+		},
+		{
 			name: "create with two shards and topologySpreadConstraints",
 			prepare: func(tmm *MonitorManager, monitor *v1alpha1.TidbMonitor) {
 				monitor.Spec.Shards = pointer.Int32Ptr(2)

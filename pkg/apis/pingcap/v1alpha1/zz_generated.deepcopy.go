@@ -10088,6 +10088,11 @@ func (in *TopologySpreadConstraint) DeepCopyInto(out *TopologySpreadConstraint) 
 		*out = new(v1.NodeInclusionPolicy)
 		**out = **in
 	}
+	if in.NodeTaintsPolicy != nil {
+		in, out := &in.NodeTaintsPolicy, &out.NodeTaintsPolicy
+		*out = new(v1.NodeInclusionPolicy)
+		**out = **in
+	}
 	if in.MatchLabels != nil {
 		in, out := &in.MatchLabels, &out.MatchLabels
 		*out = make(label.Label, len(*in))
