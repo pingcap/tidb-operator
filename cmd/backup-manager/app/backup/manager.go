@@ -16,6 +16,7 @@ package backup
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -23,12 +24,13 @@ import (
 
 	"github.com/Masterminds/semver"
 	"github.com/dustin/go-humanize"
-	"github.com/pingcap/errors"
+	perrors "github.com/pingcap/errors"
 	"github.com/pingcap/tidb-operator/cmd/backup-manager/app/clean"
 	"github.com/pingcap/tidb-operator/cmd/backup-manager/app/constants"
 	"github.com/pingcap/tidb-operator/cmd/backup-manager/app/util"
 	"github.com/pingcap/tidb-operator/pkg/apis/pingcap/v1alpha1"
 	bkconstants "github.com/pingcap/tidb-operator/pkg/backup/constants"
+	bkutil "github.com/pingcap/tidb-operator/pkg/backup/util"
 	listers "github.com/pingcap/tidb-operator/pkg/client/listers/pingcap/v1alpha1"
 	"github.com/pingcap/tidb-operator/pkg/controller"
 	pkgutil "github.com/pingcap/tidb-operator/pkg/util"
@@ -216,6 +218,27 @@ func (bm *Manager) performBackup(ctx context.Context, backup *v1alpha1.Backup, d
 		return err
 	}
 
+	failedCondition := v1alpha1.BackupFailed
+	if bm.Mode == string(v1alpha1.BackupModeVolumeSnapshot) {
+		if bm.Initialize {
+			failedCondition = v1alpha1.VolumeBackupInitializeFailed
+		} else {
+			failedCondition = v1alpha1.VolumeBackupFailed
+		}
+	}
+	// Validate BR storage settings before changing the GC lifetime or deleting backup data.
+	if _, err := bkutil.GenStorageArgsForFlag(backup.Spec.StorageProvider, ""); err != nil {
+		updateErr := bm.StatusUpdater.Update(backup, &v1alpha1.BackupCondition{
+			Type:    failedCondition,
+			Status:  corev1.ConditionTrue,
+			Reason:  "BackupDataToRemoteFailed",
+			Message: err.Error(),
+		}, nil)
+		return errorutils.NewAggregate([]error{err, updateErr})
+	}
+
+	needsSnapshotCleanup := backup.Spec.Mode == v1alpha1.BackupModeSnapshot && v1alpha1.IsBackupRestart(backup) && !bm.isBRCanContinueRunByCheckpoint()
+
 	var (
 		oldTikvGCTime, tikvGCLifeTime             string
 		oldTikvGCTimeDuration, tikvGCTimeDuration time.Duration
@@ -303,11 +326,11 @@ func (bm *Manager) performBackup(ctx context.Context, backup *v1alpha1.Backup, d
 	}
 
 	// clean snapshot backup data if it was restarted
-	if backup.Spec.Mode == v1alpha1.BackupModeSnapshot && v1alpha1.IsBackupRestart(backup) && !bm.isBRCanContinueRunByCheckpoint() {
+	if needsSnapshotCleanup {
 		klog.Infof("clean snapshot backup %s data before run br command, backup path is %s", bm, backup.Status.BackupPath)
 		err := bm.cleanSnapshotBackupEnv(ctx, backup)
 		if err != nil {
-			return errors.Annotatef(err, "clean snapshot backup %s failed", bm)
+			return perrors.Annotatef(err, "clean snapshot backup %s failed", bm)
 		}
 	}
 
@@ -375,14 +398,6 @@ func (bm *Manager) performBackup(ctx context.Context, backup *v1alpha1.Backup, d
 	if backupErr != nil {
 		errs = append(errs, backupErr)
 		klog.Errorf("backup cluster %s data failed, err: %s", bm, backupErr)
-		failedCondition := v1alpha1.BackupFailed
-		if bm.Mode == string(v1alpha1.BackupModeVolumeSnapshot) {
-			if bm.Initialize {
-				failedCondition = v1alpha1.VolumeBackupInitializeFailed
-			} else {
-				failedCondition = v1alpha1.VolumeBackupFailed
-			}
-		}
 		uerr := bm.StatusUpdater.Update(backup, &v1alpha1.BackupCondition{
 			Type:    failedCondition,
 			Status:  corev1.ConditionTrue,
@@ -408,7 +423,7 @@ func (bm *Manager) performBackup(ctx context.Context, backup *v1alpha1.Backup, d
 			}
 		}
 	default:
-		backupMeta, err := util.GetBRMetaData(ctx, backup.Spec.StorageProvider)
+		backupMeta, err := util.GetBRMetaDataWithBROptions(ctx, backup.Spec.StorageProvider, util.GetBROptions(backup.Spec.BR))
 		if err != nil {
 			errs = append(errs, err)
 			klog.Errorf("Get backup metadata for backup files in %s of cluster %s failed, err: %s", backupFullPath, bm, err)
@@ -526,12 +541,15 @@ func (bm *Manager) startLogBackup(ctx context.Context, backup *v1alpha1.Backup) 
 
 	if backupErr != nil {
 		klog.Errorf("Start log backup of cluster %s failed, err: %s", bm, backupErr)
+		if errors.Is(backupErr, errLogBackupTaskAlreadyExists) {
+			return nil, bkconstants.LogBackupTaskAlreadyExists, backupErr
+		}
 		return nil, "StartLogBackupFailed", backupErr
 	}
 	klog.Infof("Start log backup of cluster %s to %s success", bm, backupFullPath)
 
 	// get Meta info
-	backupMeta, err := util.GetBRMetaData(ctx, backup.Spec.StorageProvider)
+	backupMeta, err := util.GetBRMetaDataWithBROptions(ctx, backup.Spec.StorageProvider, util.GetBROptions(backup.Spec.BR))
 	if err != nil {
 		klog.Errorf("Get log backup metadata for backup files in %s of cluster %s failed, err: %s", backupFullPath, bm, err)
 		return nil, "GetLogBackupMetadataFailed", err

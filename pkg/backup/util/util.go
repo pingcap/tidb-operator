@@ -94,10 +94,6 @@ func generateS3CertEnvVar(s3 *v1alpha1.S3StorageProvider, useKMS bool) ([]corev1
 			Value: s3.Endpoint,
 		},
 		{
-			Name:  "AWS_REGION",
-			Value: s3.Region,
-		},
-		{
 			Name:  "AWS_ACL",
 			Value: s3.Acl,
 		},
@@ -107,13 +103,15 @@ func generateS3CertEnvVar(s3 *v1alpha1.S3StorageProvider, useKMS bool) ([]corev1
 		},
 	}
 
-	if useKMS {
-		envVars = append(envVars, []corev1.EnvVar{
-			{
+	// Leave region injection to the EKS webhook when the spec omits it.
+	if s3.Region != "" {
+		envVars = append(envVars, corev1.EnvVar{Name: constants.AWSRegionEnv, Value: s3.Region})
+		if useKMS {
+			envVars = append(envVars, corev1.EnvVar{
 				Name:  "AWS_DEFAULT_REGION",
 				Value: s3.Region,
-			},
-		}...)
+			})
+		}
 	}
 
 	if s3.SecretName != "" {
@@ -598,6 +596,9 @@ func ValidateRestore(restore *v1alpha1.Restore, tikvImage string, acrossK8s bool
 		}
 
 		if restore.Spec.Mode == v1alpha1.RestoreModePiTR {
+			if err := ValidateS3ServerSideEncryption(restore.Spec.PitrFullBackupStorageProvider.S3); err != nil {
+				return err
+			}
 			_, err := GetStoragePath(restore.Spec.PitrFullBackupStorageProvider)
 			// err is nil when there is a valid storage provider
 			if err == nil && restore.Spec.LogRestoreStartTs != "" {
@@ -656,7 +657,7 @@ func validateS3(ns, name string, s3 *v1alpha1.S3StorageProvider) error {
 			return fmt.Errorf("host not found in endpoint %s %s", s3.Endpoint, configuredForBR)
 		}
 	}
-	return nil
+	return ValidateS3ServerSideEncryption(s3)
 }
 
 func validateGcs(ns, name string, gcs *v1alpha1.GcsStorageProvider) error {
