@@ -58,6 +58,22 @@ const (
 )
 
 const (
+	// Reasons for CondConfigReloaded on TiKV instances.
+	ReasonTiKVConfigReloaded              = "Reloaded"
+	ReasonTiKVConfigUnchanged             = "Unchanged"
+	ReasonTiKVConfigReloadPending         = "Pending"
+	ReasonTiKVConfigContentMismatch       = "ConfigContentMismatch"
+	ReasonTiKVConfigInvalidRequest        = "InvalidRequest"
+	ReasonTiKVConfigInvalid               = "InvalidConfig"
+	ReasonTiKVConfigRestartRequired       = "RestartRequired"
+	ReasonTiKVConfigRuntimeStateUncertain = "RuntimeStateUncertain"
+	ReasonTiKVConfigReadFailed            = "ConfigReadFailed"
+	ReasonTiKVConfigApplyFailed           = "ApplyFailed"
+	ReasonTiKVConfigReloadUnsupported     = "Unsupported"
+	ReasonTiKVConfigReloadFailed          = "ReloadFailed"
+)
+
+const (
 	// store state for both TiKV and TiFlash stores
 
 	// StoreStatePreparing means there are no regions on this store.

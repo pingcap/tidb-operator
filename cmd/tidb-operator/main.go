@@ -89,6 +89,7 @@ import (
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	rmm "github.com/pingcap/tidb-operator/v2/pkg/timanager/resourcemanager"
 	fm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tiflash"
+	tikvm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tikv"
 	tsom "github.com/pingcap/tidb-operator/v2/pkg/timanager/tso"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/informertest"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/kubefeat"
@@ -278,6 +279,7 @@ func setup(ctx context.Context, mgr ctrl.Manager) error {
 	tsocm := tsom.NewTSOClientManager(mgr.GetLogger(), c)
 	rmcm := rmm.NewResourceManagerClientManager(mgr.GetLogger(), c)
 	fcm := fm.NewTiFlashClientManager(mgr.GetLogger(), c)
+	kvcm := tikvm.NewTiKVClientManager(mgr.GetLogger(), c)
 
 	logger.Info("setup volume modifier")
 	vm := volumes.NewModifierFactory(mgr.GetLogger().WithName("VolumeModifier"), c)
@@ -285,7 +287,7 @@ func setup(ctx context.Context, mgr ctrl.Manager) error {
 	am := adoption.New(ctrl.Log.WithName("adoption"))
 	tf := tracker.New()
 	setupLog.Info("setup controllers")
-	if err := setupControllers(mgr, c, pdcm, tsocm, rmcm, fcm, vm, tf, am); err != nil {
+	if err := setupControllers(mgr, c, pdcm, tsocm, rmcm, fcm, kvcm, vm, tf, am); err != nil {
 		setupLog.Error(err, "unable to setup controllers")
 		os.Exit(1)
 	}
@@ -450,6 +452,7 @@ func setupControllers(
 	tsocm tsom.TSOClientManager,
 	rmcm rmm.ResourceManagerClientManager,
 	fcm fm.TiFlashClientManager,
+	kvcm tikvm.TiKVClientManager,
 	vm volumes.ModifierFactory,
 	tf tracker.Factory,
 	am adoption.Manager,
@@ -494,7 +497,7 @@ func setupControllers(
 		{
 			name: "TiKV",
 			setupFunc: func() error {
-				return tikv.Setup(mgr, c, pdcm, vm, tf.Tracker("tikv"))
+				return tikv.Setup(mgr, c, pdcm, kvcm, vm, tf.Tracker("tikv"))
 			},
 		},
 		{

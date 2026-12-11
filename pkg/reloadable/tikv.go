@@ -129,6 +129,10 @@ func equalTiKVTemplate(c, p *v1alpha1.TiKVTemplate) bool {
 	p = convertTiKVTemplate(p)
 	c = convertTiKVTemplate(c)
 	// not equal only when current strategy is Restart and config is changed
+	// TODO: Switching updateStrategy.config from HotReload to Restart after the pod's
+	// last-instance-template annotation already recorded the new spec.config will not
+	// trigger pod recreation here because p.Spec.Config == c.Spec.Config. Consider
+	// comparing against the config actually applied by TiKV in a follow-up.
 	if c.Spec.UpdateStrategy.Config == v1alpha1.ConfigUpdateStrategyRestart && p.Spec.Config != c.Spec.Config {
 		return false
 	}

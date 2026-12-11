@@ -15,12 +15,17 @@
 package tikvapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	dto "github.com/prometheus/client_model/go"
@@ -31,16 +36,123 @@ import (
 
 const (
 	metricsPath                = "metrics"
+	configReloadPath           = "config/reload"
 	metricNameRegionCount      = "tikv_raftstore_region_count"
 	metricLabelNameLeaderCount = "leader"
 
-	metricChanSize = 1024
+	metricChanSize          = 1024
+	maxReloadResponseBytes  = 1 << 20
+	expectedSHA256HexLength = 64
+
+	reloadCodeReloaded              = "reloaded"
+	reloadCodeUnchanged             = "unchanged"
+	reloadCodeInvalidRequest        = "invalid_request"
+	reloadCodeInvalidConfig         = "invalid_config"
+	reloadCodeRestartRequired       = "restart_required"
+	reloadCodeRuntimeStateUncertain = "runtime_state_uncertain"
+	reloadCodeConfigContentMismatch = "config_content_mismatch"
+	reloadCodeConfigReadFailed      = "config_read_failed"
+	reloadCodeApplyFailed           = "apply_failed"
 )
+
+var (
+	// ErrConfigContentMismatch indicates the mounted config file does not yet match the expected SHA256.
+	ErrConfigContentMismatch = errors.New("config content mismatch")
+	// ErrRestartRequired indicates one or more changed config fields require a TiKV restart.
+	ErrRestartRequired = errors.New("restart required")
+	// ErrRuntimeStateUncertain indicates TiKV's runtime config state is uncertain and requires restart or proven reconciliation.
+	ErrRuntimeStateUncertain = errors.New("runtime state uncertain")
+	// ErrInvalidConfig indicates TiKV rejected the config file due to parsing, unknown field, validation, or compatibility failure.
+	ErrInvalidConfig = errors.New("invalid config")
+	// ErrInvalidRequest indicates TiKV rejected the config reload request.
+	ErrInvalidRequest = errors.New("invalid request")
+	// ErrConfigReadFailed indicates TiKV could not read the startup config file.
+	ErrConfigReadFailed = errors.New("config read failed")
+	// ErrApplyFailed indicates TiKV failed while applying config changes and partial changes are possible.
+	ErrApplyFailed = errors.New("apply failed")
+	// ErrReloadUnsupported indicates the TiKV server does not support config hot reload.
+	ErrReloadUnsupported = errors.New("config reload unsupported")
+)
+
+// OverriddenField describes a config field overridden by startup command-line flags or environment variables.
+type OverriddenField struct {
+	Field  string `json:"field"`
+	Source string `json:"source"`
+}
+
+// ReloadConfigResult describes a successful TiKV config hot reload outcome.
+type ReloadConfigResult struct {
+	Unchanged        bool
+	AppliedSHA256    string
+	ChangedFields    []string
+	OverriddenFields []OverriddenField
+}
+
+// ConfigContentMismatchError is returned when the mounted config file digest differs from expectedSHA256.
+type ConfigContentMismatchError struct {
+	ExpectedSHA256 string
+	ObservedSHA256 string
+	Reason         string
+}
+
+func (e *ConfigContentMismatchError) Error() string {
+	msg := fmt.Sprintf("expected_sha256=%s, observed_sha256=%s", e.ExpectedSHA256, e.ObservedSHA256)
+	if e.Reason != "" {
+		msg += fmt.Sprintf(" (%s)", e.Reason)
+	}
+	return msg
+}
+
+func (*ConfigContentMismatchError) Unwrap() error {
+	return ErrConfigContentMismatch
+}
+
+// RestartRequiredError is returned when one or more changed config fields require restarting TiKV.
+type RestartRequiredError struct {
+	Fields []string
+	Reason string
+}
+
+func (e *RestartRequiredError) Error() string {
+	var parts []string
+	if len(e.Fields) > 0 {
+		parts = append(parts, fmt.Sprintf("fields=[%s]", strings.Join(e.Fields, ", ")))
+	}
+	if e.Reason != "" {
+		parts = append(parts, e.Reason)
+	}
+	if len(parts) == 0 {
+		return ErrRestartRequired.Error()
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (*RestartRequiredError) Unwrap() error {
+	return ErrRestartRequired
+}
+
+type reloadConfigRequest struct {
+	ExpectedSHA256 string `json:"expected_sha256"`
+}
+
+type reloadConfigResponse struct {
+	Code             string            `json:"code"`
+	AppliedSHA256    string            `json:"applied_sha256,omitempty"`
+	ExpectedSHA256   string            `json:"expected_sha256,omitempty"`
+	ObservedSHA256   string            `json:"observed_sha256,omitempty"`
+	ChangedFields    []string          `json:"changed_fields,omitempty"`
+	OverriddenFields []OverriddenField `json:"overridden_fields,omitempty"`
+	Fields           []string          `json:"fields,omitempty"`
+	Reason           string            `json:"reason,omitempty"`
+	Message          string            `json:"message,omitempty"`
+}
 
 // TiKVClient provides TiKV server's APIs used by TiDB Operator.
 type TiKVClient interface {
 	// GetLeaderCount gets region leader count of this TiKV store.
 	GetLeaderCount() (int, error)
+	// ReloadConfig triggers TiKV to reload its startup configuration file.
+	ReloadConfig(ctx context.Context, expectedSHA256 string) (*ReloadConfigResult, error)
 }
 
 // tikvClient is the default implementation of TiKVClient.
@@ -125,4 +237,177 @@ func (c *tikvClient) GetLeaderCount() (int, error) {
 	}
 
 	return 0, fmt.Errorf("metric %s{type=\"%s\"} not found for %s", metricNameRegionCount, metricLabelNameLeaderCount, apiURL)
+}
+
+func (c *tikvClient) ReloadConfig(ctx context.Context, expectedSHA256 string) (*ReloadConfigResult, error) {
+	if !isLowercaseSHA256Hex(expectedSHA256) {
+		return nil, fmt.Errorf("invalid expected_sha256 %q: must be 64 lowercase hexadecimal characters", expectedSHA256)
+	}
+
+	payload, err := json.Marshal(reloadConfigRequest{
+		ExpectedSHA256: expectedSHA256,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encode config reload request failed: %w", err)
+	}
+
+	apiURL := fmt.Sprintf("%s/%s", strings.TrimRight(c.url, "/"), configReloadPath)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, apiURL, bytes.NewReader(payload))
+	if err != nil {
+		return nil, fmt.Errorf("create config reload request failed: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	//nolint:bodyclose,gosec // bodyclose: handled by DeferClose; gosec: URL is constructed from trusted internal config
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request %s failed: %w", apiURL, err)
+	}
+	defer httputil.DeferClose(resp.Body)
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxReloadResponseBytes))
+	if err != nil {
+		return nil, fmt.Errorf("read response from %s failed: %w", apiURL, err)
+	}
+
+	return parseReloadConfigResponse(apiURL, expectedSHA256, resp.StatusCode, body)
+}
+
+func parseReloadConfigResponse(apiURL, expectedSHA256 string, statusCode int, body []byte) (*ReloadConfigResult, error) {
+	var wire reloadConfigResponse
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &wire); err != nil && statusCode == http.StatusOK {
+			return nil, fmt.Errorf("decode response from %s failed: %w", apiURL, err)
+		}
+	}
+
+	rawBody := strings.TrimSpace(string(body))
+	switch statusCode {
+	case http.StatusOK:
+		return parseReloadConfigOK(expectedSHA256, &wire, rawBody)
+	case http.StatusPreconditionFailed:
+		if wire.Code == reloadCodeConfigContentMismatch {
+			expected := wire.ExpectedSHA256
+			if expected == "" {
+				expected = expectedSHA256
+			}
+			return nil, &ConfigContentMismatchError{
+				ExpectedSHA256: expected,
+				ObservedSHA256: wire.ObservedSHA256,
+				Reason:         reloadResponseDetail(&wire, rawBody),
+			}
+		}
+	case http.StatusBadRequest:
+		if err := parseReloadConfigBadRequest(&wire, rawBody); err != nil {
+			return nil, err
+		}
+	case http.StatusConflict:
+		if err := parseReloadConfigConflict(&wire, rawBody); err != nil {
+			return nil, err
+		}
+	case http.StatusInternalServerError:
+		if err := parseReloadConfigServerError(&wire, rawBody); err != nil {
+			return nil, err
+		}
+	case http.StatusNotFound, http.StatusMethodNotAllowed:
+		return nil, fmt.Errorf("%w (status %d)", ErrReloadUnsupported, statusCode)
+	}
+
+	return nil, unexpectedReloadResponseError(statusCode, &wire, rawBody)
+}
+
+func parseReloadConfigOK(expectedSHA256 string, wire *reloadConfigResponse, rawBody string) (*ReloadConfigResult, error) {
+	if wire.Code != reloadCodeReloaded && wire.Code != reloadCodeUnchanged {
+		return nil, unexpectedReloadResponseError(http.StatusOK, wire, rawBody)
+	}
+	if wire.AppliedSHA256 != expectedSHA256 {
+		return nil, fmt.Errorf("tikv config reload returned mismatched applied_sha256: expected %s, got %s",
+			expectedSHA256, wire.AppliedSHA256)
+	}
+	return &ReloadConfigResult{
+		Unchanged:        wire.Code == reloadCodeUnchanged,
+		AppliedSHA256:    wire.AppliedSHA256,
+		ChangedFields:    wire.ChangedFields,
+		OverriddenFields: wire.OverriddenFields,
+	}, nil
+}
+
+func parseReloadConfigBadRequest(wire *reloadConfigResponse, rawBody string) error {
+	detail := reloadResponseDetail(wire, rawBody)
+	switch wire.Code {
+	case reloadCodeInvalidConfig:
+		return wrapReloadSentinelError(ErrInvalidConfig, detail)
+	case reloadCodeInvalidRequest:
+		return wrapReloadSentinelError(ErrInvalidRequest, detail)
+	default:
+		return nil
+	}
+}
+
+func parseReloadConfigConflict(wire *reloadConfigResponse, rawBody string) error {
+	detail := reloadResponseDetail(wire, rawBody)
+	switch wire.Code {
+	case reloadCodeRestartRequired:
+		return &RestartRequiredError{
+			Fields: wire.Fields,
+			Reason: detail,
+		}
+	case reloadCodeRuntimeStateUncertain:
+		return wrapReloadSentinelError(ErrRuntimeStateUncertain, detail)
+	default:
+		return nil
+	}
+}
+
+func parseReloadConfigServerError(wire *reloadConfigResponse, rawBody string) error {
+	detail := reloadResponseDetail(wire, rawBody)
+	switch wire.Code {
+	case reloadCodeConfigReadFailed:
+		return wrapReloadSentinelError(ErrConfigReadFailed, detail)
+	case reloadCodeApplyFailed:
+		return wrapReloadSentinelError(ErrApplyFailed, detail)
+	default:
+		return nil
+	}
+}
+
+func wrapReloadSentinelError(sentinel error, detail string) error {
+	if detail == "" {
+		return sentinel
+	}
+	return fmt.Errorf("%w: %s", sentinel, detail)
+}
+
+func unexpectedReloadResponseError(statusCode int, wire *reloadConfigResponse, rawBody string) error {
+	msg := fmt.Sprintf("unexpected tikv config reload response (status %d, code %q)", statusCode, wire.Code)
+	if detail := reloadResponseDetail(wire, rawBody); detail != "" {
+		msg += ": " + detail
+	}
+	return errors.New(msg)
+}
+
+func reloadResponseDetail(wire *reloadConfigResponse, rawBody string) string {
+	switch {
+	case wire.Reason != "":
+		return wire.Reason
+	case wire.Message != "":
+		return wire.Message
+	case wire.Code == "" && rawBody != "":
+		return rawBody
+	default:
+		return ""
+	}
+}
+
+func isLowercaseSHA256Hex(s string) bool {
+	if len(s) != expectedSHA256HexLength {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }

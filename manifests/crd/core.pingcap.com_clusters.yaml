@@ -134,6 +134,7 @@ spec:
                       - TiCDCDynamicSecretSyncer
                       - IndependentKVEngineWorker
                       - TiKVSequentialScaleIn
+                      - TiKVConfigHotReload
                       type: string
                   required:
                   - name

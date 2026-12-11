@@ -32,6 +32,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tikv/tasks"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
+	tikvm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/k8s"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
@@ -43,16 +44,27 @@ type Reconciler struct {
 	Client                client.Client
 	EventRecorder         record.EventRecorder
 	PDClientManager       pdm.PDClientManager
+	TiKVClientManager     tikvm.TiKVClientManager
+	ConfigReloadCache     *tasks.ConfigReloadCache
 	VolumeModifierFactory volumes.ModifierFactory
 	Tracker               tracker.Tracker
 }
 
-func Setup(mgr manager.Manager, c client.Client, pdcm pdm.PDClientManager, vm volumes.ModifierFactory, t tracker.Tracker) error {
+func Setup(
+	mgr manager.Manager,
+	c client.Client,
+	pdcm pdm.PDClientManager,
+	kvcm tikvm.TiKVClientManager,
+	vm volumes.ModifierFactory,
+	t tracker.Tracker,
+) error {
 	r := &Reconciler{
 		Logger:                mgr.GetLogger().WithName("TiKV"),
 		EventRecorder:         mgr.GetEventRecorderFor("tikv"),
 		Client:                c,
 		PDClientManager:       pdcm,
+		TiKVClientManager:     kvcm,
+		ConfigReloadCache:     tasks.NewConfigReloadCache(),
 		VolumeModifierFactory: vm,
 		Tracker:               t,
 	}

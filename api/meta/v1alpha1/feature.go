@@ -130,4 +130,11 @@ const (
 	// +feature:unreloadable=
 	// +feature:log=rev=1,stage=ALPHA,default=false
 	_TiKVSequentialScaleIn
+
+	// TiKVConfigHotReload triggers TiKV's PUT /config/reload HTTP API when TiKV configuration changes
+	// under UpdateStrategy.Config=HotReload.
+	//
+	// +feature:unreloadable=
+	// +feature:log=rev=2,stage=ALPHA,default=false
+	_TiKVConfigHotReload
 )

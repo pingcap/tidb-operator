@@ -18,7 +18,7 @@ package v1alpha1
 
 // Feature defines a supported feature of a TiDB cluster.
 //
-// +kubebuilder:validation:Enum=FeatureModification;VolumeAttributesClass;DisablePDDefaultReadinessProbe;UsePDReadyAPI;SessionTokenSigning;ClusterSubdomain;TerminableLogTailer;UseTSOReadyAPI;UseSchedulingReadyAPI;UseTiKVReadyAPI;UsePDReadyAPIV2;UseTiFlashReadyAPI;MultiPDGroup;TiCDCDynamicSecretSyncer;IndependentKVEngineWorker;TiKVSequentialScaleIn
+// +kubebuilder:validation:Enum=FeatureModification;VolumeAttributesClass;DisablePDDefaultReadinessProbe;UsePDReadyAPI;SessionTokenSigning;ClusterSubdomain;TerminableLogTailer;UseTSOReadyAPI;UseSchedulingReadyAPI;UseTiKVReadyAPI;UsePDReadyAPIV2;UseTiFlashReadyAPI;MultiPDGroup;TiCDCDynamicSecretSyncer;IndependentKVEngineWorker;TiKVSequentialScaleIn;TiKVConfigHotReload
 // +enum
 type Feature string
 
@@ -121,4 +121,10 @@ const (
 	TiKVSequentialScaleIn      Feature      = "TiKVSequentialScaleIn"
 	TiKVSequentialScaleInStage FeatureStage = "ALPHA"
 	_                                       = _TiKVSequentialScaleIn
+
+	// TiKVConfigHotReload triggers TiKV's PUT /config/reload HTTP API when TiKV configuration changes
+	// under UpdateStrategy.Config=HotReload.
+	TiKVConfigHotReload      Feature      = "TiKVConfigHotReload"
+	TiKVConfigHotReloadStage FeatureStage = "ALPHA"
+	_                                     = _TiKVConfigHotReload
 )

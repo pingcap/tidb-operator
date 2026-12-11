@@ -104,6 +104,10 @@ func TestComponentClientsRejectRedirects(t *testing.T) {
 			_, err := tikvapi.NewTiKVClient(url, timeout, cfg, false).GetLeaderCount()
 			return err
 		}},
+		{"TiKV config reload", http.MethodPut, func(url string, cfg *tls.Config) error {
+			_, err := tikvapi.NewTiKVClient(url, timeout, cfg, false).ReloadConfig(ctx, strings.Repeat("a", 64))
+			return err
+		}},
 	}
 	for _, secure := range []bool{false, true} {
 		for _, status := range []int{301, 302, 303, 307, 308} {
