@@ -16,6 +16,7 @@ package backup
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -27,19 +28,20 @@ import (
 	"github.com/pingcap/tidb-operator/pkg/controller"
 	"github.com/pingcap/tidb-operator/pkg/pdapi"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/errors"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
 	"k8s.io/klog/v2"
 )
 
 var (
-	refreshCheckpointTsPeriod = time.Minute * 1
-	streamKeyPrefix           = "/tidb/br-stream"
-	taskInfoPath              = "/info"
-	taskCheckpointPath        = "/checkpoint"
-	taskLastErrorPath         = "/last-error"
-	taskPausePath             = "/pause"
+	refreshCheckpointTsPeriod       = time.Minute * 1
+	streamKeyPrefix                 = "/tidb/br-stream"
+	taskInfoPath                    = "/info"
+	taskCheckpointPath              = "/checkpoint"
+	taskLastErrorPath               = "/last-error"
+	taskPausePath                   = "/pause"
+	errLogBackupPauseKeyQueryFailed = errors.New("failed to query log backup pause key")
 )
 
 // LogBackupKernelState represents the actual state of log backup in the kernel (etcd)
@@ -238,7 +240,7 @@ func (bt *backupTracker) refreshLogBackupProgress(ns, name string) {
 
 		// Get Backup CR
 		backup, err := bt.deps.BackupLister.Backups(ns).Get(name)
-		if errors.IsNotFound(err) {
+		if apierrors.IsNotFound(err) {
 			klog.Infof("log backup %s/%s has been deleted, will remove %s from tracker", ns, name, logkey)
 			bt.removeLogBackup(ns, name)
 			return
@@ -296,7 +298,7 @@ func (bt *backupTracker) doRefreshLogBackupState(backup *v1alpha1.Backup, dep *t
 	dep.lastRefresh = time.Now()
 
 	// Check if previously marked inconsistency has been resolved
-	if dep.inconsistencyDetected && dep.lastCommand != "" {
+	if dep.inconsistencyDetected && dep.lastCommand != "" && !errors.Is(state.QueryError, errLogBackupPauseKeyQueryFailed) {
 		// Verify if current state is consistent with the recorded command
 		isConsistent := isCommandConsistentWithKernelState(dep.lastCommand, state.KernelState)
 		if isConsistent {
@@ -317,7 +319,7 @@ func (bt *backupTracker) doRefreshLogBackupState(backup *v1alpha1.Backup, dep *t
 			LogCheckpointTs: &ckTS,
 			TimeSynced:      &metav1.Time{Time: time.Now()},
 		}
-		err = bt.statusUpdater.Update(backup, nil, updateStatus)
+		err = bt.statusUpdater.Update(backup.DeepCopy(), nil, updateStatus)
 		if err != nil {
 			klog.Errorf("update log backup %s/%s checkpointTS %s failed %v", ns, name, ckTS, err)
 			return
@@ -465,6 +467,11 @@ func (bt *backupTracker) SyncLogBackupState(backup *v1alpha1.Backup) (bool, erro
 		return false, fmt.Errorf("log backup key not found")
 	}
 
+	if errors.Is(state.QueryError, errLogBackupPauseKeyQueryFailed) {
+		klog.Warningf("log backup %s/%s pause state is unknown: %v", ns, name, state.QueryError)
+		return true, nil
+	}
+
 	// Handle error pause
 	if state.IsPaused && state.PauseReason != "" && state.PauseReason != "manual" {
 		command := v1alpha1.ParseLogBackupSubcommand(backup)
@@ -605,11 +612,16 @@ func (bt *backupTracker) queryAllLogBackupKeys(client pdapi.PDEtcdClient, name s
 	wg.Wait()
 	close(resultCh)
 
-	// Process query results
+	var infoErr, pauseErr error
 	for result := range resultCh {
 		if result.err != nil {
 			klog.Warningf("query etcd key type %s failed: %v", result.key, result.err)
-			// Don't fail on individual key errors, continue processing
+			switch result.key {
+			case "info":
+				infoErr = result.err
+			case "pause":
+				pauseErr = result.err
+			}
 			continue
 		}
 
@@ -633,7 +645,13 @@ func (bt *backupTracker) queryAllLogBackupKeys(client pdapi.PDEtcdClient, name s
 		}
 	}
 
-	// Derive kernel state
+	if infoErr != nil {
+		return nil, fmt.Errorf("failed to query log backup info key: %w", infoErr)
+	}
+	if pauseErr != nil {
+		state.QueryError = fmt.Errorf("%w: %v", errLogBackupPauseKeyQueryFailed, pauseErr)
+		return state, nil
+	}
 	state.KernelState = getLogBackupKernelState(state.IsPaused)
 
 	return state, nil
