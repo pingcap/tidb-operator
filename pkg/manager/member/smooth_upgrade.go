@@ -231,8 +231,7 @@ func (u *tidbUpgrader) ensureSmoothUpgradeStarted(tc *v1alpha1.TidbCluster, oldS
 		if smoothUpgradeAnnotationsMatch(tc, source, target) {
 			return nil
 		}
-		staleName := fmt.Sprintf("stale TiDB smooth upgrade from %s to %s", tc.Annotations[annSmoothUpgradeSourceVersion], tc.Annotations[annSmoothUpgradeTargetVersion])
-		if err := finishSmoothUpgrade(u.deps, tc, staleName); err != nil {
+		if err := finishSmoothUpgrade(u.deps, tc, smoothUpgradeWindowName(tc, "stale TiDB smooth upgrade")); err != nil {
 			return err
 		}
 		if err := clearSmoothUpgradeAnnotationsPersisted(u.deps, tc); err != nil {
@@ -277,7 +276,7 @@ func (u *tidbUpgrader) startSmoothUpgrade(tc *v1alpha1.TidbCluster, source, targ
 }
 
 // finishSmoothUpgrade resumes the paused user DDL through POST /upgrade/finish and records the
-// end of the pause window. name describes the pause window in messages, e.g. "TiDB smooth upgrade".
+// end of the pause window. name describes the pause window, see smoothUpgradeWindowName.
 func finishSmoothUpgrade(deps *controller.Dependencies, tc *v1alpha1.TidbCluster, name string) error {
 	ordinal, err := chooseHealthyTiDBOrdinal(tc)
 	if err != nil {
@@ -295,6 +294,19 @@ func finishSmoothUpgrade(deps *controller.Dependencies, tc *v1alpha1.TidbCluster
 	return nil
 }
 
+// smoothUpgradeWindowName describes the current DDL pause window in logs and events, e.g.
+// "TiDB smooth upgrade from v7.4.0 to v7.5.0", so that the finish of a pause window can be
+// matched with its start. The source and target versions come from the annotations, which are
+// kept until the pause window is finished. They are left out when the annotations are missing,
+// e.g. removed manually.
+func smoothUpgradeWindowName(tc *v1alpha1.TidbCluster, prefix string) string {
+	source, target := tc.Annotations[annSmoothUpgradeSourceVersion], tc.Annotations[annSmoothUpgradeTargetVersion]
+	if source == "" || target == "" {
+		return prefix
+	}
+	return fmt.Sprintf("%s from %s to %s", prefix, source, target)
+}
+
 func (m *tidbMemberManager) maybeFinishSmoothUpgrade(tc *v1alpha1.TidbCluster) error {
 	if !isSmoothUpgradePaused(tc) {
 		return nil
@@ -302,7 +314,7 @@ func (m *tidbMemberManager) maybeFinishSmoothUpgrade(tc *v1alpha1.TidbCluster) e
 	if tc.Status.TiDB.StatefulSet == nil || tc.Status.TiDB.StatefulSet.UpdatedReplicas != tc.Status.TiDB.StatefulSet.Replicas || tc.Status.TiDB.Phase != v1alpha1.NormalPhase || !tc.TiDBAllMembersReady() {
 		return nil
 	}
-	if err := finishSmoothUpgrade(m.deps, tc, "TiDB smooth upgrade"); err != nil {
+	if err := finishSmoothUpgrade(m.deps, tc, smoothUpgradeWindowName(tc, "TiDB smooth upgrade")); err != nil {
 		return err
 	}
 	return clearSmoothUpgradeAnnotationsPersisted(m.deps, tc)

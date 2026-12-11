@@ -530,6 +530,36 @@ func TestTiDBUpgraderSmoothUpgradeStaleAnnotationFinishFailure(t *testing.T) {
 	}))
 }
 
+// The version annotations can be missing while the pause itself is still recorded, e.g. they
+// were removed manually. The stale pause window is still finished, with a name without versions.
+func TestTiDBUpgraderSmoothUpgradeStaleAnnotationWithoutVersions(t *testing.T) {
+	g := NewGomegaWithT(t)
+	upgrader, tidbControl, podInformer := newTiDBUpgrader()
+	tc := newTidbClusterForTiDBUpgrader()
+	tc.Status.PD.Phase = v1alpha1.NormalPhase
+	tc.Status.TiKV.Phase = v1alpha1.NormalPhase
+	for _, pod := range getTiDBPods() {
+		g.Expect(podInformer.Informer().GetIndexer().Add(pod)).To(Succeed())
+	}
+	oldSet := newStatefulSetForTiDBUpgrader()
+	oldSet.Spec.Template.Spec.Containers[0].Image = "pingcap/tidb:v7.4.0"
+	newSet := oldSet.DeepCopy()
+	newSet.Spec.Template.Spec.Containers[0].Image = "pingcap/tidb:v7.5.0"
+	g.Expect(mngerutils.SetStatefulSetLastAppliedConfigAnnotation(oldSet)).To(Succeed())
+	setSmoothUpgradeAnnotations(tc, "v7.4.0", "v7.4.1")
+	delete(tc.Annotations, annSmoothUpgradeSourceVersion)
+	delete(tc.Annotations, annSmoothUpgradeTargetVersion)
+
+	err := upgrader.Upgrade(tc, oldSet, newSet)
+	g.Expect(err).To(HaveOccurred()) // requeue error
+	g.Expect(tidbControl.FinishUpgradeOrdinals).To(Equal([]int32{0}))
+	g.Expect(tidbControl.StartUpgradeOrdinals).To(BeEmpty())
+	g.Expect(isSmoothUpgradePaused(tc)).To(BeFalse())
+	g.Expect(smoothUpgradeEvents(upgraderRecorder(upgrader))).To(Equal([]string{
+		"Normal SmoothUpgradeFinished stale TiDB smooth upgrade finished, the paused user DDL is resumed",
+	}))
+}
+
 func TestTiDBUpgraderSmoothUpgradeSkipsNonSwitchPairs(t *testing.T) {
 	g := NewGomegaWithT(t)
 	upgrader, tidbControl, podInformer := newTiDBUpgrader()

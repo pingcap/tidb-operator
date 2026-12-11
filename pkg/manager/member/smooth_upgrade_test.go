@@ -113,6 +113,18 @@ func TestCoreTiDBVersion(t *testing.T) {
 	}
 }
 
+func TestSmoothUpgradeWindowName(t *testing.T) {
+	g := NewGomegaWithT(t)
+	g.Expect(smoothUpgradeWindowName(&v1alpha1.TidbCluster{}, "TiDB smooth upgrade")).To(Equal("TiDB smooth upgrade"))
+
+	tc := &v1alpha1.TidbCluster{ObjectMeta: metav1.ObjectMeta{Name: "tc"}}
+	setSmoothUpgradeAnnotations(tc, "v7.4.0", "v7.5.0")
+	g.Expect(smoothUpgradeWindowName(tc, "TiDB smooth upgrade")).To(Equal("TiDB smooth upgrade from v7.4.0 to v7.5.0"))
+
+	delete(tc.Annotations, annSmoothUpgradeTargetVersion)
+	g.Expect(smoothUpgradeWindowName(tc, "TiDB smooth upgrade")).To(Equal("TiDB smooth upgrade"))
+}
+
 // smoothUpgradeEvents returns the events recorded so far and empties the recorder.
 func smoothUpgradeEvents(recorder record.EventRecorder) []string {
 	fake, ok := recorder.(*record.FakeRecorder)
