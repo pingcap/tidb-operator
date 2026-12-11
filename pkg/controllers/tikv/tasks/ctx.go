@@ -44,6 +44,10 @@ type ReconcileContext struct {
 	// If it's true and the pod is ready but not available,
 	// the operator will retry to avoid unexpectedly missing next reconciliation
 	IsStoreReady bool
+
+	// ConfigReloadBlocked indicates that config hot reload has not completed yet,
+	// so TaskPod must not update the pod in place.
+	ConfigReloadBlocked bool
 }
 
 // GetStoreID returns the store ID for PD operations

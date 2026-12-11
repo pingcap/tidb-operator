@@ -33,7 +33,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		// refresh the abnormal_instance gauge, or clear it if the CR is gone
 		common.TaskObserveInstance[scope.TiKV](state),
 		// if it's deleted just return
-		task.IfBreak(common.CondObjectHasBeenDeleted[scope.TiKV](state)),
+		task.IfBreak(common.CondObjectHasBeenDeleted[scope.TiKV](state), tasks.TaskDeregisterTiKVClient(state, r.TiKVClientManager)),
 
 		// get cluster info, FinalizerDel will use it
 		common.TaskContextCluster[scope.TiKV](state, r.Client),
@@ -92,7 +92,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		// normal process
 		tasks.TaskStoreLimitAdjust(state, r.Client, r.PDClientManager),
 		tasks.TaskOfflineStore(state, r.PDClientManager, r.Client),
-		tasks.TaskConfigMap(state, r.Client),
+		tasks.TaskConfigMap(state, r.Client, r.TiKVClientManager, r.EventRecorder),
 		common.TaskPVC[scope.TiKV](state, r.Client, r.VolumeModifierFactory, tasks.PVCNewer()),
 		tasks.TaskPod(state, r.Client, r.PDClientManager, r.EventRecorder),
 		tasks.TaskStoreLabels(state, r.Client, r.PDClientManager),

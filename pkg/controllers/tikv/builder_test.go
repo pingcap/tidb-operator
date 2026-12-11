@@ -15,22 +15,32 @@
 package tikv
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"testing"
 
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/record"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tikv/tasks"
+	tikvapi "github.com/pingcap/tidb-operator/v2/pkg/tikvapi/v1"
+	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
+	tikvm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
+	"github.com/pingcap/tidb-operator/v2/pkg/volumes"
 )
 
 func TestSuspendedWithoutPDClient(t *testing.T) {
@@ -96,4 +106,208 @@ func TestObjectIsDeletingAndStoreIsOfflined(t *testing.T) {
 			assert.Equal(t, tt.expected, ObjectIsDeletingAndStoreIsOfflined(ctx).Satisfy())
 		})
 	}
+}
+
+type stubReloadTiKVClient struct {
+	fn func(ctx context.Context, expectedSHA256 string) (*tikvapi.ReloadConfigResult, error)
+}
+
+func (*stubReloadTiKVClient) GetLeaderCount() (int, error) {
+	return 0, nil
+}
+
+func (s *stubReloadTiKVClient) ReloadConfig(ctx context.Context, expectedSHA256 string) (*tikvapi.ReloadConfigResult, error) {
+	return s.fn(ctx, expectedSHA256)
+}
+
+func TestConfigHotReloadReconcileFlow(t *testing.T) {
+	cluster := &v1alpha1.Cluster{
+		ObjectMeta: metav1.ObjectMeta{Name: "tc", Namespace: "default", Generation: 1},
+		Spec: v1alpha1.ClusterSpec{
+			FeatureGates: []metav1alpha1.FeatureGate{
+				{Name: metav1alpha1.TiKVConfigHotReload},
+			},
+		},
+		Status: v1alpha1.ClusterStatus{PD: "http://pd:2379"},
+	}
+	instance := &v1alpha1.TiKV{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "kvg-abc",
+			Namespace:  "default",
+			Generation: 1,
+			Labels: map[string]string{
+				v1alpha1.LabelKeyGroup:                "kvg",
+				v1alpha1.LabelKeyInstanceRevisionHash: "rev1",
+			},
+			Finalizers: []string{metav1alpha1.Finalizer},
+		},
+		Spec: v1alpha1.TiKVSpec{
+			Cluster:   v1alpha1.ClusterReference{Name: cluster.Name},
+			Features:  []metav1alpha1.Feature{metav1alpha1.TiKVConfigHotReload},
+			Subdomain: "kvg-tikv-peer",
+			TiKVTemplateSpec: v1alpha1.TiKVTemplateSpec{
+				Version: "v9.0.0",
+				Config:  `log.level = "info"`,
+				UpdateStrategy: v1alpha1.UpdateStrategy{
+					Config: v1alpha1.ConfigUpdateStrategyHotReload,
+				},
+			},
+		},
+	}
+
+	var reloadResult *tikvapi.ReloadConfigResult
+	var reloadErr error
+	var reloadCalls int
+	var lastRequestedSHA string
+
+	kvcm := timanager.NewManagerBuilder[*v1alpha1.TiKV, tikvapi.TiKVClient, tikvapi.TiKVClient]().
+		WithLogger(logr.Discard()).
+		WithNewUnderlayClientFunc(func(*v1alpha1.TiKV) (tikvapi.TiKVClient, error) {
+			return &stubReloadTiKVClient{
+				fn: func(_ context.Context, expectedSHA256 string) (*tikvapi.ReloadConfigResult, error) {
+					reloadCalls++
+					lastRequestedSHA = expectedSHA256
+					return reloadResult, reloadErr
+				},
+			}, nil
+		}).
+		WithNewClientFunc(tikvm.NewClient).
+		WithCacheKeysFunc(tikvm.CacheKeys).
+		Build()
+
+	c := client.NewFakeClient(cluster, instance)
+	r := &Reconciler{
+		Client:                c,
+		EventRecorder:         record.NewFakeRecorder(20),
+		PDClientManager:       pdm.NewPDClientManager(logr.Discard(), c),
+		TiKVClientManager:     kvcm,
+		VolumeModifierFactory: volumes.NewModifierFactory(logr.Discard(), c),
+		Tracker:               tracker.New().Tracker("tikv"),
+	}
+
+	key := client.ObjectKeyFromObject(instance)
+	// Step 1: initial reconcile creates ConfigMap and Pod without calling /config/reload.
+	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	assert.Zero(t, reloadCalls, "initial pod creation should not call /config/reload")
+
+	var cm corev1.ConfigMap
+	podKey := client.ObjectKey{Namespace: "default", Name: "kvg-tikv-abc"}
+	require.NoError(t, c.Get(t.Context(), podKey, &cm))
+	sum1 := sha256.Sum256([]byte(cm.Data[v1alpha1.FileNameConfig]))
+	sha1 := hex.EncodeToString(sum1[:])
+
+	var pod corev1.Pod
+	require.NoError(t, c.Get(t.Context(), podKey, &pod))
+	assert.Equal(t, "rev1", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash])
+
+	// Mark pod Running and Ready.
+	pod.Status.Phase = corev1.PodRunning
+	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	require.NoError(t, c.Status().Update(t.Context(), &pod))
+
+	// Step 2: update config to rev2; TiKV initially returns config content mismatch (ConfigMap not synced yet).
+	var latest v1alpha1.TiKV
+	require.NoError(t, c.Get(t.Context(), key, &latest))
+	latest.Generation = 2
+	latest.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = "rev2"
+	latest.Spec.Config = `log.level = "debug"`
+	require.NoError(t, c.Update(t.Context(), &latest))
+
+	reloadResult = nil
+	reloadErr = &tikvapi.ConfigContentMismatchError{
+		ExpectedSHA256: "pending",
+		ObservedSHA256: sha1,
+	}
+	res, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	assert.Positive(t, res.RequeueAfter, "content mismatch must trigger retry")
+	assert.Equal(t, 1, reloadCalls)
+
+	require.NoError(t, c.Get(t.Context(), podKey, &cm))
+	sum2 := sha256.Sum256([]byte(cm.Data[v1alpha1.FileNameConfig]))
+	sha2 := hex.EncodeToString(sum2[:])
+	assert.Equal(t, sha2, lastRequestedSHA)
+
+	require.NoError(t, c.Get(t.Context(), podKey, &pod))
+	assert.Equal(t, "rev1", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash], "pod revision must stay rev1 while blocked")
+
+	require.NoError(t, c.Get(t.Context(), key, &latest))
+	cond := meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.TiKVCondConfigReloaded)
+	require.NotNil(t, cond)
+	assert.Equal(t, metav1.ConditionFalse, cond.Status)
+	assert.Equal(t, v1alpha1.ReasonConfigContentMismatch, cond.Reason)
+	synced := meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondSynced)
+	require.NotNil(t, synced)
+	assert.Equal(t, metav1.ConditionFalse, synced.Status)
+
+	// Step 3: kubelet syncs ConfigMap; TiKV returns reloaded result.
+	reloadResult = &tikvapi.ReloadConfigResult{
+		Unchanged:     false,
+		AppliedSHA256: sha2,
+		ChangedFields: []string{"log.level"},
+	}
+	reloadErr = nil
+	res, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	assert.Equal(t, 2, reloadCalls)
+
+	require.NoError(t, c.Get(t.Context(), podKey, &pod))
+	assert.Equal(t, "rev2", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash])
+
+	require.NoError(t, c.Get(t.Context(), key, &latest))
+	cond = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.TiKVCondConfigReloaded)
+	require.NotNil(t, cond)
+	assert.Equal(t, metav1.ConditionTrue, cond.Status)
+	assert.Equal(t, v1alpha1.ReasonConfigReloaded, cond.Reason)
+	synced = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondSynced)
+	require.NotNil(t, synced)
+	assert.Equal(t, metav1.ConditionTrue, synced.Status)
+
+	// Fake client's Apply clears Pod.Status; restore Running/Ready as kubelet preserves it in real clusters.
+	pod.Status.Phase = corev1.PodRunning
+	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	require.NoError(t, c.Status().Update(t.Context(), &pod))
+
+	// Step 4: another reconcile with same config makes no extra HTTP call.
+	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	assert.Equal(t, 2, reloadCalls, "steady state must not call /config/reload again")
+
+	// Step 5: update to non-reloadable config -> restart required blocks without deleting pod.
+	latest.Generation = 3
+	latest.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = "rev3"
+	latest.Spec.Config = "[server]\ngrpc-concurrency = 8\n"
+	require.NoError(t, c.Update(t.Context(), &latest))
+
+	reloadResult = nil
+	reloadErr = &tikvapi.RestartRequiredError{
+		Fields: []string{"server.grpc-concurrency"},
+	}
+	res, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	assert.Equal(t, 3, reloadCalls)
+
+	require.NoError(t, c.Get(t.Context(), podKey, &pod))
+	assert.True(t, pod.DeletionTimestamp.IsZero(), "restart required must NOT auto-restart pod")
+	assert.Equal(t, "rev2", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash])
+
+	require.NoError(t, c.Get(t.Context(), key, &latest))
+	cond = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.TiKVCondConfigReloaded)
+	require.NotNil(t, cond)
+	assert.Equal(t, metav1.ConditionFalse, cond.Status)
+	assert.Equal(t, v1alpha1.ReasonConfigRestartRequired, cond.Reason)
+	assert.Contains(t, cond.Message, "server.grpc-concurrency")
+	_ = res
+
+	// Step 6: deleting the TiKV instance deregisters its cached TiKV client.
+	_, ok := kvcm.Get(tikvm.Key(&latest))
+	assert.True(t, ok, "client should be cached in manager before deletion")
+	latest.Finalizers = nil
+	require.NoError(t, c.Update(t.Context(), &latest))
+	require.NoError(t, c.Delete(t.Context(), &latest))
+	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	_, ok = kvcm.Get(tikvm.Key(&latest))
+	assert.False(t, ok, "client must be deregistered after TiKV deletion")
 }

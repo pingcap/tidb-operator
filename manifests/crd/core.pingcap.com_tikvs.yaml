@@ -107,6 +107,7 @@ spec:
                   - TiCDCDynamicSecretSyncer
                   - IndependentKVEngineWorker
                   - TiKVSequentialScaleIn
+                  - TiKVConfigHotReload
                   type: string
                 type: array
               image:

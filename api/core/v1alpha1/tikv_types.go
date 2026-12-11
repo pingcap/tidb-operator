@@ -58,6 +58,26 @@ const (
 )
 
 const (
+	// TiKVCondConfigReloaded indicates whether the latest TiKV configuration has been
+	// hot-reloaded on the running TiKV instance when TiKVConfigHotReload is enabled
+	// and UpdateStrategy.Config is HotReload.
+	TiKVCondConfigReloaded = "ConfigReloaded"
+
+	ReasonConfigReloaded              = "Reloaded"
+	ReasonConfigUnchanged             = "Unchanged"
+	ReasonConfigReloadPending         = "Pending"
+	ReasonConfigContentMismatch       = "ConfigContentMismatch"
+	ReasonConfigInvalidRequest        = "InvalidRequest"
+	ReasonConfigInvalid               = "InvalidConfig"
+	ReasonConfigRestartRequired       = "RestartRequired"
+	ReasonConfigRuntimeStateUncertain = "RuntimeStateUncertain"
+	ReasonConfigReadFailed            = "ConfigReadFailed"
+	ReasonConfigApplyFailed           = "ApplyFailed"
+	ReasonConfigReloadUnsupported     = "Unsupported"
+	ReasonConfigReloadFailed          = "ReloadFailed"
+)
+
+const (
 	// store state for both TiKV and TiFlash stores
 
 	// StoreStatePreparing means there are no regions on this store.

@@ -59,6 +59,18 @@ func CheckTiKVPod(instance *v1alpha1.TiKV, pod *corev1.Pod) bool {
 		features.Reloadable(meta.ComponentTiKV, instance.Spec.Features, decodeFeatures(lastFeatures))
 }
 
+// IsTiKVConfigChanged reports whether instance.Spec.Config differs from the last
+// instance template recorded on pod.
+func IsTiKVConfigChanged(instance *v1alpha1.TiKV, pod *corev1.Pod) bool {
+	lastInstanceTemplate := pod.Annotations[v1alpha1.AnnoKeyLastInstanceTemplate]
+	tmpl := &v1alpha1.TiKVTemplate{}
+	if err := json.Unmarshal([]byte(lastInstanceTemplate), tmpl); err != nil {
+		return false
+	}
+
+	return tmpl.Spec.Config != instance.Spec.Config
+}
+
 func EncodeLastTiKVTemplate(instance *v1alpha1.TiKV, pod *corev1.Pod) error {
 	if pod.Annotations == nil {
 		pod.Annotations = map[string]string{}

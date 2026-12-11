@@ -113,6 +113,9 @@ func mergePatch[
 	obj F,
 	patches ...data.GroupPatch[F],
 ) error {
+	if err := f.Client.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
+		return err
+	}
 	mp := client.MergeFrom(obj.DeepCopyObject().(client.Object))
 	for _, p := range patches {
 		p.Patch(obj)

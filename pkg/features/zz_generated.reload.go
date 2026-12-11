@@ -41,4 +41,5 @@ var unreloadable = map[meta.Feature][]meta.Component{
 	meta.TiCDCDynamicSecretSyncer:       {meta.ComponentTiCDC},
 	meta.IndependentKVEngineWorker:      {meta.ComponentTiKV},
 	meta.TiKVSequentialScaleIn:          {},
+	meta.TiKVConfigHotReload:            {},
 }
