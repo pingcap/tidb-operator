@@ -4,6 +4,15 @@
 # Also see rbac.create, controllerManager.serviceAccount, scheduler.create and controllerManager.clusterPermissions.
 clusterScoped: true
 
+# Enable read-only PTP allocation for newly created TiKV Pods on Azure Linux nodes.
+# If the webhook is unavailable or times out, new TiKV Pods can start without PTP
+# and get the device when recreated after the webhook recovers.
+azureHypervPTP:
+  enabled: false
+  # Default plugin image for upstream revision 0ae001198898ea589dc7b18546f1052d87ee611a.
+  # Set this to the mirrored image reference when using a private registry.
+  image: docker.io/squat/generic-device-plugin@sha256:6fd8023741b24c0302a97153605ff77f4d55535a4b5a8b0c8502b208e8310525
+
 # Also see clusterScoped and controllerManager.serviceAccount
 rbac:
   create: true

@@ -27,6 +27,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/pkg/features"
 	"github.com/pingcap/tidb-operator/pkg/version"
+	"github.com/pingcap/tidb-operator/pkg/webhook/hypervptp"
 	"github.com/pingcap/tidb-operator/pkg/webhook/statefulset"
 	"github.com/pingcap/tidb-operator/pkg/webhook/strategy"
 
@@ -35,6 +36,7 @@ import (
 )
 
 var (
+	azureHyperVPTP       bool
 	printVersion         bool
 	extraServiceAccounts string
 	minResyncDuration    time.Duration
@@ -46,6 +48,7 @@ func init() {
 	// Define the flag "secure-port" to avoid the `flag.Parse()` reporting error
 	// TODO: remove this flag after we don't use the lib "github.com/openshift/generic-admission-server"
 	flag.Int("secure-port", 6443, "The port on which to serve HTTPS with authentication and authorization. If 0, don't serve HTTPS at all.")
+	flag.BoolVar(&azureHyperVPTP, "azure-hyperv-ptp", false, "Enable the Hyper-V PTP Pod creation endpoint")
 	flag.BoolVar(&printVersion, "V", false, "Show version and quit")
 	flag.BoolVar(&printVersion, "version", false, "Show version and quit")
 	flag.StringVar(&extraServiceAccounts, "extraServiceAccounts", "", "comma-separated, extra Service Accounts the Webhook should control. The full pattern for each common service account is system:serviceaccount:<namespace>:<serviceaccount-name>")
@@ -80,7 +83,11 @@ func main() {
 	statefulSetAdmissionHook := statefulset.NewStatefulSetAdmissionControl()
 	strategyAdmissionHook := strategy.NewStrategyAdmissionHook(&strategy.Registry)
 
-	runAdmissionServer(statefulSetAdmissionHook, strategyAdmissionHook)
+	hooks := []AdmissionHook{statefulSetAdmissionHook, strategyAdmissionHook}
+	if azureHyperVPTP {
+		hooks = append(hooks, hypervptp.Hook{})
+	}
+	runAdmissionServer(hooks...)
 }
 
 // the following code copied from generic-admission-server before the commit
