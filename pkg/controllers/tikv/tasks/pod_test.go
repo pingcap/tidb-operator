@@ -539,34 +539,6 @@ func TestTaskPod(t *testing.T) {
 			expectedShouldEvict: false,
 			pdClientReady:       false,
 		},
-		{
-			desc: "config reload blocked skips in-place pod update",
-			state: &ReconcileContext{
-				State: &state{
-					tikv: fake.FakeObj("aaa-xxx", func(obj *v1alpha1.TiKV) *v1alpha1.TiKV {
-						obj.Spec.Version = fakeVersion
-						obj.Spec.Config = changedConfig
-						obj.Spec.UpdateStrategy.Config = v1alpha1.ConfigUpdateStrategyHotReload
-						return obj
-					}),
-					cluster: fake.FakeObj[v1alpha1.Cluster]("aaa"),
-					pod: fakePod(
-						fake.FakeObj[v1alpha1.Cluster]("aaa"),
-						fake.FakeObj("aaa-xxx", func(obj *v1alpha1.TiKV) *v1alpha1.TiKV {
-							obj.Spec.Version = fakeVersion
-							obj.Spec.UpdateStrategy.Config = v1alpha1.ConfigUpdateStrategyHotReload
-							return obj
-						}),
-					),
-				},
-				ConfigReloadBlocked: true,
-			},
-
-			expectUpdatedPod:    false,
-			expectedStatus:      task.SWait,
-			expectedShouldEvict: false,
-			pdClientReady:       false,
-		},
 	}
 
 	for i := range cases {

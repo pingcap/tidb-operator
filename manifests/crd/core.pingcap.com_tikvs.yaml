@@ -8650,6 +8650,11 @@ spec:
               rule: has(self.volumes) && ('data' in self.volumes.map(v, v.name))
           status:
             properties:
+              appliedConfigSHA256:
+                description: |-
+                  AppliedConfigSHA256 is the SHA256 hex digest of the rendered TiKV configuration file
+                  last confirmed applied by the running TiKV instance during hot reload.
+                type: string
               collisionCount:
                 description: |-
                   CollisionCount is the count of hash collisions. The controller

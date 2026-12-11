@@ -59,18 +59,6 @@ func CheckTiKVPod(instance *v1alpha1.TiKV, pod *corev1.Pod) bool {
 		features.Reloadable(meta.ComponentTiKV, instance.Spec.Features, decodeFeatures(lastFeatures))
 }
 
-// IsTiKVConfigChanged reports whether instance.Spec.Config differs from the last
-// instance template recorded on pod.
-func IsTiKVConfigChanged(instance *v1alpha1.TiKV, pod *corev1.Pod) bool {
-	lastInstanceTemplate := pod.Annotations[v1alpha1.AnnoKeyLastInstanceTemplate]
-	tmpl := &v1alpha1.TiKVTemplate{}
-	if err := json.Unmarshal([]byte(lastInstanceTemplate), tmpl); err != nil {
-		return false
-	}
-
-	return tmpl.Spec.Config != instance.Spec.Config
-}
-
 func EncodeLastTiKVTemplate(instance *v1alpha1.TiKV, pod *corev1.Pod) error {
 	if pod.Annotations == nil {
 		pod.Annotations = map[string]string{}
@@ -141,6 +129,10 @@ func equalTiKVTemplate(c, p *v1alpha1.TiKVTemplate) bool {
 	p = convertTiKVTemplate(p)
 	c = convertTiKVTemplate(c)
 	// not equal only when current strategy is Restart and config is changed
+	// TODO: Switching updateStrategy.config from HotReload to Restart after the pod's
+	// last-instance-template annotation already recorded the new spec.config will not
+	// trigger pod recreation here because p.Spec.Config == c.Spec.Config. Consider
+	// comparing against the config actually applied by TiKV in a follow-up.
 	if c.Spec.UpdateStrategy.Config == v1alpha1.ConfigUpdateStrategyRestart && p.Spec.Config != c.Spec.Config {
 		return false
 	}

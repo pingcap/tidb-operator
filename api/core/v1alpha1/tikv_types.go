@@ -58,23 +58,19 @@ const (
 )
 
 const (
-	// TiKVCondConfigReloaded indicates whether the latest TiKV configuration has been
-	// hot-reloaded on the running TiKV instance when TiKVConfigHotReload is enabled
-	// and UpdateStrategy.Config is HotReload.
-	TiKVCondConfigReloaded = "ConfigReloaded"
-
-	ReasonConfigReloaded              = "Reloaded"
-	ReasonConfigUnchanged             = "Unchanged"
-	ReasonConfigReloadPending         = "Pending"
-	ReasonConfigContentMismatch       = "ConfigContentMismatch"
-	ReasonConfigInvalidRequest        = "InvalidRequest"
-	ReasonConfigInvalid               = "InvalidConfig"
-	ReasonConfigRestartRequired       = "RestartRequired"
-	ReasonConfigRuntimeStateUncertain = "RuntimeStateUncertain"
-	ReasonConfigReadFailed            = "ConfigReadFailed"
-	ReasonConfigApplyFailed           = "ApplyFailed"
-	ReasonConfigReloadUnsupported     = "Unsupported"
-	ReasonConfigReloadFailed          = "ReloadFailed"
+	// Reasons for CondConfigReloaded on TiKV instances.
+	ReasonTiKVConfigReloaded              = "Reloaded"
+	ReasonTiKVConfigUnchanged             = "Unchanged"
+	ReasonTiKVConfigReloadPending         = "Pending"
+	ReasonTiKVConfigContentMismatch       = "ConfigContentMismatch"
+	ReasonTiKVConfigInvalidRequest        = "InvalidRequest"
+	ReasonTiKVConfigInvalid               = "InvalidConfig"
+	ReasonTiKVConfigRestartRequired       = "RestartRequired"
+	ReasonTiKVConfigRuntimeStateUncertain = "RuntimeStateUncertain"
+	ReasonTiKVConfigReadFailed            = "ConfigReadFailed"
+	ReasonTiKVConfigApplyFailed           = "ApplyFailed"
+	ReasonTiKVConfigReloadUnsupported     = "Unsupported"
+	ReasonTiKVConfigReloadFailed          = "ReloadFailed"
 )
 
 const (
@@ -365,4 +361,9 @@ type TiKVSpec struct {
 type TiKVStatus struct {
 	CommonStatus `json:",inline"`
 	StoreStatus  `json:",inline"`
+
+	// AppliedConfigSHA256 is the SHA256 hex digest of the rendered TiKV configuration file
+	// last confirmed applied by the running TiKV instance during hot reload.
+	// +optional
+	AppliedConfigSHA256 string `json:"appliedConfigSHA256,omitempty"`
 }

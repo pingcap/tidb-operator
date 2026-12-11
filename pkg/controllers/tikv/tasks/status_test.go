@@ -167,6 +167,87 @@ func TestTaskStatus(t *testing.T) {
 			}),
 		},
 		{
+			desc: "ready but unsynced does not advance current revision",
+			state: &ReconcileContext{
+				State: &state{
+					cluster: fake.FakeObj[v1alpha1.Cluster]("aaa"),
+					tikv: fake.FakeObj(fakeTiKVName, func(obj *v1alpha1.TiKV) *v1alpha1.TiKV {
+						obj.Generation = 3
+						obj.Labels = map[string]string{
+							v1alpha1.LabelKeyInstanceRevisionHash: newRevision,
+						}
+						obj.Status.CurrentRevision = oldRevision
+						obj.Status.Conditions = []metav1.Condition{
+							{
+								Type:               v1alpha1.CondReady,
+								Status:             metav1.ConditionTrue,
+								ObservedGeneration: 3,
+							},
+							{
+								Type:               v1alpha1.CondSynced,
+								Status:             metav1.ConditionFalse,
+								ObservedGeneration: 3,
+								Reason:             v1alpha1.ReasonConfigNotReloaded,
+							},
+						}
+						return obj
+					}),
+					pod: fake.FakeObj("aaa-tikv-xxx", func(obj *corev1.Pod) *corev1.Pod {
+						obj.Labels = map[string]string{
+							v1alpha1.LabelKeyInstanceRevisionHash: newRevision,
+						}
+						obj.Status.Phase = corev1.PodRunning
+						obj.Status.Conditions = append(obj.Status.Conditions, corev1.PodCondition{
+							Type:   corev1.PodReady,
+							Status: corev1.ConditionTrue,
+						})
+						return obj
+					}),
+					storeState: v1alpha1.StoreStateServing,
+				},
+				Store: &pdv1.Store{
+					ID: fakeTiKVName,
+				},
+				PDSynced: true,
+			},
+
+			expectedStatus: task.SComplete,
+			expectedObj: fake.FakeObj(fakeTiKVName, func(obj *v1alpha1.TiKV) *v1alpha1.TiKV {
+				obj.Generation = 3
+				obj.Labels = map[string]string{
+					v1alpha1.LabelKeyInstanceRevisionHash: newRevision,
+				}
+
+				obj.Status.ObservedGeneration = 3
+				obj.Status.ID = fakeTiKVName
+				obj.Status.State = v1alpha1.StoreStateServing
+				obj.Status.UpdateRevision = newRevision
+				obj.Status.CurrentRevision = oldRevision
+				obj.Status.Conditions = []metav1.Condition{
+					{
+						Type:               v1alpha1.CondReady,
+						Status:             metav1.ConditionTrue,
+						ObservedGeneration: 3,
+					},
+					{
+						Type:               v1alpha1.CondSynced,
+						Status:             metav1.ConditionFalse,
+						ObservedGeneration: 3,
+						Reason:             v1alpha1.ReasonConfigNotReloaded,
+					},
+					{
+						Type:               v1alpha1.CondSuspended,
+						Status:             metav1.ConditionFalse,
+						ObservedGeneration: 3,
+						Reason:             v1alpha1.ReasonUnsuspended,
+						Message:            "instance is not suspended",
+					},
+				}
+
+				return obj
+			}),
+		},
+		{
 			desc: "pod is deleting",
 			state: &ReconcileContext{
 				State: &state{

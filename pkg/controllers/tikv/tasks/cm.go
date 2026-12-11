@@ -103,22 +103,21 @@ func syncConfigReload(
 		return skipRes
 	}
 
-	if doneRes, done := checkConfigAlreadyApplied(state, tikv, state.Pod(), expectedSHA256); done {
+	if doneRes, done := checkConfigAlreadyApplied(state, tikv, expectedSHA256); done {
 		return doneRes
 	}
 
 	if !statefulset.IsPodRunningAndReady(state.Pod()) {
-		state.ConfigReloadBlocked = true
 		msg := "waiting for tikv pod to be running and ready before hot reloading config"
-		if setConfigReloadedCond(tikv, metav1.ConditionFalse, v1alpha1.ReasonConfigReloadPending, msg) {
+		if setConfigReloadedCond(tikv, metav1.ConditionFalse, v1alpha1.ReasonTiKVConfigReloadPending, msg) {
 			state.SetStatusChanged()
 		}
-		return task.Retry(defaultTaskWaitDuration).With("%s", msg)
+		return task.Wait().With("%s", msg)
 	}
 
 	tikvClient, err := getTiKVClient(kvcm, tikv)
 	if err != nil {
-		return blockConfigReload(state, tikv, recorder, v1alpha1.ReasonConfigReloadFailed,
+		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigReloadFailed,
 			fmt.Sprintf("failed to get tikv client: %v", err), true)
 	}
 
@@ -147,7 +146,7 @@ func getTiKVClient(kvcm tikvm.TiKVClientManager, tikv *v1alpha1.TiKV) (tikvapi.T
 func checkConfigReloadPreconditions(state *ReconcileContext, tikv *v1alpha1.TiKV) (task.Result, bool) {
 	if !state.FeatureGates().Enabled(metav1alpha1.TiKVConfigHotReload) ||
 		tikv.Spec.UpdateStrategy.Config != v1alpha1.ConfigUpdateStrategyHotReload {
-		if removeConfigReloadedCond(tikv) {
+		if clearConfigReloadState(tikv) {
 			state.SetStatusChanged()
 		}
 		return task.Complete().With("cm is synced"), true
@@ -155,7 +154,7 @@ func checkConfigReloadPreconditions(state *ReconcileContext, tikv *v1alpha1.TiKV
 
 	pod := state.Pod()
 	if pod == nil {
-		if removeConfigReloadedCond(tikv) {
+		if clearConfigReloadState(tikv) {
 			state.SetStatusChanged()
 		}
 		return task.Complete().With("cm is synced; pod does not exist yet"), true
@@ -166,29 +165,30 @@ func checkConfigReloadPreconditions(state *ReconcileContext, tikv *v1alpha1.TiKV
 	}
 
 	if !reloadable.CheckTiKVPod(tikv, pod) {
-		if removeConfigReloadedCond(tikv) {
-			state.SetStatusChanged()
-		}
-		return task.Complete().With("cm is synced; pod requires recreation for non-config changes, skip config reload"), true
+		return task.Complete().With("cm is synced; pod requires recreation, skip config reload"), true
 	}
 
 	return nil, false
 }
 
-func checkConfigAlreadyApplied(state *ReconcileContext, tikv *v1alpha1.TiKV, pod *corev1.Pod, expectedSHA256 string) (task.Result, bool) {
-	prevCond := meta.FindStatusCondition(tikv.Status.Conditions, v1alpha1.TiKVCondConfigReloaded)
+func checkConfigAlreadyApplied(state *ReconcileContext, tikv *v1alpha1.TiKV, expectedSHA256 string) (task.Result, bool) {
+	prevCond := meta.FindStatusCondition(tikv.Status.Conditions, v1alpha1.CondConfigReloaded)
 	uncertain := prevCond != nil &&
 		prevCond.Status == metav1.ConditionFalse &&
-		(prevCond.Reason == v1alpha1.ReasonConfigRuntimeStateUncertain ||
-			prevCond.Reason == v1alpha1.ReasonConfigApplyFailed)
+		(prevCond.Reason == v1alpha1.ReasonTiKVConfigRuntimeStateUncertain ||
+			prevCond.Reason == v1alpha1.ReasonTiKVConfigApplyFailed)
 
-	if reloadable.IsTiKVConfigChanged(tikv, pod) || uncertain {
+	if tikv.Status.AppliedConfigSHA256 != expectedSHA256 || uncertain {
 		return nil, false
 	}
 
 	if prevCond != nil && prevCond.Status != metav1.ConditionTrue {
 		msg := fmt.Sprintf("config already matches applied sha256 %s", expectedSHA256)
-		if setConfigReloadedCond(tikv, metav1.ConditionTrue, v1alpha1.ReasonConfigUnchanged, msg) {
+		if setConfigReloadedCond(tikv, metav1.ConditionTrue, v1alpha1.ReasonTiKVConfigUnchanged, msg) {
+			state.SetStatusChanged()
+		}
+	} else if prevCond != nil && prevCond.ObservedGeneration != tikv.Generation {
+		if setConfigReloadedCond(tikv, prevCond.Status, prevCond.Reason, prevCond.Message) {
 			state.SetStatusChanged()
 		}
 	}
@@ -202,9 +202,9 @@ func handleConfigReloadSuccess(
 	res *tikvapi.ReloadConfigResult,
 	recorder []record.EventRecorder,
 ) task.Result {
-	reason := v1alpha1.ReasonConfigReloaded
+	reason := v1alpha1.ReasonTiKVConfigReloaded
 	if res.Unchanged {
-		reason = v1alpha1.ReasonConfigUnchanged
+		reason = v1alpha1.ReasonTiKVConfigUnchanged
 	}
 	msg := formatReloadSuccessMessage(res)
 	logger.Info("tikv config hot reload succeeded",
@@ -213,6 +213,10 @@ func handleConfigReloadSuccess(
 		"changedFields", res.ChangedFields,
 		"overriddenFields", res.OverriddenFields,
 	)
+	if tikv.Status.AppliedConfigSHA256 != res.AppliedSHA256 {
+		tikv.Status.AppliedConfigSHA256 = res.AppliedSHA256
+		state.SetStatusChanged()
+	}
 	if setConfigReloadedCond(tikv, metav1.ConditionTrue, reason, msg) {
 		state.SetStatusChanged()
 		if !res.Unchanged {
@@ -230,53 +234,53 @@ func handleConfigReloadError(
 ) task.Result {
 	switch {
 	case errors.Is(err, tikvapi.ErrConfigContentMismatch):
-		state.ConfigReloadBlocked = true
 		msg := fmt.Sprintf("waiting for mounted config to sync: %v", err)
-		if setConfigReloadedCond(tikv, metav1.ConditionFalse, v1alpha1.ReasonConfigContentMismatch, msg) {
+		if setConfigReloadedCond(tikv, metav1.ConditionFalse, v1alpha1.ReasonTiKVConfigContentMismatch, msg) {
 			state.SetStatusChanged()
 		}
 		return task.Retry(defaultTaskWaitDuration).With("%s", msg)
 	case errors.Is(err, tikvapi.ErrInvalidConfig):
-		return blockConfigReload(state, tikv, recorder, v1alpha1.ReasonConfigInvalid,
+		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigInvalid,
 			fmt.Sprintf("tikv rejected invalid config: %v", err), false)
 	case errors.Is(err, tikvapi.ErrInvalidRequest):
-		return blockConfigReload(state, tikv, recorder, v1alpha1.ReasonConfigInvalidRequest,
+		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigInvalidRequest,
 			fmt.Sprintf("tikv rejected config reload request: %v", err), false)
 	case errors.Is(err, tikvapi.ErrRestartRequired):
-		return blockConfigReload(state, tikv, recorder, v1alpha1.ReasonConfigRestartRequired,
+		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigRestartRequired,
 			fmt.Sprintf("config changes require restart; revert config or switch updateStrategy.config to Restart: %v", err), false)
 	case errors.Is(err, tikvapi.ErrRuntimeStateUncertain):
-		return blockConfigReload(state, tikv, recorder, v1alpha1.ReasonConfigRuntimeStateUncertain,
-			fmt.Sprintf("tikv runtime state is uncertain; restart or proven reconciliation required: %v", err), false)
+		clearAppliedConfigSHA256(state, tikv)
+		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigRuntimeStateUncertain,
+			fmt.Sprintf("tikv runtime state is uncertain; restart or proven reconciliation required: %v", err), true)
 	case errors.Is(err, tikvapi.ErrConfigReadFailed):
-		return blockConfigReload(state, tikv, recorder, v1alpha1.ReasonConfigReadFailed,
+		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigReadFailed,
 			fmt.Sprintf("tikv failed to read config file: %v", err), true)
 	case errors.Is(err, tikvapi.ErrApplyFailed):
-		return blockConfigReload(state, tikv, recorder, v1alpha1.ReasonConfigApplyFailed,
-			fmt.Sprintf("tikv failed to apply config changes; partial changes are possible: %v", err), false)
+		clearAppliedConfigSHA256(state, tikv)
+		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigApplyFailed,
+			fmt.Sprintf("tikv failed to apply config changes; partial changes are possible: %v", err), true)
 	case errors.Is(err, tikvapi.ErrReloadUnsupported):
-		return blockConfigReload(state, tikv, recorder, v1alpha1.ReasonConfigReloadUnsupported,
+		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigReloadUnsupported,
 			fmt.Sprintf("tikv does not support config hot reload: %v", err), false)
 	default:
-		return blockConfigReload(state, tikv, recorder, v1alpha1.ReasonConfigReloadFailed,
+		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigReloadFailed,
 			fmt.Sprintf("failed to reload tikv config: %v", err), true)
 	}
 }
 
-func blockConfigReload(
+func recordConfigReloadFailure(
 	state *ReconcileContext,
 	tikv *v1alpha1.TiKV,
 	recorder []record.EventRecorder,
 	reason, msg string,
 	retry bool,
 ) task.Result {
-	state.ConfigReloadBlocked = true
 	if setConfigReloadedCond(tikv, metav1.ConditionFalse, reason, msg) {
 		state.SetStatusChanged()
 		recordConfigReloadEvent(recorder, tikv, corev1.EventTypeWarning, reason, msg)
 	}
 	if retry {
-		return task.Retry(defaultTaskWaitDuration).With("%s", msg)
+		return task.Retry(0).With("%s", msg)
 	}
 	return task.Wait().With("%s", msg)
 }
@@ -306,7 +310,7 @@ func formatReloadSuccessMessage(res *tikvapi.ReloadConfigResult) string {
 
 func setConfigReloadedCond(tikv *v1alpha1.TiKV, status metav1.ConditionStatus, reason, msg string) bool {
 	return meta.SetStatusCondition(&tikv.Status.Conditions, metav1.Condition{
-		Type:               v1alpha1.TiKVCondConfigReloaded,
+		Type:               v1alpha1.CondConfigReloaded,
 		Status:             status,
 		ObservedGeneration: tikv.Generation,
 		Reason:             reason,
@@ -314,8 +318,20 @@ func setConfigReloadedCond(tikv *v1alpha1.TiKV, status metav1.ConditionStatus, r
 	})
 }
 
-func removeConfigReloadedCond(tikv *v1alpha1.TiKV) bool {
-	return meta.RemoveStatusCondition(&tikv.Status.Conditions, v1alpha1.TiKVCondConfigReloaded)
+func clearConfigReloadState(tikv *v1alpha1.TiKV) bool {
+	changed := meta.RemoveStatusCondition(&tikv.Status.Conditions, v1alpha1.CondConfigReloaded)
+	if tikv.Status.AppliedConfigSHA256 != "" {
+		tikv.Status.AppliedConfigSHA256 = ""
+		changed = true
+	}
+	return changed
+}
+
+func clearAppliedConfigSHA256(state *ReconcileContext, tikv *v1alpha1.TiKV) {
+	if tikv.Status.AppliedConfigSHA256 != "" {
+		tikv.Status.AppliedConfigSHA256 = ""
+		state.SetStatusChanged()
+	}
 }
 
 func recordConfigReloadEvent(recorders []record.EventRecorder, tikv *v1alpha1.TiKV, eventType, reason, msg string) {

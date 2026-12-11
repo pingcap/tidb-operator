@@ -672,6 +672,43 @@ func TestTaskInstanceConditionSynced(t *testing.T) {
 			}),
 		},
 		{
+			desc: "config hot reload has not succeeded",
+			obj: fake.FakeObj("aaa", func(obj *v1alpha1.PD) *v1alpha1.PD {
+				obj.Labels = map[string]string{}
+				obj.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = rev
+				obj.Status.Conditions = []metav1.Condition{
+					{
+						Type:   v1alpha1.CondConfigReloaded,
+						Status: metav1.ConditionFalse,
+						Reason: v1alpha1.ReasonTiKVConfigRestartRequired,
+					},
+				}
+				return obj
+			}),
+			pod: fake.FakeObj("aaa", func(obj *corev1.Pod) *corev1.Pod {
+				obj.Labels = map[string]string{}
+				obj.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = rev
+				return obj
+			}),
+			cluster: fake.FakeObj[v1alpha1.Cluster]("aaa"),
+
+			expectedStatusChanged: true,
+			expectedStatus:        task.SWait,
+			expectedObj: fake.FakeObj("aaa", func(obj *v1alpha1.PD) *v1alpha1.PD {
+				obj.Labels = map[string]string{}
+				obj.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = rev
+				obj.Status.Conditions = []metav1.Condition{
+					{
+						Type:   v1alpha1.CondConfigReloaded,
+						Status: metav1.ConditionFalse,
+						Reason: v1alpha1.ReasonTiKVConfigRestartRequired,
+					},
+					*coreutil.Unsynced(v1alpha1.ReasonConfigNotReloaded),
+				}
+				return obj
+			}),
+		},
+		{
 			desc: "instance is synced",
 			obj: fake.FakeObj("aaa", func(obj *v1alpha1.PD) *v1alpha1.PD {
 				obj.Labels = map[string]string{}

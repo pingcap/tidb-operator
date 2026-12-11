@@ -130,10 +130,6 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 			return task.Wait().With("pod is deleting")
 		}
 
-		if state.ConfigReloadBlocked {
-			return task.Wait().With("wait for config hot reload before updating pod in place")
-		}
-
 		logger.Info("will update the pod in place")
 		if err := c.Apply(ctx, expected); err != nil {
 			return task.Fail().With("can't apply pod of tikv: %v", err)

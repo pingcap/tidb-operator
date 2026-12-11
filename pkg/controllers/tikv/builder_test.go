@@ -201,13 +201,43 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	require.NoError(t, c.Get(t.Context(), podKey, &pod))
 	assert.Equal(t, "rev1", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash])
 
-	// Mark pod Running and Ready.
+	// Mark pod Running and Ready; first reconcile probes TiKV and records applied sha1.
+	pod.Status.Phase = corev1.PodRunning
+	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	require.NoError(t, c.Status().Update(t.Context(), &pod))
+
+	reloadResult = &tikvapi.ReloadConfigResult{
+		Unchanged:     true,
+		AppliedSHA256: sha1,
+	}
+	reloadErr = nil
+	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	assert.Equal(t, 1, reloadCalls, "first ready reconcile must confirm applied sha1")
+	assert.Equal(t, sha1, lastRequestedSHA)
+
+	var latest v1alpha1.TiKV
+	require.NoError(t, c.Get(t.Context(), key, &latest))
+	assert.Equal(t, sha1, latest.Status.AppliedConfigSHA256)
+
+	// Fake client's Apply clears Pod.Status; restore Running/Ready as kubelet preserves it in real clusters.
+	require.NoError(t, c.Get(t.Context(), podKey, &pod))
+	pod.Status.Phase = corev1.PodRunning
+	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	require.NoError(t, c.Status().Update(t.Context(), &pod))
+
+	// Steady state after applied sha1 is recorded makes no extra HTTP call.
+	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	assert.Equal(t, 1, reloadCalls, "matching applied sha1 must not call /config/reload again")
+
+	// Restore Running/Ready after in-place pod apply.
+	require.NoError(t, c.Get(t.Context(), podKey, &pod))
 	pod.Status.Phase = corev1.PodRunning
 	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
 	require.NoError(t, c.Status().Update(t.Context(), &pod))
 
 	// Step 2: update config to rev2; TiKV initially returns config content mismatch (ConfigMap not synced yet).
-	var latest v1alpha1.TiKV
 	require.NoError(t, c.Get(t.Context(), key, &latest))
 	latest.Generation = 2
 	latest.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = "rev2"
@@ -222,7 +252,7 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	res, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
 	require.NoError(t, err)
 	assert.Positive(t, res.RequeueAfter, "content mismatch must trigger retry")
-	assert.Equal(t, 1, reloadCalls)
+	assert.Equal(t, 2, reloadCalls)
 
 	require.NoError(t, c.Get(t.Context(), podKey, &cm))
 	sum2 := sha256.Sum256([]byte(cm.Data[v1alpha1.FileNameConfig]))
@@ -230,16 +260,23 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	assert.Equal(t, sha2, lastRequestedSHA)
 
 	require.NoError(t, c.Get(t.Context(), podKey, &pod))
-	assert.Equal(t, "rev1", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash], "pod revision must stay rev1 while blocked")
+	assert.Equal(t, "rev2", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash], "TaskPod still applies pod in place")
 
 	require.NoError(t, c.Get(t.Context(), key, &latest))
-	cond := meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.TiKVCondConfigReloaded)
+	assert.Equal(t, sha1, latest.Status.AppliedConfigSHA256)
+	cond := meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondConfigReloaded)
 	require.NotNil(t, cond)
 	assert.Equal(t, metav1.ConditionFalse, cond.Status)
-	assert.Equal(t, v1alpha1.ReasonConfigContentMismatch, cond.Reason)
+	assert.Equal(t, v1alpha1.ReasonTiKVConfigContentMismatch, cond.Reason)
 	synced := meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondSynced)
 	require.NotNil(t, synced)
 	assert.Equal(t, metav1.ConditionFalse, synced.Status)
+	assert.Equal(t, v1alpha1.ReasonConfigNotReloaded, synced.Reason)
+
+	// Fake client's Apply clears Pod.Status; restore Running/Ready before Step 3.
+	pod.Status.Phase = corev1.PodRunning
+	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	require.NoError(t, c.Status().Update(t.Context(), &pod))
 
 	// Step 3: kubelet syncs ConfigMap; TiKV returns reloaded result.
 	reloadResult = &tikvapi.ReloadConfigResult{
@@ -250,16 +287,17 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	reloadErr = nil
 	res, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
 	require.NoError(t, err)
-	assert.Equal(t, 2, reloadCalls)
+	assert.Equal(t, 3, reloadCalls)
 
 	require.NoError(t, c.Get(t.Context(), podKey, &pod))
 	assert.Equal(t, "rev2", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash])
 
 	require.NoError(t, c.Get(t.Context(), key, &latest))
-	cond = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.TiKVCondConfigReloaded)
+	assert.Equal(t, sha2, latest.Status.AppliedConfigSHA256)
+	cond = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondConfigReloaded)
 	require.NotNil(t, cond)
 	assert.Equal(t, metav1.ConditionTrue, cond.Status)
-	assert.Equal(t, v1alpha1.ReasonConfigReloaded, cond.Reason)
+	assert.Equal(t, v1alpha1.ReasonTiKVConfigReloaded, cond.Reason)
 	synced = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondSynced)
 	require.NotNil(t, synced)
 	assert.Equal(t, metav1.ConditionTrue, synced.Status)
@@ -272,7 +310,7 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	// Step 4: another reconcile with same config makes no extra HTTP call.
 	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
 	require.NoError(t, err)
-	assert.Equal(t, 2, reloadCalls, "steady state must not call /config/reload again")
+	assert.Equal(t, 3, reloadCalls, "steady state must not call /config/reload again")
 
 	// Step 5: update to non-reloadable config -> restart required blocks without deleting pod.
 	latest.Generation = 3
@@ -286,19 +324,50 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	}
 	res, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
 	require.NoError(t, err)
-	assert.Equal(t, 3, reloadCalls)
+	assert.Equal(t, 4, reloadCalls)
 
 	require.NoError(t, c.Get(t.Context(), podKey, &pod))
 	assert.True(t, pod.DeletionTimestamp.IsZero(), "restart required must NOT auto-restart pod")
-	assert.Equal(t, "rev2", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash])
+	assert.Equal(t, "rev3", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash])
 
 	require.NoError(t, c.Get(t.Context(), key, &latest))
-	cond = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.TiKVCondConfigReloaded)
+	assert.Equal(t, sha2, latest.Status.AppliedConfigSHA256)
+	cond = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondConfigReloaded)
 	require.NotNil(t, cond)
 	assert.Equal(t, metav1.ConditionFalse, cond.Status)
-	assert.Equal(t, v1alpha1.ReasonConfigRestartRequired, cond.Reason)
+	assert.Equal(t, v1alpha1.ReasonTiKVConfigRestartRequired, cond.Reason)
 	assert.Contains(t, cond.Message, "server.grpc-concurrency")
+	synced = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondSynced)
+	require.NotNil(t, synced)
+	assert.Equal(t, metav1.ConditionFalse, synced.Status)
+	assert.Equal(t, v1alpha1.ReasonConfigNotReloaded, synced.Reason)
 	_ = res
+
+	// Restore Running/Ready after in-place pod apply before Step 5b.
+	pod.Status.Phase = corev1.PodRunning
+	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	require.NoError(t, c.Status().Update(t.Context(), &pod))
+
+	// Step 5b: runtime_state_uncertain clears applied sha and keeps Synced=False without restarting pod.
+	reloadResult = nil
+	reloadErr = tikvapi.ErrRuntimeStateUncertain
+	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	assert.Equal(t, 5, reloadCalls)
+
+	require.NoError(t, c.Get(t.Context(), podKey, &pod))
+	assert.True(t, pod.DeletionTimestamp.IsZero(), "runtime_state_uncertain must NOT auto-restart pod")
+
+	require.NoError(t, c.Get(t.Context(), key, &latest))
+	assert.Empty(t, latest.Status.AppliedConfigSHA256)
+	cond = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondConfigReloaded)
+	require.NotNil(t, cond)
+	assert.Equal(t, metav1.ConditionFalse, cond.Status)
+	assert.Equal(t, v1alpha1.ReasonTiKVConfigRuntimeStateUncertain, cond.Reason)
+	synced = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondSynced)
+	require.NotNil(t, synced)
+	assert.Equal(t, metav1.ConditionFalse, synced.Status)
+	assert.Equal(t, v1alpha1.ReasonConfigNotReloaded, synced.Reason)
 
 	// Step 6: deleting the TiKV instance deregisters its cached TiKV client.
 	_, ok := kvcm.Get(tikvm.Key(&latest))

@@ -37,10 +37,10 @@ func TestAssertInstanceCondition(t *testing.T) {
 				ObservedGeneration: 2,
 				Conditions: []metav1.Condition{
 					{
-						Type:               v1alpha1.TiKVCondConfigReloaded,
+						Type:               v1alpha1.CondConfigReloaded,
 						Status:             metav1.ConditionFalse,
 						ObservedGeneration: 2,
-						Reason:             v1alpha1.ReasonConfigRestartRequired,
+						Reason:             v1alpha1.ReasonTiKVConfigRestartRequired,
 						Message:            "fields=[server.grpc-concurrency]",
 					},
 					{
@@ -54,22 +54,22 @@ func TestAssertInstanceCondition(t *testing.T) {
 	}
 
 	require.NoError(t, AssertInstanceCondition[scope.TiKV](
-		v1alpha1.TiKVCondConfigReloaded,
+		v1alpha1.CondConfigReloaded,
 		metav1.ConditionFalse,
-		WithConditionReasons(v1alpha1.ReasonConfigRestartRequired),
+		WithConditionReasons(v1alpha1.ReasonTiKVConfigRestartRequired),
 		WithConditionMessageContains("server.grpc-concurrency"),
 	)(kv))
 
 	err := AssertInstanceCondition[scope.TiKV](
-		v1alpha1.TiKVCondConfigReloaded,
+		v1alpha1.CondConfigReloaded,
 		metav1.ConditionFalse,
-		WithConditionReasons(v1alpha1.ReasonConfigInvalid),
+		WithConditionReasons(v1alpha1.ReasonTiKVConfigInvalid),
 	)(kv)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unexpected reason")
 
 	err = AssertInstanceCondition[scope.TiKV](
-		v1alpha1.TiKVCondConfigReloaded,
+		v1alpha1.CondConfigReloaded,
 		metav1.ConditionFalse,
 		WithConditionMessageContains("missing-field"),
 	)(kv)
@@ -90,15 +90,15 @@ func TestAssertInstanceConditionAbsent(t *testing.T) {
 			},
 		},
 	}
-	require.NoError(t, AssertInstanceConditionAbsent[scope.TiKV](v1alpha1.TiKVCondConfigReloaded)(kv))
+	require.NoError(t, AssertInstanceConditionAbsent[scope.TiKV](v1alpha1.CondConfigReloaded)(kv))
 
 	kvStale := kv.DeepCopy()
 	kvStale.Status.ObservedGeneration = 2
-	require.ErrorContains(t, AssertInstanceConditionAbsent[scope.TiKV](v1alpha1.TiKVCondConfigReloaded)(kvStale), "observedGeneration")
+	require.ErrorContains(t, AssertInstanceConditionAbsent[scope.TiKV](v1alpha1.CondConfigReloaded)(kvStale), "observedGeneration")
 
 	kvPresent := kv.DeepCopy()
-	kvPresent.Status.Conditions = []metav1.Condition{{Type: v1alpha1.TiKVCondConfigReloaded, Status: metav1.ConditionTrue}}
-	require.ErrorContains(t, AssertInstanceConditionAbsent[scope.TiKV](v1alpha1.TiKVCondConfigReloaded)(kvPresent), "still has condition")
+	kvPresent.Status.Conditions = []metav1.Condition{{Type: v1alpha1.CondConfigReloaded, Status: metav1.ConditionTrue}}
+	require.ErrorContains(t, AssertInstanceConditionAbsent[scope.TiKV](v1alpha1.CondConfigReloaded)(kvPresent), "still has condition")
 }
 
 func TestAssertAnyInstance(t *testing.T) {
@@ -108,7 +108,7 @@ func TestAssertAnyInstance(t *testing.T) {
 			CommonStatus: v1alpha1.CommonStatus{
 				ObservedGeneration: 2,
 				Conditions: []metav1.Condition{
-					{Type: v1alpha1.TiKVCondConfigReloaded, Status: metav1.ConditionTrue, ObservedGeneration: 2, Reason: v1alpha1.ReasonConfigReloaded},
+					{Type: v1alpha1.CondConfigReloaded, Status: metav1.ConditionTrue, ObservedGeneration: 2, Reason: v1alpha1.ReasonTiKVConfigReloaded},
 					{Type: v1alpha1.CondSynced, Status: metav1.ConditionTrue, ObservedGeneration: 2},
 				},
 			},
@@ -120,7 +120,7 @@ func TestAssertAnyInstance(t *testing.T) {
 			CommonStatus: v1alpha1.CommonStatus{
 				ObservedGeneration: 2,
 				Conditions: []metav1.Condition{
-					{Type: v1alpha1.TiKVCondConfigReloaded, Status: metav1.ConditionFalse, ObservedGeneration: 2, Reason: v1alpha1.ReasonConfigInvalid},
+					{Type: v1alpha1.CondConfigReloaded, Status: metav1.ConditionFalse, ObservedGeneration: 2, Reason: v1alpha1.ReasonTiKVConfigInvalid},
 					{Type: v1alpha1.CondSynced, Status: metav1.ConditionFalse, ObservedGeneration: 2},
 				},
 			},
@@ -129,8 +129,8 @@ func TestAssertAnyInstance(t *testing.T) {
 
 	check := AssertAnyInstance(
 		AssertInstanceCondition[scope.TiKV](
-			v1alpha1.TiKVCondConfigReloaded, metav1.ConditionFalse,
-			WithConditionReasons(v1alpha1.ReasonConfigInvalid),
+			v1alpha1.CondConfigReloaded, metav1.ConditionFalse,
+			WithConditionReasons(v1alpha1.ReasonTiKVConfigInvalid),
 		),
 		AssertInstanceCondition[scope.TiKV](v1alpha1.CondSynced, metav1.ConditionFalse),
 	)

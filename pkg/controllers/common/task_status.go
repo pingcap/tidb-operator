@@ -267,6 +267,9 @@ func TaskInstanceConditionSynced[
 				state.IsPodTerminating() ||
 				pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash] != coreutil.UpdateRevision[S](instance) {
 				reason = v1alpha1.ReasonPodNotUpToDate
+			} else if cond := coreutil.FindStatusCondition[S](instance, v1alpha1.CondConfigReloaded); cond != nil &&
+				cond.Status == metav1.ConditionFalse {
+				reason = v1alpha1.ReasonConfigNotReloaded
 			} else {
 				// TODO(liubo02): now only check pod, pvcs should also be checked.
 				isSynced = true

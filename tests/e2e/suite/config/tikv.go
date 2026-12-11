@@ -148,8 +148,8 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 				f.WaitForTiKVGroupReady(ctx, kvg)
 				f.Must(waiter.WaitForInstanceListCondition[scope.TiKVGroup](
 					ctx, f.Client, kvg,
-					v1alpha1.TiKVCondConfigReloaded, metav1.ConditionTrue, waiter.LongTaskTimeout,
-					waiter.WithConditionReasons(v1alpha1.ReasonConfigReloaded),
+					v1alpha1.CondConfigReloaded, metav1.ConditionTrue, waiter.LongTaskTimeout,
+					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigReloaded, v1alpha1.ReasonTiKVConfigUnchanged),
 				))
 
 				reloadedPods, err := apicall.ListPods[scope.TiKVGroup](ctx, f.Client, kvg)
@@ -165,8 +165,8 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 				f.Must(waiter.WaitForAnyInstance[scope.TiKVGroup](
 					ctx, f.Client, kvg, waiter.LongTaskTimeout,
 					waiter.AssertInstanceCondition[scope.TiKV](
-						v1alpha1.TiKVCondConfigReloaded, metav1.ConditionFalse,
-						waiter.WithConditionReasons(v1alpha1.ReasonConfigInvalid),
+						v1alpha1.CondConfigReloaded, metav1.ConditionFalse,
+						waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigInvalid),
 					),
 					waiter.AssertInstanceCondition[scope.TiKV](v1alpha1.CondSynced, metav1.ConditionFalse),
 				))
@@ -176,8 +176,8 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 				f.Must(waiter.WaitForAnyInstance[scope.TiKVGroup](
 					ctx, f.Client, kvg, waiter.LongTaskTimeout,
 					waiter.AssertInstanceCondition[scope.TiKV](
-						v1alpha1.TiKVCondConfigReloaded, metav1.ConditionFalse,
-						waiter.WithConditionReasons(v1alpha1.ReasonConfigRestartRequired),
+						v1alpha1.CondConfigReloaded, metav1.ConditionFalse,
+						waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigRestartRequired),
 						waiter.WithConditionMessageContains("server.grpc-concurrency"),
 					),
 					waiter.AssertInstanceCondition[scope.TiKV](v1alpha1.CondSynced, metav1.ConditionFalse),
@@ -191,29 +191,21 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 				f.WaitForTiKVGroupReady(ctx, kvg)
 				f.Must(waiter.WaitForInstanceListCondition[scope.TiKVGroup](
 					ctx, f.Client, kvg,
-					v1alpha1.TiKVCondConfigReloaded, metav1.ConditionTrue, waiter.LongTaskTimeout,
-					waiter.WithConditionReasons(v1alpha1.ReasonConfigReloaded, v1alpha1.ReasonConfigUnchanged),
+					v1alpha1.CondConfigReloaded, metav1.ConditionTrue, waiter.LongTaskTimeout,
+					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigReloaded, v1alpha1.ReasonTiKVConfigUnchanged),
 				))
 
 				noRestartCancel()
 				<-noRestartDone
 
-				ginkgo.By("Re-applying restart-required config, switching updateStrategy.config to Restart, and verifying graceful rolling restart")
-				action.MustUpdate[scope.TiKVGroup](ctx, f, kvg, data.WithTiKVConfig(restartRequiredCfg))
-				f.Must(waiter.WaitForAnyInstance[scope.TiKVGroup](
-					ctx, f.Client, kvg, waiter.LongTaskTimeout,
-					waiter.AssertInstanceCondition[scope.TiKV](
-						v1alpha1.TiKVCondConfigReloaded, metav1.ConditionFalse,
-						waiter.WithConditionReasons(v1alpha1.ReasonConfigRestartRequired),
-						waiter.WithConditionMessageContains("server.grpc-concurrency"),
-					),
-					waiter.AssertInstanceCondition[scope.TiKV](v1alpha1.CondSynced, metav1.ConditionFalse),
-				))
-
+				ginkgo.By("Switching updateStrategy.config to Restart with restart-required config and verifying graceful rolling restart")
 				changeTime, err := waiter.MaxPodsCreateTimestamp[scope.TiKVGroup](ctx, f.Client, kvg)
 				f.Must(err)
 
-				action.MustUpdate[scope.TiKVGroup](ctx, f, kvg, data.WithTiKVConfigUpdateStrategy(v1alpha1.ConfigUpdateStrategyRestart))
+				action.MustUpdate[scope.TiKVGroup](ctx, f, kvg,
+					data.WithTiKVConfigUpdateStrategy(v1alpha1.ConfigUpdateStrategyRestart),
+					data.WithTiKVConfig(restartRequiredCfg),
+				)
 
 				f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiKVGroup(kvg), *changeTime, waiter.LongTaskTimeout))
 				f.Must(waiter.WaitForObjectCondition[scope.TiKVGroup](
@@ -221,7 +213,7 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 				))
 				f.WaitForTiKVGroupReady(ctx, kvg)
 				f.Must(waiter.WaitForInstanceListConditionAbsent[scope.TiKVGroup](
-					ctx, f.Client, kvg, v1alpha1.TiKVCondConfigReloaded, waiter.LongTaskTimeout,
+					ctx, f.Client, kvg, v1alpha1.CondConfigReloaded, waiter.LongTaskTimeout,
 				))
 
 				restartedPods, err := apicall.ListPods[scope.TiKVGroup](ctx, f.Client, kvg)

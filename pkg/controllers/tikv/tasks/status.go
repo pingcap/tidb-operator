@@ -57,7 +57,7 @@ func TaskStatus(state *ReconcileContext, c client.Client) task.Task {
 			tikv.Labels[v1alpha1.LabelKeyInstanceRevisionHash],
 		) || needUpdate
 
-		if ready {
+		if ready && !meta.IsStatusConditionFalse(tikv.Status.Conditions, v1alpha1.CondSynced) {
 			needUpdate = compare.SetIfNotEmptyAndChanged(
 				&tikv.Status.CurrentRevision,
 				pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash],
