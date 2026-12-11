@@ -52,12 +52,13 @@ func TaskWaitCacheTTLAfterStoreRemoved(state *ReconcileContext) task.Task {
 	}))
 }
 
-func TaskDeregisterTiKVClient(state State, kvcm tikvm.TiKVClientManager) task.Task {
+func TaskDeregisterTiKVClient(state State, kvcm tikvm.TiKVClientManager, cache *ConfigReloadCache) task.Task {
 	return task.NameTaskFunc("DeregisterTiKVClient", func(_ context.Context) task.Result {
+		key := state.Key()
+		cache.Delete(key)
 		if kvcm == nil {
 			return task.Complete().With("tikv client manager is not configured")
 		}
-		key := state.Key()
 		kvcm.Deregister(timanager.PrimaryKey(key.Namespace, key.Name))
 		return task.Complete().With("deregister tikv client")
 	})

@@ -67,6 +67,8 @@ type tikvRuntimeConfig struct {
 	} `json:"server"`
 }
 
+// TODO: switch from PDescribe to Describe once the default CI TiKV image
+// (tikv:dedicated-next-gen) includes the PUT /config/reload endpoint.
 var _ = ginkgo.PDescribe("TiKV config hot reload",
 	label.TiKV,
 	label.P1,
@@ -195,6 +197,11 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigReloaded, v1alpha1.ReasonTiKVConfigUnchanged),
 				))
 
+				select {
+				case <-noRestartDone:
+					ginkgo.Fail("no-restart pod watcher exited before the protected phase completed")
+				default:
+				}
 				noRestartCancel()
 				<-noRestartDone
 

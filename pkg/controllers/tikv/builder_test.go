@@ -176,11 +176,13 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 		Build()
 
 	c := client.NewFakeClient(cluster, instance)
+	reloadCache := tasks.NewConfigReloadCache()
 	r := &Reconciler{
 		Client:                c,
 		EventRecorder:         record.NewFakeRecorder(20),
 		PDClientManager:       pdm.NewPDClientManager(logr.Discard(), c),
 		TiKVClientManager:     kvcm,
+		ConfigReloadCache:     reloadCache,
 		VolumeModifierFactory: volumes.NewModifierFactory(logr.Discard(), c),
 		Tracker:               tracker.New().Tracker("tikv"),
 	}
@@ -218,7 +220,9 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 
 	var latest v1alpha1.TiKV
 	require.NoError(t, c.Get(t.Context(), key, &latest))
-	assert.Equal(t, sha1, latest.Status.AppliedConfigSHA256)
+	cachedEntry, cached := reloadCache.Get(key)
+	require.True(t, cached)
+	assert.Equal(t, sha1, cachedEntry.SHA256)
 
 	// Fake client's Apply clears Pod.Status; restore Running/Ready as kubelet preserves it in real clusters.
 	require.NoError(t, c.Get(t.Context(), podKey, &pod))
@@ -263,7 +267,8 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	assert.Equal(t, "rev2", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash], "TaskPod still applies pod in place")
 
 	require.NoError(t, c.Get(t.Context(), key, &latest))
-	assert.Equal(t, sha1, latest.Status.AppliedConfigSHA256)
+	_, cached = reloadCache.Get(key)
+	assert.False(t, cached, "cache must be invalidated before attempting reload")
 	cond := meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondConfigReloaded)
 	require.NotNil(t, cond)
 	assert.Equal(t, metav1.ConditionFalse, cond.Status)
@@ -293,7 +298,9 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	assert.Equal(t, "rev2", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash])
 
 	require.NoError(t, c.Get(t.Context(), key, &latest))
-	assert.Equal(t, sha2, latest.Status.AppliedConfigSHA256)
+	cachedEntry, cached = reloadCache.Get(key)
+	require.True(t, cached)
+	assert.Equal(t, sha2, cachedEntry.SHA256)
 	cond = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondConfigReloaded)
 	require.NotNil(t, cond)
 	assert.Equal(t, metav1.ConditionTrue, cond.Status)
@@ -331,7 +338,8 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	assert.Equal(t, "rev3", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash])
 
 	require.NoError(t, c.Get(t.Context(), key, &latest))
-	assert.Equal(t, sha2, latest.Status.AppliedConfigSHA256)
+	_, cached = reloadCache.Get(key)
+	assert.False(t, cached, "restart required must leave cache invalidated")
 	cond = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondConfigReloaded)
 	require.NotNil(t, cond)
 	assert.Equal(t, metav1.ConditionFalse, cond.Status)
@@ -359,7 +367,8 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	assert.True(t, pod.DeletionTimestamp.IsZero(), "runtime_state_uncertain must NOT auto-restart pod")
 
 	require.NoError(t, c.Get(t.Context(), key, &latest))
-	assert.Empty(t, latest.Status.AppliedConfigSHA256)
+	_, cached = reloadCache.Get(key)
+	assert.False(t, cached, "runtime_state_uncertain must leave cache invalidated")
 	cond = meta.FindStatusCondition(latest.Status.Conditions, v1alpha1.CondConfigReloaded)
 	require.NotNil(t, cond)
 	assert.Equal(t, metav1.ConditionFalse, cond.Status)
@@ -369,9 +378,32 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	assert.Equal(t, metav1.ConditionFalse, synced.Status)
 	assert.Equal(t, v1alpha1.ReasonConfigNotReloaded, synced.Reason)
 
-	// Step 6: deleting the TiKV instance deregisters its cached TiKV client.
+	// Restore Running/Ready and verify reverting back to rev2 still probes TiKV (cache was invalidated).
+	pod.Status.Phase = corev1.PodRunning
+	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	require.NoError(t, c.Status().Update(t.Context(), &pod))
+
+	latest.Generation = 4
+	latest.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = "rev2"
+	latest.Spec.Config = `log.level = "debug"`
+	require.NoError(t, c.Update(t.Context(), &latest))
+
+	reloadResult = &tikvapi.ReloadConfigResult{
+		Unchanged:     true,
+		AppliedSHA256: sha2,
+	}
+	reloadErr = nil
+	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	assert.Equal(t, 6, reloadCalls, "reverting after failure must re-verify with TiKV")
+	cachedEntry, cached = reloadCache.Get(key)
+	require.True(t, cached)
+	assert.Equal(t, sha2, cachedEntry.SHA256)
+
+	// Step 6: deleting the TiKV instance deregisters its cached TiKV client and clears reload cache.
 	_, ok := kvcm.Get(tikvm.Key(&latest))
 	assert.True(t, ok, "client should be cached in manager before deletion")
+	require.NoError(t, c.Get(t.Context(), key, &latest))
 	latest.Finalizers = nil
 	require.NoError(t, c.Update(t.Context(), &latest))
 	require.NoError(t, c.Delete(t.Context(), &latest))
@@ -379,4 +411,6 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	require.NoError(t, err)
 	_, ok = kvcm.Get(tikvm.Key(&latest))
 	assert.False(t, ok, "client must be deregistered after TiKV deletion")
+	_, cached = reloadCache.Get(key)
+	assert.False(t, cached, "reload cache entry must be removed after TiKV deletion")
 }

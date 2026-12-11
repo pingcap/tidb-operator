@@ -361,9 +361,4 @@ type TiKVSpec struct {
 type TiKVStatus struct {
 	CommonStatus `json:",inline"`
 	StoreStatus  `json:",inline"`
-
-	// AppliedConfigSHA256 is the SHA256 hex digest of the rendered TiKV configuration file
-	// last confirmed applied by the running TiKV instance during hot reload.
-	// +optional
-	AppliedConfigSHA256 string `json:"appliedConfigSHA256,omitempty"`
 }

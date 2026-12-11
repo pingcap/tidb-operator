@@ -45,6 +45,7 @@ type Reconciler struct {
 	EventRecorder         record.EventRecorder
 	PDClientManager       pdm.PDClientManager
 	TiKVClientManager     tikvm.TiKVClientManager
+	ConfigReloadCache     *tasks.ConfigReloadCache
 	VolumeModifierFactory volumes.ModifierFactory
 	Tracker               tracker.Tracker
 }
@@ -63,6 +64,7 @@ func Setup(
 		Client:                c,
 		PDClientManager:       pdcm,
 		TiKVClientManager:     kvcm,
+		ConfigReloadCache:     tasks.NewConfigReloadCache(),
 		VolumeModifierFactory: vm,
 		Tracker:               t,
 	}
