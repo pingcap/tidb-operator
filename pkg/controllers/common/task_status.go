@@ -442,10 +442,10 @@ func TaskGroupConditionSynced[
 		var needUpdate bool
 
 		updateRevision, _, _ := state.Revision()
-		replicas, updateReplicas := calcUpdateReplicas[IS](state.InstanceSlice(), updateRevision)
+		replicas, syncedReplicas := calcSyncedReplicas[IS](state.InstanceSlice(), updateRevision)
 
-		// instances are updated and num of instances is as expected
-		if updateReplicas == replicas && replicas == coreutil.Replicas[S](g) {
+		// instances are updated and synced and num of instances is as expected
+		if syncedReplicas == replicas && replicas == coreutil.Replicas[S](g) {
 			needUpdate = coreutil.SetStatusCondition[S](
 				g,
 				*coreutil.Synced(),
@@ -547,18 +547,22 @@ func TaskStatusRevisionAndReplicas[
 	})
 }
 
-func calcUpdateReplicas[
+func calcSyncedReplicas[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
 ](instances []F, updateRevision string) (
 	replicas,
-	updateReplicas int32,
+	syncedReplicas int32,
 ) {
 	for _, peer := range instances {
 		replicas++
-		if coreutil.CurrentRevision[S](peer) == updateRevision {
-			updateReplicas++
+		cond := coreutil.FindStatusCondition[S](peer, v1alpha1.CondSynced)
+		if coreutil.CurrentRevision[S](peer) == updateRevision &&
+			cond != nil &&
+			cond.Status == metav1.ConditionTrue &&
+			cond.ObservedGeneration == peer.GetGeneration() {
+			syncedReplicas++
 		}
 	}
 

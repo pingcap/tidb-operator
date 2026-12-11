@@ -1338,18 +1338,22 @@ func TestTaskGroupConditionSynced(t *testing.T) {
 			}),
 		},
 		{
-			desc: "all instances are updated",
+			desc: "all instances are updated and synced",
 			obj: fake.FakeObj("aaa", func(obj *v1alpha1.PDGroup) *v1alpha1.PDGroup {
 				obj.Spec.Replicas = ptr.To[int32](2)
 				return obj
 			}),
 			instances: []*v1alpha1.PD{
 				fake.FakeObj("aaa", func(obj *v1alpha1.PD) *v1alpha1.PD {
+					obj.Generation = 2
 					obj.Status.CurrentRevision = newRevision
+					coreutil.SetStatusCondition[scope.PD](obj, *coreutil.Synced())
 					return obj
 				}),
 				fake.FakeObj("bbb", func(obj *v1alpha1.PD) *v1alpha1.PD {
+					obj.Generation = 2
 					obj.Status.CurrentRevision = newRevision
+					coreutil.SetStatusCondition[scope.PD](obj, *coreutil.Synced())
 					return obj
 				}),
 			},
@@ -1359,6 +1363,97 @@ func TestTaskGroupConditionSynced(t *testing.T) {
 			expectedObj: fake.FakeObj("aaa", func(obj *v1alpha1.PDGroup) *v1alpha1.PDGroup {
 				obj.Status.Conditions = []metav1.Condition{
 					*coreutil.Synced(),
+				}
+				return obj
+			}),
+		},
+		{
+			desc: "one instance matches updateRevision but CondSynced is False",
+			obj: fake.FakeObj("aaa", func(obj *v1alpha1.PDGroup) *v1alpha1.PDGroup {
+				obj.Spec.Replicas = ptr.To[int32](2)
+				return obj
+			}),
+			instances: []*v1alpha1.PD{
+				fake.FakeObj("aaa", func(obj *v1alpha1.PD) *v1alpha1.PD {
+					obj.Generation = 2
+					obj.Status.CurrentRevision = newRevision
+					coreutil.SetStatusCondition[scope.PD](obj, *coreutil.Synced())
+					return obj
+				}),
+				fake.FakeObj("bbb", func(obj *v1alpha1.PD) *v1alpha1.PD {
+					obj.Generation = 2
+					obj.Status.CurrentRevision = newRevision
+					coreutil.SetStatusCondition[scope.PD](obj, *coreutil.Unsynced(v1alpha1.ReasonConfigNotReloaded))
+					return obj
+				}),
+			},
+
+			expectedStatusChanged: true,
+			expectedStatus:        task.SComplete,
+			expectedObj: fake.FakeObj("aaa", func(obj *v1alpha1.PDGroup) *v1alpha1.PDGroup {
+				obj.Status.Conditions = []metav1.Condition{
+					*coreutil.Unsynced(v1alpha1.ReasonNotAllInstancesUpToDate),
+				}
+				return obj
+			}),
+		},
+		{
+			desc: "one instance matches updateRevision but CondSynced has stale observedGeneration",
+			obj: fake.FakeObj("aaa", func(obj *v1alpha1.PDGroup) *v1alpha1.PDGroup {
+				obj.Spec.Replicas = ptr.To[int32](2)
+				return obj
+			}),
+			instances: []*v1alpha1.PD{
+				fake.FakeObj("aaa", func(obj *v1alpha1.PD) *v1alpha1.PD {
+					obj.Generation = 2
+					obj.Status.CurrentRevision = newRevision
+					coreutil.SetStatusCondition[scope.PD](obj, *coreutil.Synced())
+					return obj
+				}),
+				fake.FakeObj("bbb", func(obj *v1alpha1.PD) *v1alpha1.PD {
+					obj.Generation = 2
+					obj.Status.CurrentRevision = newRevision
+					cond := *coreutil.Synced()
+					cond.ObservedGeneration = 1
+					obj.Status.Conditions = []metav1.Condition{cond}
+					return obj
+				}),
+			},
+
+			expectedStatusChanged: true,
+			expectedStatus:        task.SComplete,
+			expectedObj: fake.FakeObj("aaa", func(obj *v1alpha1.PDGroup) *v1alpha1.PDGroup {
+				obj.Status.Conditions = []metav1.Condition{
+					*coreutil.Unsynced(v1alpha1.ReasonNotAllInstancesUpToDate),
+				}
+				return obj
+			}),
+		},
+		{
+			desc: "one instance matches updateRevision but CondSynced is absent",
+			obj: fake.FakeObj("aaa", func(obj *v1alpha1.PDGroup) *v1alpha1.PDGroup {
+				obj.Spec.Replicas = ptr.To[int32](2)
+				return obj
+			}),
+			instances: []*v1alpha1.PD{
+				fake.FakeObj("aaa", func(obj *v1alpha1.PD) *v1alpha1.PD {
+					obj.Generation = 2
+					obj.Status.CurrentRevision = newRevision
+					coreutil.SetStatusCondition[scope.PD](obj, *coreutil.Synced())
+					return obj
+				}),
+				fake.FakeObj("bbb", func(obj *v1alpha1.PD) *v1alpha1.PD {
+					obj.Generation = 2
+					obj.Status.CurrentRevision = newRevision
+					return obj
+				}),
+			},
+
+			expectedStatusChanged: true,
+			expectedStatus:        task.SComplete,
+			expectedObj: fake.FakeObj("aaa", func(obj *v1alpha1.PDGroup) *v1alpha1.PDGroup {
+				obj.Status.Conditions = []metav1.Condition{
+					*coreutil.Unsynced(v1alpha1.ReasonNotAllInstancesUpToDate),
 				}
 				return obj
 			}),

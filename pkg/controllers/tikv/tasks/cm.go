@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
@@ -42,6 +43,11 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/toml"
 	"github.com/pingcap/tidb-operator/v2/third_party/kubernetes/pkg/controller/statefulset"
+)
+
+const (
+	// maxConfigReloadConditionMessageLen matches the Kubernetes Condition.Message CRD maxLength (32768).
+	maxConfigReloadConditionMessageLen = 32768
 )
 
 type ConfigReloadEntry struct {
@@ -182,13 +188,14 @@ func syncConfigReload(
 
 	tikvClient, err := getTiKVClient(kvcm, tikv)
 	if err != nil {
+		logger.Error(err, "failed to get tikv client for config hot reload")
 		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigReloadFailed,
-			fmt.Sprintf("failed to get tikv client: %v", err), true)
+			"failed to get tikv client for config hot reload; check operator logs for details", true)
 	}
 
 	res, err := tikvClient.ReloadConfig(ctx, expectedSHA256)
 	if err != nil {
-		return handleConfigReloadError(state, tikv, err, recorder)
+		return handleConfigReloadError(logger, state, tikv, err, recorder)
 	}
 
 	return handleConfigReloadSuccess(logger, state, tikv, res, cache, recorder)
@@ -310,6 +317,7 @@ func handleConfigReloadSuccess(
 }
 
 func handleConfigReloadError(
+	logger logr.Logger,
 	state *ReconcileContext,
 	tikv *v1alpha1.TiKV,
 	err error,
@@ -344,8 +352,11 @@ func handleConfigReloadError(
 		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigReloadUnsupported,
 			fmt.Sprintf("tikv does not support config hot reload: %v", err), false)
 	default:
+		// Keep the condition message stable across retries so dynamic transport details
+		// (e.g. ephemeral local ports) do not churn status updates and bypass rate-limit backoff.
+		logger.Error(err, "failed to reload tikv config")
 		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigReloadFailed,
-			fmt.Sprintf("failed to reload tikv config: %v", err), true)
+			"failed to reload tikv config; check operator logs for details", true)
 	}
 }
 
@@ -395,8 +406,27 @@ func setConfigReloadedCond(tikv *v1alpha1.TiKV, status metav1.ConditionStatus, r
 		Status:             status,
 		ObservedGeneration: tikv.Generation,
 		Reason:             reason,
-		Message:            msg,
+		Message:            truncateConditionMessage(msg, maxConfigReloadConditionMessageLen),
 	})
+}
+
+func truncateConditionMessage(msg string, maxRunes int) string {
+	const suffix = "..."
+	if utf8.RuneCountInString(msg) <= maxRunes {
+		return msg
+	}
+	if maxRunes <= len(suffix) {
+		return suffix[:maxRunes]
+	}
+	limit := maxRunes - len(suffix)
+	count := 0
+	for i := range msg {
+		if count == limit {
+			return msg[:i] + suffix
+		}
+		count++
+	}
+	return msg
 }
 
 func clearConfigReloadCond(tikv *v1alpha1.TiKV) bool {

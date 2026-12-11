@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
@@ -636,12 +637,12 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			expectedEventContain: "Warning Unsupported",
 		},
 		{
-			desc:         "generic error invalidates cache and retries with backoff",
+			desc:         "generic error invalidates cache and retries with backoff using stable message",
 			tikv:         newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload),
 			pod:          readyPodForTiKV(cluster, newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)),
 			initialCache: &ConfigReloadEntry{SHA256: emptyCfgSHA},
 			reloadResult: func(string) (*tikvapi.ReloadConfigResult, error) {
-				return nil, stderrors.New("connection refused")
+				return nil, stderrors.New("read tcp 10.0.0.1:48312->10.0.0.2:20180: connection reset by peer")
 			},
 			expectedStatus:       task.SRetry,
 			expectedRequeueAfter: 0,
@@ -650,11 +651,11 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			expectedCondPresent:  true,
 			expectedCondStatus:   metav1.ConditionFalse,
 			expectedCondReason:   v1alpha1.ReasonTiKVConfigReloadFailed,
-			expectedCondContains: "connection refused",
+			expectedCondContains: "failed to reload tikv config; check operator logs for details",
 			expectedEventContain: "Warning ReloadFailed",
 		},
 		{
-			desc:                 "client manager register error invalidates cache and retries with backoff",
+			desc:                 "client manager register error invalidates cache and retries with backoff using stable message",
 			tikv:                 newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload),
 			pod:                  readyPodForTiKV(cluster, newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)),
 			initialCache:         &ConfigReloadEntry{SHA256: emptyCfgSHA},
@@ -666,7 +667,7 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			expectedCondPresent:  true,
 			expectedCondStatus:   metav1.ConditionFalse,
 			expectedCondReason:   v1alpha1.ReasonTiKVConfigReloadFailed,
-			expectedCondContains: "missing tls secret",
+			expectedCondContains: "failed to get tikv client for config hot reload; check operator logs for details",
 			expectedEventContain: "Warning ReloadFailed",
 		},
 	}
@@ -762,4 +763,89 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
+	cluster := fake.FakeObj("aaa", func(obj *v1alpha1.Cluster) *v1alpha1.Cluster {
+		obj.Spec.FeatureGates = []metav1alpha1.FeatureGate{
+			{Name: metav1alpha1.TiKVConfigHotReload},
+		}
+		obj.Status.PD = fakePDAddr
+		return obj
+	})
+	tikv := newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)
+	pod := readyPodForTiKV(cluster, newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload))
+
+	transportErrs := []error{
+		stderrors.New("read tcp 10.0.0.1:41001->10.0.0.2:20180: connection reset by peer"),
+		stderrors.New("read tcp 10.0.0.1:41002->10.0.0.2:20180: connection reset by peer"),
+	}
+	attempt := 0
+	fakeCli := &fakeTiKVClient{
+		onReload: func(context.Context, string) (*tikvapi.ReloadConfigResult, error) {
+			err := transportErrs[attempt]
+			attempt++
+			return nil, err
+		},
+	}
+	kvcm := newFakeTiKVClientManager(fakeCli, nil)
+	cache := NewConfigReloadCache()
+	rec := record.NewFakeRecorder(10)
+	fc := client.NewFakeClient(cluster, tikv)
+
+	// First attempt records stable condition message and emits one Warning event.
+	st1 := &state{
+		key:     client.ObjectKeyFromObject(tikv),
+		cluster: cluster.DeepCopy(),
+		tikv:    tikv.DeepCopy(),
+		pod:     pod.DeepCopy(),
+	}
+	st1.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st1)
+	rtx1 := &ReconcileContext{State: st1}
+	res1, _ := task.RunTask(context.Background(), TaskConfigMap(rtx1, fc, kvcm, cache, rec))
+	assert.Equal(t, task.SRetry, res1.Status())
+	assert.True(t, rtx1.IsStatusChanged())
+	cond1 := meta.FindStatusCondition(rtx1.TiKV().Status.Conditions, v1alpha1.CondConfigReloaded)
+	require.NotNil(t, cond1)
+	assert.NotContains(t, cond1.Message, "41001")
+	require.Len(t, rec.Events, 1)
+	<-rec.Events
+
+	// Second attempt with a different ephemeral port must keep the exact same condition message
+	// and not churn status updates or emit duplicate Warning events.
+	st2 := &state{
+		key:     client.ObjectKeyFromObject(tikv),
+		cluster: cluster.DeepCopy(),
+		tikv:    rtx1.TiKV().DeepCopy(),
+		pod:     pod.DeepCopy(),
+	}
+	st2.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st2)
+	rtx2 := &ReconcileContext{State: st2}
+	res2, _ := task.RunTask(context.Background(), TaskConfigMap(rtx2, fc, kvcm, cache, rec))
+	assert.Equal(t, task.SRetry, res2.Status())
+	assert.False(t, rtx2.IsStatusChanged(), "stable transport error message must not churn status updates")
+	cond2 := meta.FindStatusCondition(rtx2.TiKV().Status.Conditions, v1alpha1.CondConfigReloaded)
+	require.NotNil(t, cond2)
+	assert.Equal(t, cond1.Message, cond2.Message)
+	assert.Empty(t, rec.Events)
+}
+
+func TestSetConfigReloadedCondTruncatesOversizedMessage(t *testing.T) {
+	tikv := newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)
+
+	// Short message stays intact.
+	shortMsg := "short diagnostic message"
+	assert.True(t, setConfigReloadedCond(tikv, metav1.ConditionFalse, v1alpha1.ReasonTiKVConfigInvalid, shortMsg))
+	cond := meta.FindStatusCondition(tikv.Status.Conditions, v1alpha1.CondConfigReloaded)
+	require.NotNil(t, cond)
+	assert.Equal(t, shortMsg, cond.Message)
+
+	// Oversized multibyte UTF-8 message is safely bounded to the CRD limit.
+	oversized := strings.Repeat("错", maxConfigReloadConditionMessageLen+500)
+	assert.True(t, setConfigReloadedCond(tikv, metav1.ConditionFalse, v1alpha1.ReasonTiKVConfigInvalid, oversized))
+	cond = meta.FindStatusCondition(tikv.Status.Conditions, v1alpha1.CondConfigReloaded)
+	require.NotNil(t, cond)
+	assert.True(t, utf8.ValidString(cond.Message))
+	assert.Equal(t, maxConfigReloadConditionMessageLen, utf8.RuneCountInString(cond.Message))
+	assert.True(t, strings.HasSuffix(cond.Message, "..."))
 }
