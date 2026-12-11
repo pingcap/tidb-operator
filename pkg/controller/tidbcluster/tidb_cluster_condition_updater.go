@@ -31,10 +31,33 @@ type tidbClusterConditionUpdater struct {
 
 var _ TidbClusterConditionUpdater = &tidbClusterConditionUpdater{}
 
+// NewTidbClusterConditionUpdater creates an updater for the cluster's status conditions.
+func NewTidbClusterConditionUpdater() TidbClusterConditionUpdater {
+	return &tidbClusterConditionUpdater{}
+}
+
 func (u *tidbClusterConditionUpdater) Update(tc *v1alpha1.TidbCluster) error {
+	prevReady := isReady(tc.Status)
 	u.updateReadyCondition(tc)
+	u.updateInitializedCondition(tc, prevReady)
 	// in the future, we may return error when we need to Kubernetes API, etc.
 	return nil
+}
+
+func isReady(status v1alpha1.TidbClusterStatus) bool {
+	cond := utiltidbcluster.GetTidbClusterReadyCondition(status)
+	return cond != nil && cond.Status == v1.ConditionTrue
+}
+
+func (u *tidbClusterConditionUpdater) updateInitializedCondition(tc *v1alpha1.TidbCluster, prevReady bool) {
+	if cond := utiltidbcluster.GetTidbClusterInitializedCondition(tc.Status); cond != nil && cond.Status == v1.ConditionTrue {
+		return
+	}
+	if prevReady || isReady(tc.Status) {
+		cond := utiltidbcluster.NewTidbClusterCondition(v1alpha1.TidbClusterInitialized, v1.ConditionTrue,
+			utiltidbcluster.ClusterWasReady, "TiDB cluster has been ready at least once")
+		utiltidbcluster.SetTidbClusterCondition(&tc.Status, *cond)
+	}
 }
 
 func allStatefulSetsAreUpToDate(tc *v1alpha1.TidbCluster) bool {

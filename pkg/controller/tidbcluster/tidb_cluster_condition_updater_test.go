@@ -19,8 +19,10 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/pingcap/tidb-operator/pkg/apis/pingcap/v1alpha1"
 	utiltidbcluster "github.com/pingcap/tidb-operator/pkg/util/tidbcluster"
+	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestTidbClusterConditionUpdater_Ready(t *testing.T) {
@@ -492,6 +494,90 @@ func TestTidbClusterConditionUpdater_Ready(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantMessage, cond.Message); diff != "" {
 				t.Errorf("unexpected message (-want, +got): %s", diff)
+			}
+			initialized := utiltidbcluster.GetTidbClusterInitializedCondition(tt.tc.Status)
+			if tt.wantStatus == v1.ConditionTrue {
+				require.NotNil(t, initialized)
+				require.Equal(t, v1.ConditionTrue, initialized.Status)
+				require.Equal(t, utiltidbcluster.ClusterWasReady, initialized.Reason)
+			} else {
+				require.Nil(t, initialized)
+			}
+		})
+	}
+}
+
+func TestTidbClusterConditionUpdater_Initialized(t *testing.T) {
+	for _, scenario := range []string{"upgrade while rolling", "preserve initialized", "repair False", "repair Unknown"} {
+		t.Run(scenario, func(t *testing.T) {
+			sts := &appsv1.StatefulSetStatus{
+				Replicas: 1, ReadyReplicas: 1, CurrentReplicas: 1, UpdatedReplicas: 1,
+				CurrentRevision: "stable", UpdateRevision: "stable",
+			}
+			tc := &v1alpha1.TidbCluster{
+				ObjectMeta: metav1.ObjectMeta{UID: "test-uid"},
+				Spec: v1alpha1.TidbClusterSpec{
+					PD:   &v1alpha1.PDSpec{Replicas: 1},
+					TiKV: &v1alpha1.TiKVSpec{Replicas: 1},
+				},
+				Status: v1alpha1.TidbClusterStatus{
+					PD: v1alpha1.PDStatus{
+						StatefulSet: sts.DeepCopy(),
+						Members:     map[string]v1alpha1.PDMember{"pd-0": {Name: "pd-0", Health: true}},
+					},
+					TiKV: v1alpha1.TiKVStatus{
+						StatefulSet: sts.DeepCopy(),
+						Stores:      map[string]v1alpha1.TiKVStore{"1": {ID: "1", State: v1alpha1.TiKVStateUp}},
+					},
+				},
+			}
+			updater := &tidbClusterConditionUpdater{}
+			wantReady := v1.ConditionTrue
+			var original *v1alpha1.TidbClusterCondition
+			switch scenario {
+			case "upgrade while rolling":
+				// Persist just Ready, as an older Operator would.
+				updater.updateReadyCondition(tc)
+				require.Equal(t, v1.ConditionTrue, utiltidbcluster.GetTidbClusterReadyCondition(tc.Status).Status)
+				require.Nil(t, utiltidbcluster.GetTidbClusterInitializedCondition(tc.Status))
+				tc.Status.TiKV.StatefulSet.UpdateRevision = "rolling"
+				tc.Status.TiKV.StatefulSet.UpdatedReplicas = 0
+				wantReady = v1.ConditionFalse
+			case "preserve initialized":
+				require.NoError(t, updater.Update(tc))
+				original = utiltidbcluster.GetTidbClusterInitializedCondition(tc.Status)
+				require.NotNil(t, original)
+				original.LastTransitionTime = metav1.Unix(100, 0)
+				original.LastUpdateTime = metav1.Unix(110, 0)
+				tc.Status.Conditions[1] = *original
+				// An already unready cluster remains unready on the following reconcile.
+				tc.Status.PD.Members = nil
+				tc.Status.PD.StatefulSet.ReadyReplicas = 0
+				updater.updateReadyCondition(tc)
+				wantReady = v1.ConditionFalse
+			case "repair False", "repair Unknown":
+				status := v1.ConditionFalse
+				if scenario == "repair Unknown" {
+					status = v1.ConditionUnknown
+				}
+				utiltidbcluster.SetTidbClusterCondition(&tc.Status, v1alpha1.TidbClusterCondition{
+					Type:               v1alpha1.TidbClusterInitialized,
+					Status:             status,
+					LastTransitionTime: metav1.Unix(100, 0),
+					LastUpdateTime:     metav1.Unix(110, 0),
+				})
+			}
+
+			require.NoError(t, updater.Update(tc))
+			require.Equal(t, wantReady, utiltidbcluster.GetTidbClusterReadyCondition(tc.Status).Status)
+			initialized := utiltidbcluster.GetTidbClusterInitializedCondition(tc.Status)
+			require.NotNil(t, initialized)
+			require.Equal(t, v1.ConditionTrue, initialized.Status)
+			require.Equal(t, utiltidbcluster.ClusterWasReady, initialized.Reason)
+			require.False(t, initialized.LastTransitionTime.IsZero())
+			require.False(t, initialized.LastUpdateTime.IsZero())
+			if original != nil {
+				require.Equal(t, original, initialized)
 			}
 		})
 	}

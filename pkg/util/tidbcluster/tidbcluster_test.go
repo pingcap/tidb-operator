@@ -23,6 +23,20 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+func TestGetTidbClusterInitializedCondition(t *testing.T) {
+	g := NewGomegaWithT(t)
+	status := v1alpha1.TidbClusterStatus{
+		Conditions: []v1alpha1.TidbClusterCondition{
+			{Type: v1alpha1.TidbClusterReady, Status: v1.ConditionTrue},
+		},
+	}
+	g.Expect(GetTidbClusterInitializedCondition(status)).To(BeNil())
+
+	initialized := NewTidbClusterCondition(v1alpha1.TidbClusterInitialized, v1.ConditionTrue, ClusterWasReady, "initialized")
+	status.Conditions = append(status.Conditions, *initialized)
+	g.Expect(GetTidbClusterInitializedCondition(status)).To(Equal(initialized))
+}
+
 func TestCondition(t *testing.T) {
 	g := NewGomegaWithT(t)
 

@@ -328,7 +328,7 @@ func (bt *backupTracker) doRefreshLogBackupState(backup *v1alpha1.Backup, dep *t
 			LogCheckpointTs: &ckTS,
 			TimeSynced:      &metav1.Time{Time: time.Now()},
 		}
-		err = bt.statusUpdater.Update(backup, nil, updateStatus)
+		err = bt.statusUpdater.Update(backup.DeepCopy(), nil, updateStatus)
 		if err != nil {
 			klog.Errorf("update log backup %s/%s checkpointTS %s failed %v", ns, name, ckTS, err)
 			return
