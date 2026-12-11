@@ -2964,6 +2964,37 @@ func TestTiDBMemberManagerMaybeFinishSmoothUpgrade(t *testing.T) {
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(tidbControl.FinishUpgradeOrdinals).To(Equal([]int32{0}))
 	g.Expect(isSmoothUpgradePaused(tc)).To(BeFalse())
+	g.Expect(smoothUpgradeEvents(m.deps.Recorder)).To(Equal([]string{
+		"Normal SmoothUpgradeFinished TiDB smooth upgrade from v7.4.0 to v7.5.0 finished, the paused user DDL is resumed",
+	}))
+}
+
+// A pause window that an earlier operator version started for a same-version rebuild (which
+// no longer pauses DDL) must still be finished once all TiDB pods are upgraded.
+func TestTiDBMemberManagerMaybeFinishSmoothUpgradeForSameVersionRebuild(t *testing.T) {
+	g := NewGomegaWithT(t)
+	m, _, tidbControl, _ := newFakeTiDBMemberManager()
+	tc := &v1alpha1.TidbCluster{
+		ObjectMeta: metav1.ObjectMeta{Name: "finish", Namespace: corev1.NamespaceDefault},
+		Spec:       v1alpha1.TidbClusterSpec{TiDB: &v1alpha1.TiDBSpec{Replicas: 1}},
+		Status: v1alpha1.TidbClusterStatus{TiDB: v1alpha1.TiDBStatus{
+			Phase: v1alpha1.NormalPhase,
+			StatefulSet: &apps.StatefulSetStatus{
+				Replicas:        1,
+				UpdatedReplicas: 1,
+			},
+			Members: map[string]v1alpha1.TiDBMember{"finish-tidb-0": {Name: "finish-tidb-0", Health: true}},
+		}},
+	}
+	setSmoothUpgradeAnnotations(tc, "v8.5.2-20250627-2b1c0a9", "v8.5.2-20250702-376b603")
+
+	err := m.maybeFinishSmoothUpgrade(tc)
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(tidbControl.FinishUpgradeOrdinals).To(Equal([]int32{0}))
+	g.Expect(isSmoothUpgradePaused(tc)).To(BeFalse())
+	g.Expect(smoothUpgradeEvents(m.deps.Recorder)).To(Equal([]string{
+		"Normal SmoothUpgradeFinished TiDB smooth upgrade from v8.5.2-20250627-2b1c0a9 to v8.5.2-20250702-376b603 finished, the paused user DDL is resumed",
+	}))
 }
 
 func TestTiDBMemberManagerMaybeFinishSmoothUpgradeWaitsUntilNormal(t *testing.T) {
@@ -2986,6 +3017,7 @@ func TestTiDBMemberManagerMaybeFinishSmoothUpgradeWaitsUntilNormal(t *testing.T)
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(tidbControl.FinishUpgradeOrdinals).To(BeEmpty())
 	g.Expect(isSmoothUpgradePaused(tc)).To(BeTrue())
+	g.Expect(smoothUpgradeEvents(m.deps.Recorder)).To(BeEmpty())
 }
 
 func TestTiDBMemberManagerMaybeFinishSmoothUpgradeWaitsForAllMembersHealthy(t *testing.T) {
@@ -3012,6 +3044,7 @@ func TestTiDBMemberManagerMaybeFinishSmoothUpgradeWaitsForAllMembersHealthy(t *t
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(tidbControl.FinishUpgradeOrdinals).To(BeEmpty())
 	g.Expect(isSmoothUpgradePaused(tc)).To(BeTrue())
+	g.Expect(smoothUpgradeEvents(m.deps.Recorder)).To(BeEmpty())
 }
 
 func TestTiDBMemberManagerMaybeFinishSmoothUpgradeFailureKeepsAnnotations(t *testing.T) {
@@ -3036,4 +3069,7 @@ func TestTiDBMemberManagerMaybeFinishSmoothUpgradeFailureKeepsAnnotations(t *tes
 	g.Expect(err).To(HaveOccurred())
 	g.Expect(tidbControl.FinishUpgradeOrdinals).To(Equal([]int32{0}))
 	g.Expect(isSmoothUpgradePaused(tc)).To(BeTrue())
+	g.Expect(smoothUpgradeEvents(m.deps.Recorder)).To(Equal([]string{
+		"Warning SmoothUpgradeFinishFailed finish TiDB smooth upgrade from v7.4.0 to v7.5.0 for default/finish failed: boom, the paused user DDL stays paused until it succeeds",
+	}))
 }
