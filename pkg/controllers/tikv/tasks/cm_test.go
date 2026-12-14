@@ -799,6 +799,63 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 	}
 }
 
+func TestConfigReloadAfterRollbackAndContainerRestart(t *testing.T) {
+	cluster := fake.FakeObj[v1alpha1.Cluster]("aaa")
+	cluster.Status.PD = fakePDAddr
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVConfigHotReload}}
+	kv := newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)
+	pod := readyPodForTiKV(cluster, kv)
+	pod.UID = "first"
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: v1alpha1.ContainerNameTiKV, ContainerID: "container-1"}}
+	st := &state{key: client.ObjectKeyFromObject(kv), cluster: cluster, tikv: kv, pod: pod}
+	st.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st)
+
+	shaA := renderedConfigSHA256(t, cluster, kv)
+	mounted, running := shaA, shaA
+	cli := &fakeTiKVClient{
+		onReload: func(_ context.Context, want string) (*tikvapi.ReloadConfigResult, error) {
+			if mounted != want {
+				return nil, &tikvapi.ConfigContentMismatchError{ExpectedSHA256: want, ObservedSHA256: mounted}
+			}
+			unchanged := running == want
+			running = want
+			return &tikvapi.ReloadConfigResult{Unchanged: unchanged, AppliedSHA256: want}, nil
+		},
+	}
+	cm := TaskConfigMap(&ReconcileContext{State: st}, client.NewFakeClient(cluster, kv),
+		newFakeTiKVClientManager(cli, nil), NewConfigReloadCache())
+	check := func(status task.Status, calls int) {
+		t.Helper()
+		res, _ := task.RunTask(t.Context(), cm)
+		require.Equal(t, status, res.Status(), res.Message())
+		require.Equal(t, calls, cli.called)
+	}
+
+	// Roll back B before kubelet projects it. The original process confirms A.
+	check(task.SComplete, 1)
+	kv.Spec.Config = changedConfig
+	shaB := renderedConfigSHA256(t, cluster, kv)
+	check(task.SRetry, 2)
+	kv.Spec.Config = ""
+	check(task.SComplete, 3)
+	check(task.SComplete, 3)
+
+	// A new container starts from the delayed projection of B in the same Pod.
+	pod.Status.ContainerStatuses[0].ContainerID = "container-2"
+	mounted, running = shaB, shaB
+	check(task.SRetry, 4)
+	require.True(t, meta.IsStatusConditionFalse(kv.Status.Conditions, v1alpha1.CondConfigReloaded))
+	mounted = shaA
+	check(task.SComplete, 5)
+	require.Equal(t, shaA, running)
+	require.True(t, meta.IsStatusConditionTrue(kv.Status.Conditions, v1alpha1.CondConfigReloaded))
+
+	// A replacement Pod must also confirm A even if we missed the deletion.
+	pod.UID = "replacement"
+	check(task.SComplete, 6)
+	check(task.SComplete, 6)
+}
+
 func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 	cluster := fake.FakeObj("aaa", func(obj *v1alpha1.Cluster) *v1alpha1.Cluster {
 		obj.Spec.FeatureGates = []metav1alpha1.FeatureGate{

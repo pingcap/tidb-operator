@@ -51,9 +51,21 @@ const (
 )
 
 type ConfigReloadEntry struct {
-	SHA256  string
-	Reason  string
-	Message string
+	PodUID      types.UID
+	ContainerID string
+	SHA256      string
+	Reason      string
+	Message     string
+}
+
+func tikvContainerID(pod *corev1.Pod) string {
+	for i := range pod.Status.ContainerStatuses {
+		status := &pod.Status.ContainerStatuses[i]
+		if status.Name == v1alpha1.ContainerNameTiKV {
+			return status.ContainerID
+		}
+	}
+	return ""
 }
 
 // ConfigReloadCache stores the last confirmed hot-reloaded configuration per TiKV instance
@@ -258,8 +270,11 @@ func checkConfigAlreadyApplied(
 	expectedSHA256 string,
 	cache *ConfigReloadCache,
 ) (task.Result, bool) {
+	// A replacement Pod or container has to confirm its own config even if
+	// the controller never observed the previous process terminating.
+	pod := state.Pod()
 	entry, ok := cache.Get(state.Key())
-	if !ok || entry.SHA256 != expectedSHA256 {
+	if !ok || entry.SHA256 != expectedSHA256 || entry.PodUID != pod.UID || entry.ContainerID != tikvContainerID(pod) {
 		return nil, false
 	}
 
@@ -304,9 +319,11 @@ func handleConfigReloadSuccess(
 		"overriddenFields", res.OverriddenFields,
 	)
 	cache.Set(state.Key(), ConfigReloadEntry{
-		SHA256:  res.AppliedSHA256,
-		Reason:  reason,
-		Message: msg,
+		PodUID:      state.Pod().UID,
+		ContainerID: tikvContainerID(state.Pod()),
+		SHA256:      res.AppliedSHA256,
+		Reason:      reason,
+		Message:     msg,
 	})
 	if setConfigReloadedCond(tikv, metav1.ConditionTrue, reason, msg) {
 		state.SetStatusChanged()
