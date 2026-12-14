@@ -67,7 +67,13 @@ function image::build() {
       echo "'docker-container' exists, no need to execute the 'docker buildx create --use' command."
     else
       echo "'docker-container' does not exist, executing 'docker buildx create --use'..."
-      docker buildx create --use
+      # Upgrade tests reuse this builder for the baseline checkout, whose
+      # Dockerfile may still pull the Go image directly from Docker Hub.
+      if [[ "${CI:-}" == "true" ]]; then
+        docker buildx create --use --buildkitd-config "$ROOT/image/buildkitd.toml"
+      else
+        docker buildx create --use
+      fi
     fi
 
 
