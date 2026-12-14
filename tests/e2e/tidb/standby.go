@@ -28,6 +28,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework/action"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/label"
+	"github.com/pingcap/tidb-operator/v2/tests/e2e/utils/waiter"
 )
 
 var _ = ginkgo.Describe("StandBy", label.TiDB, label.KindNextGen, func() {
@@ -58,6 +59,11 @@ var _ = ginkgo.Describe("StandBy", label.TiDB, label.KindNextGen, func() {
 		f.WaitForTiDBGroupReady(ctx, dbg)
 
 		action.MustScale[scope.TiDBGroup](ctx, f, dbg, 0)
+		// Finish scaling in before scaling out again so the system group must
+		// adopt a standby instance instead of retaining its original instance.
+		f.Must(waiter.WaitForInstanceListDeleted[scope.TiDBGroup](
+			ctx, f.Client, dbg, waiter.LongTaskTimeout,
+		))
 
 		standby := f.MustCreateTiDB(ctx,
 			data.WithName[scope.TiDBGroup]("standby-tidb"),
