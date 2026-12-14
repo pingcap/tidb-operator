@@ -1,0 +1,32 @@
+name: plumber
+
+on:
+  push:
+    branches:
+    - main
+  pull_request:
+    branches:
+    - main
+
+permissions:
+  contents: read
+
+jobs:
+  plumber:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # read the workflow states and one run log to check the job token scopes
+      actions: read
+      # upload the findings to code scanning
+      security-events: write
+    steps:
+    - uses: actions/checkout@v4.4.0
+      with:
+        persist-credentials: false
+    - uses: getplumber/plumber@v0.7.37
+      with:
+        # fail under 85 of 100 points, one small finding does not block a pull request
+        min-points: 85
+        # pull requests from forks get a read-only token, code scanning refuses their upload
+        upload-sarif: ${{ github.event.pull_request.head.repo.fork != true }}

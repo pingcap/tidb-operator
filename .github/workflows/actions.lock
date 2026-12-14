@@ -17,6 +17,9 @@ workflows:
         - 'actions/setup-go@v6.5.0'
         - 'dependabot/fetch-metadata@v2.5.0'
         - 'planetscale/ghcommit-action@v0.2.19'
+    '.github/workflows/plumber.yaml':
+        - 'actions/checkout@v4.4.0'
+        - 'getplumber/plumber@v0.7.37'
     '.github/workflows/release-v1.yaml':
         - 'actions/checkout@v4.4.0'
         - 'azure/setup-helm@v4.3.1'
@@ -55,6 +58,11 @@ dependencies:
         commit: 'sha1-924ae3a1cded613372ab5595356fb5720e22ba16'
         owner_id: 44036562
         repo_id: 192624594
+    'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9':
+        ref: 'v7.0.2'
+        commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
+        owner_id: 44036562
+        repo_id: 192625955
     'azure/setup-helm@v4.3.1':
         ref: 'v4.3.1'
         commit: 'sha1-1a275c3b69536ee54be43f2070a358922e12c8d4'
@@ -82,6 +90,19 @@ dependencies:
         commit: 'sha1-c7c53464625b32c7a7e944ae62b3e17d2b600130'
         owner_id: 5429470
         repo_id: 288487894
+    'getplumber/plumber@v0.7.37':
+        ref: 'v0.7.37'
+        commit: 'sha1-35d38449efa72a2192dc82fb9ff1fff9b169fd17'
+        owner_id: 255179076
+        repo_id: 1137327132
+        uses:
+            - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
+            - 'github/codeql-action@915412ff23e8b7659517e607487dbeae018f2934'
+    'github/codeql-action@915412ff23e8b7659517e607487dbeae018f2934':
+        ref: 'v4.39.5'
+        commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'
+        owner_id: 9919
+        repo_id: 259445878
     'planetscale/ghcommit-action@v0.2.19':
         ref: 'v0.2.19'
         commit: 'sha1-343f41817a6a0f882f18bbc59fdd37f49452736f'
