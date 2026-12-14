@@ -298,6 +298,25 @@ func (u *tidbUpgrader) upgradeParallel(tc *v1alpha1.TidbCluster, oldSet *apps.St
 		if c.ordinal < persistedPartition {
 			continue
 		}
+		if !c.ready {
+			// Selected for free because the cache showed it as not ready. It
+			// may have turned ready since, and deleting it would then take a
+			// serving pod down without charging the budget: read it from the
+			// API server and leave a ready pod to the next sync, which
+			// charges it.
+			live, err := u.deps.KubeClientset.CoreV1().Pods(ns).Get(context.TODO(), c.pod.Name, metav1.GetOptions{})
+			if err != nil {
+				if errors.IsNotFound(err) {
+					klog.Infof("tidbcluster: [%s/%s] tidb pod: [%s] is already gone, skipping its deletion", ns, tcName, c.pod.Name)
+					continue
+				}
+				return fmt.Errorf("tidbUpgrader.Upgrade: failed to get pod %s for parallel upgrade of cluster %s/%s, error: %s", c.pod.Name, ns, tcName, err)
+			}
+			if live.UID == c.pod.UID && k8s.IsPodReady(live) {
+				klog.Infof("tidbcluster: [%s/%s] tidb pod: [%s] became ready after it was selected as down, skipping its deletion", ns, tcName, c.pod.Name)
+				continue
+			}
+		}
 		// the UID precondition keeps a stale cache entry from deleting the
 		// pod's replacement
 		opts := metav1.DeleteOptions{Preconditions: metav1.NewUIDPreconditions(string(c.pod.UID))}

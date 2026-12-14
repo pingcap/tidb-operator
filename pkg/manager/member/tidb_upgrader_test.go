@@ -573,6 +573,36 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 			expectRemaining: []int32{0, 1, 2, 3},
 		},
 		{
+			name:           "down pods that turned ready after the scan are not deleted",
+			maxUnavailable: iosPtr(intstr.FromInt(2)),
+			oldPartition:   1,
+			pods: []*corev1.Pod{
+				newPod(0, "1", true, false), newPod(1, "1", false, false),
+				newPod(2, "1", false, false), newPod(3, "1", false, false),
+			},
+			clientPods: []*corev1.Pod{
+				newPod(0, "1", true, false), newPod(1, "1", true, false),
+				newPod(2, "1", true, false), newPod(3, "1", true, false),
+			},
+			expectPartition: 1,
+			expectRemaining: []int32{0, 1, 2, 3},
+		},
+		{
+			name:           "a down pod already gone from the API server is skipped",
+			maxUnavailable: iosPtr(intstr.FromInt(2)),
+			oldPartition:   3,
+			pods: []*corev1.Pod{
+				newPod(0, "1", true, false), newPod(1, "1", true, false),
+				newPod(2, "1", true, false), newPod(3, "1", false, false),
+			},
+			clientPods: []*corev1.Pod{
+				newPod(0, "1", true, false), newPod(1, "1", true, false),
+				newPod(2, "1", true, false),
+			},
+			expectPartition: 2,
+			expectRemaining: []int32{0, 1, 2},
+		},
+		{
 			name:           "maxUnavailable is capped at replicas-1",
 			maxUnavailable: iosPtr(intstr.FromInt(10)),
 			oldPartition:   1,
