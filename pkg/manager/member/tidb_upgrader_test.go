@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	podinformers "k8s.io/client-go/informers/core/v1"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -309,9 +310,6 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 		minReadySeconds string
 		// ordinals reported as not healthy in the TidbCluster status
 		unhealthyMembers []int32
-		// a volume replacement is in progress: the member manager then asks
-		// for the OnDelete update strategy in the new statefulset
-		volReplaceInProgress bool
 		// the partition persisted on the old statefulset when the sync runs
 		oldPartition int32
 		// pods as the informer cache sees them
@@ -548,19 +546,6 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 			expectRemaining: []int32{0, 1, 2, 3},
 		},
 		{
-			// the serial path still moves the partition, which OnDelete ignores
-			name:                 "no direct deletion while a volume replacement asks for OnDelete",
-			maxUnavailable:       iosPtr(intstr.FromInt(2)),
-			volReplaceInProgress: true,
-			oldPartition:         2,
-			pods: []*corev1.Pod{
-				newPod(0, "1", true, false), newPod(1, "1", true, false),
-				newPod(2, "1", true, false), newPod(3, "1", true, false),
-			},
-			expectPartition: 3,
-			expectRemaining: []int32{0, 1, 2, 3},
-		},
-		{
 			name:           "a stale cache entry cannot delete a replaced pod",
 			maxUnavailable: iosPtr(intstr.FromInt(2)),
 			oldPartition:   3,
@@ -738,11 +723,6 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 		oldSet.Spec.UpdateStrategy.RollingUpdate.Partition = pointer.Int32Ptr(test.oldPartition)
 		mngerutils.SetStatefulSetLastAppliedConfigAnnotation(oldSet)
 		newSet := oldSet.DeepCopy()
-		if test.volReplaceInProgress {
-			tc.Status.TiDB.VolReplaceInProgress = true
-			newSet.Spec.UpdateStrategy = apps.StatefulSetUpdateStrategy{Type: apps.OnDeleteStatefulSetStrategyType}
-		}
-		expectStrategy := newSet.Spec.UpdateStrategy.Type
 
 		err := upgrader.Upgrade(tc, oldSet, newSet)
 		if test.errorExpect {
@@ -753,7 +733,6 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 		} else {
 			g.Expect(err).NotTo(HaveOccurred())
 		}
-		g.Expect(newSet.Spec.UpdateStrategy.Type).To(Equal(expectStrategy))
 		g.Expect(*newSet.Spec.UpdateStrategy.RollingUpdate.Partition).To(Equal(test.expectPartition))
 
 		// exactly the expected deletes were sent, each for the pod the
@@ -779,6 +758,98 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 			_, err := fakeDeps.KubeClientset.CoreV1().Pods(corev1.NamespaceDefault).Get(context.TODO(), tidbPodName(upgradeTcName, ordinal), metav1.GetOptions{})
 			g.Expect(err).NotTo(HaveOccurred(), "pod %d should not have been deleted", ordinal)
 		}
+	}
+}
+
+// While the member manager asks for the OnDelete update strategy (a volume
+// replacement is in progress, or OnDelete is configured), Upgrade must not
+// restart pods and must leave the strategy without a rollingUpdate block: the
+// API server rejects a rollingUpdate block together with OnDelete, so the
+// caller could not write the statefulset.
+func TestTiDBUpgraderOnDeleteRequested(t *testing.T) {
+	g := NewGomegaWithT(t)
+
+	two := intstr.FromInt(2)
+	tests := []struct {
+		name           string
+		maxUnavailable *intstr.IntOrString
+	}{
+		{name: "serial entry", maxUnavailable: nil},
+		{name: "parallel entry", maxUnavailable: &two},
+	}
+
+	onDelete := apps.StatefulSetUpdateStrategy{Type: apps.OnDeleteStatefulSetStrategyType}
+
+	for _, test := range tests {
+		t.Log(test.name)
+
+		fakeDeps := controller.NewFakeDependencies()
+		upgrader := &tidbUpgrader{fakeDeps}
+		podInformer := fakeDeps.KubeInformerFactory.Core().V1().Pods()
+		fakeCli := fakeDeps.KubeClientset.(*fake.Clientset)
+
+		tc := newTidbClusterForTiDBUpgrader()
+		tc.Spec.TiDB.Replicas = 4
+		tc.Spec.TiDB.UpgradePolicy = v1alpha1.UpgradePolicy{MaxUnavailable: test.maxUnavailable}
+		tc.Status.PD.Phase = v1alpha1.NormalPhase
+		tc.Status.TiKV.Phase = v1alpha1.NormalPhase
+		tc.Status.TiDB.VolReplaceInProgress = true
+		tc.Status.TiDB.Members = map[string]v1alpha1.TiDBMember{}
+		// four ready pods at the old revision
+		for i := int32(0); i < 4; i++ {
+			name := tidbPodName(upgradeTcName, i)
+			tc.Status.TiDB.Members[name] = v1alpha1.TiDBMember{Name: name, Health: true}
+			l := label.New().Instance(upgradeInstanceName).TiDB().Labels()
+			l[apps.ControllerRevisionHashLabelKey] = "1"
+			pod := &corev1.Pod{
+				TypeMeta:   metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: corev1.NamespaceDefault, Labels: l},
+				Status: corev1.PodStatus{
+					Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
+				},
+			}
+			g.Expect(podInformer.Informer().GetIndexer().Add(pod)).To(Succeed())
+			_, err := fakeCli.CoreV1().Pods(pod.Namespace).Create(context.TODO(), pod, metav1.CreateOptions{})
+			g.Expect(err).NotTo(HaveOccurred())
+		}
+
+		// the persisted statefulset is in the middle of a rolling update
+		oldSet := newStatefulSetForTiDBUpgrader()
+		oldSet.Spec.Replicas = pointer.Int32Ptr(4)
+		oldSet.Spec.UpdateStrategy.RollingUpdate.Partition = pointer.Int32Ptr(2)
+		g.Expect(mngerutils.SetStatefulSetLastAppliedConfigAnnotation(oldSet)).To(Succeed())
+		_, err := fakeCli.AppsV1().StatefulSets(oldSet.Namespace).Create(context.TODO(), oldSet, metav1.CreateOptions{})
+		g.Expect(err).NotTo(HaveOccurred())
+		// the desired statefulset, as the member manager builds it then
+		newSet := oldSet.DeepCopy()
+		newSet.Spec.UpdateStrategy = onDelete
+
+		// the fake object tracker does not validate: reject the update
+		// strategy the API server rejects (ValidateStatefulSetSpec in
+		// k8s.io/kubernetes/pkg/apis/apps/validation, not importable here)
+		fakeCli.PrependReactor("update", "statefulsets", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			set := action.(k8stesting.UpdateAction).GetObject().(*apps.StatefulSet)
+			strategy := set.Spec.UpdateStrategy
+			if strategy.Type == apps.OnDeleteStatefulSetStrategyType && strategy.RollingUpdate != nil {
+				return true, nil, apierrors.NewInvalid(apps.SchemeGroupVersion.WithKind("StatefulSet").GroupKind(), set.Name, field.ErrorList{
+					field.Invalid(field.NewPath("spec", "updateStrategy", "rollingUpdate"), strategy.RollingUpdate, "only allowed for updateStrategy 'RollingUpdate'"),
+				})
+			}
+			return false, nil, nil
+		})
+
+		g.Expect(upgrader.Upgrade(tc, oldSet, newSet)).To(Succeed())
+		g.Expect(newSet.Spec.UpdateStrategy).To(Equal(onDelete))
+		for _, action := range fakeCli.Actions() {
+			g.Expect(action.Matches("delete", "pods")).To(BeFalse(), "no pod may be deleted")
+		}
+
+		// the write the member manager does after Upgrade is accepted
+		setControl := controller.NewRealStatefuSetControl(fakeCli, fakeDeps.StatefulSetLister, fakeDeps.Recorder)
+		g.Expect(mngerutils.UpdateStatefulSet(setControl, tc, newSet, oldSet)).To(Succeed())
+		stored, err := fakeCli.AppsV1().StatefulSets(oldSet.Namespace).Get(context.TODO(), oldSet.Name, metav1.GetOptions{})
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(stored.Spec.UpdateStrategy).To(Equal(onDelete))
 	}
 }
 

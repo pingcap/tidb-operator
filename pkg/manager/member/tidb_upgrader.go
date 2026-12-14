@@ -95,6 +95,16 @@ func (u *tidbUpgrader) Upgrade(tc *v1alpha1.TidbCluster, oldSet *apps.StatefulSe
 		return nil
 	}
 
+	if newSet.Spec.UpdateStrategy.Type == apps.OnDeleteStatefulSetStrategyType {
+		// The new statefulset asks for OnDelete (a volume replacement is in
+		// progress, or the strategy is configured), which is written only
+		// after this call. No pod is restarted for the update under OnDelete,
+		// so there is nothing to do here: do not delete pods, and do not set
+		// a partition, because the API server rejects a rollingUpdate block
+		// together with OnDelete.
+		return nil
+	}
+
 	minReadySeconds := 0
 	s, ok := tc.Annotations[annoKeyTiDBMinReadySeconds]
 	if ok {
@@ -122,11 +132,7 @@ func (u *tidbUpgrader) Upgrade(tc *v1alpha1.TidbCluster, oldSet *apps.StatefulSe
 			maxUnavailable = replicas - 1
 		}
 	}
-	// The parallel path deletes pods itself. Do not take it when the new
-	// statefulset asks for OnDelete (a volume replacement is in progress, or
-	// the strategy is configured): OnDelete is written only after this call,
-	// and no pod may be restarted for the update from then on.
-	if maxUnavailable > 1 && newSet.Spec.UpdateStrategy.Type != apps.OnDeleteStatefulSetStrategyType {
+	if maxUnavailable > 1 {
 		return u.upgradeParallel(tc, oldSet, newSet, podOrdinals, minReadySeconds, maxUnavailable)
 	}
 
