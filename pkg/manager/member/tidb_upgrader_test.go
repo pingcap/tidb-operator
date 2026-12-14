@@ -322,6 +322,9 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 		expectErrSubstr string
 		expectPartition int32
 		expectDeleted   []int32
+		// ordinals whose delete was sent with the UID the informer saw and
+		// rejected by the API server
+		expectRejected  []int32
 		expectRemaining []int32
 	}
 
@@ -570,6 +573,7 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 				newPod(2, "1", true, false), newPod(3, "2", true, false),
 			},
 			expectPartition: 2,
+			expectRejected:  []int32{3},
 			expectRemaining: []int32{0, 1, 2, 3},
 		},
 		{
@@ -715,10 +719,13 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 		// like the API server does, and require a UID precondition on every delete
 		fakeCli := fakeDeps.KubeClientset.(*fake.Clientset)
 		podGVR := corev1.SchemeGroupVersion.WithResource("pods")
+		// UID precondition of every delete sent, by pod name
+		deletesSent := map[string]types.UID{}
 		fakeCli.PrependReactor("delete", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
 			da := action.(k8stesting.DeleteActionImpl)
 			g.Expect(da.DeleteOptions.Preconditions).NotTo(BeNil(), "delete of %s must carry preconditions", da.Name)
 			g.Expect(da.DeleteOptions.Preconditions.UID).NotTo(BeNil(), "delete of %s must carry a UID precondition", da.Name)
+			deletesSent[da.Name] = *da.DeleteOptions.Preconditions.UID
 			obj, err := fakeCli.Tracker().Get(podGVR, da.Namespace, da.Name)
 			if err == nil && obj.(*corev1.Pod).UID != *da.DeleteOptions.Preconditions.UID {
 				return true, nil, apierrors.NewConflict(podGVR.GroupResource(), da.Name, fmt.Errorf("uid precondition failed"))
@@ -748,6 +755,21 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 		}
 		g.Expect(newSet.Spec.UpdateStrategy.Type).To(Equal(expectStrategy))
 		g.Expect(*newSet.Spec.UpdateStrategy.RollingUpdate.Partition).To(Equal(test.expectPartition))
+
+		// exactly the expected deletes were sent, each for the pod the
+		// informer saw
+		informerUIDs := map[string]types.UID{}
+		for _, pod := range test.pods {
+			informerUIDs[pod.Name] = pod.UID
+		}
+		expectSent := map[string]types.UID{}
+		for _, ordinals := range [][]int32{test.expectDeleted, test.expectRejected} {
+			for _, ordinal := range ordinals {
+				name := tidbPodName(upgradeTcName, ordinal)
+				expectSent[name] = informerUIDs[name]
+			}
+		}
+		g.Expect(deletesSent).To(Equal(expectSent))
 
 		for _, ordinal := range test.expectDeleted {
 			_, err := fakeDeps.KubeClientset.CoreV1().Pods(corev1.NamespaceDefault).Get(context.TODO(), tidbPodName(upgradeTcName, ordinal), metav1.GetOptions{})
