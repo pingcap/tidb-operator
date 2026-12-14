@@ -785,6 +785,40 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 	}
 }
 
+func TestRestartStrategyConfirmsConfigPerTiKVProcess(t *testing.T) {
+	cluster := fake.FakeObj[v1alpha1.Cluster]("aaa")
+	cluster.Status.PD = fakePDAddr
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVConfigHotReload}}
+	kv := newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyRestart, metav1alpha1.TiKVConfigHotReload)
+	pod := readyPodForTiKV(cluster, kv)
+	pod.UID = "first"
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: v1alpha1.ContainerNameTiKV, ContainerID: "container-1"}}
+	st := &state{key: client.ObjectKeyFromObject(kv), cluster: cluster, tikv: kv, pod: pod}
+	st.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st)
+	cli := &fakeTiKVClient{
+		onReload: func(_ context.Context, sha string) (*tikvapi.ReloadConfigResult, error) {
+			return &tikvapi.ReloadConfigResult{Unchanged: true, AppliedSHA256: sha}, nil
+		},
+	}
+	cm := TaskConfigMap(&ReconcileContext{State: st}, client.NewFakeClient(cluster, kv),
+		newFakeTiKVClientManager(cli, nil), NewConfigReloadCache())
+
+	confirm := func(calls int) {
+		t.Helper()
+		for range 2 {
+			res, _ := task.RunTask(t.Context(), cm)
+			require.Equal(t, task.SComplete, res.Status(), res.Message())
+			require.Equal(t, calls, cli.called)
+			require.True(t, meta.IsStatusConditionTrue(kv.Status.Conditions, v1alpha1.CondConfigReloaded))
+		}
+	}
+	confirm(1)
+	pod.Status.ContainerStatuses[0].ContainerID = "container-2"
+	confirm(2)
+	pod.UID = "replacement"
+	confirm(3)
+}
+
 func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 	cluster := fake.FakeObj("aaa", func(obj *v1alpha1.Cluster) *v1alpha1.Cluster {
 		obj.Spec.FeatureGates = []metav1alpha1.FeatureGate{
