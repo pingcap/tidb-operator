@@ -220,8 +220,7 @@ func checkConfigReloadPreconditions(
 	tikv *v1alpha1.TiKV,
 	cache *ConfigReloadCache,
 ) (task.Result, bool) {
-	if !state.FeatureGates().Enabled(metav1alpha1.TiKVConfigHotReload) ||
-		tikv.Spec.UpdateStrategy.Config != v1alpha1.ConfigUpdateStrategyHotReload {
+	if !state.FeatureGates().Enabled(metav1alpha1.TiKVConfigHotReload) {
 		cache.Delete(state.Key())
 		if clearConfigReloadCond(tikv) {
 			state.SetStatusChanged()
@@ -243,6 +242,8 @@ func checkConfigReloadPreconditions(
 		return task.Complete().With("cm is synced; pod is terminating, skip config reload"), true
 	}
 
+	// Use the same recreation decision as TaskPod. A switch to Restart alone
+	// can leave the Pod running with a reload still awaiting confirmation.
 	if !reloadable.CheckTiKVPod(tikv, pod) {
 		cache.Delete(state.Key())
 		return task.Complete().With("cm is synced; pod requires recreation, skip config reload"), true

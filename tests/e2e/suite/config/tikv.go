@@ -134,7 +134,7 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 					tikvBaseNextGenConfig,
 				))
 
-				// Assert no TiKV pod is restarted across hot reload, invalid config, restart-required, and revert steps.
+				// Assert no TiKV pod is restarted across hot reload, invalid config, revert, and restart-required steps.
 				noRestartCtx, noRestartCancel := context.WithCancel(ctx)
 				noRestartDone := framework.AsyncWaitPodsRollingUpdateOnce[scope.TiKVGroup](noRestartCtx, f, kvg, replicas, true)
 				defer func() {
@@ -173,18 +173,6 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 					waiter.AssertInstanceCondition[scope.TiKV](v1alpha1.CondSynced, metav1.ConditionFalse),
 				))
 
-				ginkgo.By("Updating to a restart-required config and verifying operator blocks with RestartRequired without restarting")
-				action.MustUpdate[scope.TiKVGroup](ctx, f, kvg, data.WithTiKVConfig(restartRequiredCfg))
-				f.Must(waiter.WaitForAnyInstance[scope.TiKVGroup](
-					ctx, f.Client, kvg, waiter.LongTaskTimeout,
-					waiter.AssertInstanceCondition[scope.TiKV](
-						v1alpha1.CondConfigReloaded, metav1.ConditionFalse,
-						waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigRestartRequired),
-						waiter.WithConditionMessageContains("server.grpc-concurrency"),
-					),
-					waiter.AssertInstanceCondition[scope.TiKV](v1alpha1.CondSynced, metav1.ConditionFalse),
-				))
-
 				ginkgo.By("Reverting config back to debugCfg and verifying recovery without restarting")
 				action.MustUpdate[scope.TiKVGroup](ctx, f, kvg, data.WithTiKVConfig(debugCfg))
 				f.Must(waiter.WaitForObjectCondition[scope.TiKVGroup](
@@ -197,6 +185,18 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigReloaded, v1alpha1.ReasonTiKVConfigUnchanged),
 				))
 
+				ginkgo.By("Updating to a restart-required config and verifying operator blocks with RestartRequired without restarting")
+				action.MustUpdate[scope.TiKVGroup](ctx, f, kvg, data.WithTiKVConfig(restartRequiredCfg))
+				f.Must(waiter.WaitForAnyInstance[scope.TiKVGroup](
+					ctx, f.Client, kvg, waiter.LongTaskTimeout,
+					waiter.AssertInstanceCondition[scope.TiKV](
+						v1alpha1.CondConfigReloaded, metav1.ConditionFalse,
+						waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigRestartRequired),
+						waiter.WithConditionMessageContains("server.grpc-concurrency"),
+					),
+					waiter.AssertInstanceCondition[scope.TiKV](v1alpha1.CondSynced, metav1.ConditionFalse),
+				))
+
 				select {
 				case <-noRestartDone:
 					ginkgo.Fail("no-restart pod watcher exited before the protected phase completed")
@@ -205,13 +205,12 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 				noRestartCancel()
 				<-noRestartDone
 
-				ginkgo.By("Switching updateStrategy.config to Restart with restart-required config and verifying graceful rolling restart")
+				ginkgo.By("Switching only updateStrategy.config to Restart and verifying graceful rolling restart")
 				changeTime, err := waiter.MaxPodsCreateTimestamp[scope.TiKVGroup](ctx, f.Client, kvg)
 				f.Must(err)
 
 				action.MustUpdate[scope.TiKVGroup](ctx, f, kvg,
 					data.WithTiKVConfigUpdateStrategy(v1alpha1.ConfigUpdateStrategyRestart),
-					data.WithTiKVConfig(restartRequiredCfg),
 				)
 
 				f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiKVGroup(kvg), *changeTime, waiter.LongTaskTimeout))
@@ -219,8 +218,10 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 					ctx, f.Client, kvg, v1alpha1.CondSynced, metav1.ConditionTrue, waiter.LongTaskTimeout,
 				))
 				f.WaitForTiKVGroupReady(ctx, kvg)
-				f.Must(waiter.WaitForInstanceListConditionAbsent[scope.TiKVGroup](
-					ctx, f.Client, kvg, v1alpha1.CondConfigReloaded, waiter.LongTaskTimeout,
+				f.Must(waiter.WaitForInstanceListCondition[scope.TiKVGroup](
+					ctx, f.Client, kvg,
+					v1alpha1.CondConfigReloaded, metav1.ConditionTrue, waiter.LongTaskTimeout,
+					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigReloaded, v1alpha1.ReasonTiKVConfigUnchanged),
 				))
 
 				restartedPods, err := apicall.ListPods[scope.TiKVGroup](ctx, f.Client, kvg)

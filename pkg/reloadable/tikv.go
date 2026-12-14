@@ -44,19 +44,26 @@ func CheckTiKV(group *v1alpha1.TiKVGroup, instance *v1alpha1.TiKV) bool {
 // We use a same way to check whether changes are reloadable.
 // This function is used in the instance controller.
 func CheckTiKVPod(instance *v1alpha1.TiKV, pod *corev1.Pod) bool {
-	lastInstanceTemplate := pod.Annotations[v1alpha1.AnnoKeyLastInstanceTemplate]
-	lastFeatures := pod.Annotations[v1alpha1.AnnoKeyFeatures]
-
-	tmpl := &v1alpha1.TiKVTemplate{}
-	if err := json.Unmarshal([]byte(lastInstanceTemplate), tmpl); err != nil {
+	tmpl, ok := LastTiKVTemplate(pod)
+	if !ok {
 		// last template is not found or unexpectedly changed
 		return true
 	}
 
+	lastFeatures := pod.Annotations[v1alpha1.AnnoKeyFeatures]
 	instanceTmpl := templateFromTiKV(instance)
 
 	return equalTiKVTemplate(instanceTmpl, tmpl) &&
 		features.Reloadable(meta.ComponentTiKV, instance.Spec.Features, decodeFeatures(lastFeatures))
+}
+
+// LastTiKVTemplate returns the instance template recorded on the Pod.
+func LastTiKVTemplate(pod *corev1.Pod) (*v1alpha1.TiKVTemplate, bool) {
+	tmpl := &v1alpha1.TiKVTemplate{}
+	if err := json.Unmarshal([]byte(pod.Annotations[v1alpha1.AnnoKeyLastInstanceTemplate]), tmpl); err != nil {
+		return nil, false
+	}
+	return tmpl, true
 }
 
 func EncodeLastTiKVTemplate(instance *v1alpha1.TiKV, pod *corev1.Pod) error {
@@ -128,11 +135,7 @@ func convertTiKVTemplate(tmpl *v1alpha1.TiKVTemplate) *v1alpha1.TiKVTemplate {
 func equalTiKVTemplate(c, p *v1alpha1.TiKVTemplate) bool {
 	p = convertTiKVTemplate(p)
 	c = convertTiKVTemplate(c)
-	// not equal only when current strategy is Restart and config is changed
-	// TODO: Switching updateStrategy.config from HotReload to Restart after the pod's
-	// last-instance-template annotation already recorded the new spec.config will not
-	// trigger pod recreation here because p.Spec.Config == c.Spec.Config. Consider
-	// comparing against the config actually applied by TiKV in a follow-up.
+	// Under Restart, compare against the config recorded at creation or after a successful reload.
 	if c.Spec.UpdateStrategy.Config == v1alpha1.ConfigUpdateStrategyRestart && p.Spec.Config != c.Spec.Config {
 		return false
 	}

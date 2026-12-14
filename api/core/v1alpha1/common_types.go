@@ -94,9 +94,8 @@ const (
 )
 
 const (
-	// CondConfigReloaded indicates whether the latest instance configuration has been
-	// hot-reloaded on the running instance when config hot reload is enabled and
-	// UpdateStrategy.Config is HotReload.
+	// CondConfigReloaded indicates whether the running instance has confirmed
+	// the latest configuration when config hot reload is enabled.
 	CondConfigReloaded = "ConfigReloaded"
 )
 

@@ -122,8 +122,8 @@ const (
 	TiKVSequentialScaleInStage FeatureStage = "ALPHA"
 	_                                       = _TiKVSequentialScaleIn
 
-	// TiKVConfigHotReload triggers TiKV's PUT /config/reload HTTP API when TiKV configuration changes
-	// under UpdateStrategy.Config=HotReload.
+	// TiKVConfigHotReload uses PUT /config/reload to confirm the desired configuration
+	// on ready TiKV Pods that do not require recreation.
 	TiKVConfigHotReload      Feature      = "TiKVConfigHotReload"
 	TiKVConfigHotReloadStage FeatureStage = "ALPHA"
 	_                                     = _TiKVConfigHotReload

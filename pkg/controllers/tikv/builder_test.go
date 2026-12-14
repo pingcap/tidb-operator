@@ -34,6 +34,7 @@ import (
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tikv/tasks"
+	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
 	tikvapi "github.com/pingcap/tidb-operator/v2/pkg/tikvapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
@@ -265,6 +266,9 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 
 	require.NoError(t, c.Get(t.Context(), podKey, &pod))
 	assert.Equal(t, "rev2", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash], "TaskPod still applies pod in place")
+	last, ok := reloadable.LastTiKVTemplate(&pod)
+	require.True(t, ok)
+	assert.Equal(t, instance.Spec.Config, last.Spec.Config, "pending reload must preserve the previous config")
 
 	require.NoError(t, c.Get(t.Context(), key, &latest))
 	_, cached = reloadCache.Get(key)
@@ -296,6 +300,9 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 
 	require.NoError(t, c.Get(t.Context(), podKey, &pod))
 	assert.Equal(t, "rev2", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash])
+	last, ok = reloadable.LastTiKVTemplate(&pod)
+	require.True(t, ok)
+	assert.Equal(t, latest.Spec.Config, last.Spec.Config, "confirmed reload advances the config")
 
 	require.NoError(t, c.Get(t.Context(), key, &latest))
 	cachedEntry, cached = reloadCache.Get(key)
@@ -336,6 +343,12 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	require.NoError(t, c.Get(t.Context(), podKey, &pod))
 	assert.True(t, pod.DeletionTimestamp.IsZero(), "restart required must NOT auto-restart pod")
 	assert.Equal(t, "rev3", pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash])
+	last, ok = reloadable.LastTiKVTemplate(&pod)
+	require.True(t, ok)
+	assert.Equal(t, v1alpha1.ConfigFile(`log.level = "debug"`), last.Spec.Config)
+	restart := latest.DeepCopy()
+	restart.Spec.UpdateStrategy.Config = v1alpha1.ConfigUpdateStrategyRestart
+	assert.False(t, reloadable.CheckTiKVPod(restart, &pod), "switching only the strategy must trigger recreation")
 
 	require.NoError(t, c.Get(t.Context(), key, &latest))
 	_, cached = reloadCache.Get(key)
@@ -401,7 +414,7 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	assert.Equal(t, sha2, cachedEntry.SHA256)
 
 	// Step 6: deleting the TiKV instance deregisters its cached TiKV client and clears reload cache.
-	_, ok := kvcm.Get(tikvm.Key(&latest))
+	_, ok = kvcm.Get(tikvm.Key(&latest))
 	assert.True(t, ok, "client should be cached in manager before deletion")
 	require.NoError(t, c.Get(t.Context(), key, &latest))
 	latest.Finalizers = nil

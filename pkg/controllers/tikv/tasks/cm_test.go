@@ -313,7 +313,7 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			expectedCondPresent: false,
 		},
 		{
-			desc: "restart strategy skips and clears stale condition and cache",
+			desc: "restart with a config change skips reload and preserves the failure until replacement",
 			tikv: func() *v1alpha1.TiKV {
 				kv := newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyRestart, metav1alpha1.TiKVConfigHotReload)
 				setConfigReloadedCond(kv, metav1.ConditionFalse, v1alpha1.ReasonTiKVConfigRestartRequired, "stale")
@@ -324,7 +324,27 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			expectedStatus:      task.SComplete,
 			expectedCalled:      0,
 			expectedCachedSHA:   "",
-			expectedCondPresent: false,
+			expectedCondPresent: true,
+			expectedCondStatus:  metav1.ConditionFalse,
+			expectedCondReason:  v1alpha1.ReasonTiKVConfigRestartRequired,
+		},
+		{
+			desc: "restart with matching config retries uncertain reload after strategy change",
+			tikv: func() *v1alpha1.TiKV {
+				kv := newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyRestart, metav1alpha1.TiKVConfigHotReload)
+				setConfigReloadedCond(kv, metav1.ConditionFalse, v1alpha1.ReasonTiKVConfigRuntimeStateUncertain, "uncertain")
+				return kv
+			}(),
+			pod: readyPodForTiKV(cluster, newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)),
+			reloadResult: func(string) (*tikvapi.ReloadConfigResult, error) {
+				return nil, tikvapi.ErrRuntimeStateUncertain
+			},
+			expectedStatus:       task.SRetry,
+			expectedCalled:       1,
+			expectedCondPresent:  true,
+			expectedCondStatus:   metav1.ConditionFalse,
+			expectedCondReason:   v1alpha1.ReasonTiKVConfigRuntimeStateUncertain,
+			expectedEventContain: "Warning RuntimeStateUncertain",
 		},
 		{
 			desc: "pod nil skips and clears stale condition and cache",
