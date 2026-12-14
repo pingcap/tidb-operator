@@ -293,11 +293,22 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 		return pod
 	}
 
+	// readyNow marks a ready pod as having turned ready just now, i.e. still
+	// inside any minReadySeconds window
+	readyNow := func(pod *corev1.Pod) *corev1.Pod {
+		pod.Status.Conditions[0].LastTransitionTime = metav1.Now()
+		return pod
+	}
+
 	iosPtr := func(v intstr.IntOrString) *intstr.IntOrString { return &v }
 
 	type testcase struct {
 		name           string
 		maxUnavailable *intstr.IntOrString
+		// value of the tidb-min-ready-seconds annotation, unset when empty
+		minReadySeconds string
+		// ordinals reported as not healthy in the TidbCluster status
+		unhealthyMembers []int32
 		// the partition persisted on the old statefulset when the sync runs
 		oldPartition int32
 		// pods as the informer cache sees them
@@ -479,6 +490,58 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 			expectRemaining: []int32{0, 1, 2, 3},
 		},
 		{
+			name:            "ready outdated pods inside the minReadySeconds window are not free",
+			maxUnavailable:  iosPtr(intstr.FromInt(2)),
+			minReadySeconds: "300",
+			oldPartition:    4,
+			pods: []*corev1.Pod{
+				readyNow(newPod(0, "1", true, false)), readyNow(newPod(1, "1", true, false)),
+				readyNow(newPod(2, "1", true, false)), readyNow(newPod(3, "1", true, false)),
+			},
+			errorExpect:     true,
+			expectErrSubstr: "is ready but not available",
+			expectPartition: 4,
+			expectRemaining: []int32{0, 1, 2, 3},
+		},
+		{
+			name:             "ready outdated pods unhealthy in the status beyond the budget are not deleted",
+			maxUnavailable:   iosPtr(intstr.FromInt(2)),
+			unhealthyMembers: []int32{1, 2, 3},
+			oldPartition:     1,
+			pods: []*corev1.Pod{
+				newPod(0, "1", true, false), newPod(1, "1", true, false),
+				newPod(2, "1", true, false), newPod(3, "1", true, false),
+			},
+			errorExpect:     true,
+			expectErrSubstr: "is ready but not available",
+			expectPartition: 1,
+			expectRemaining: []int32{0, 1, 2, 3},
+		},
+		{
+			name:             "a ready outdated pod unhealthy in the status is charged once",
+			maxUnavailable:   iosPtr(intstr.FromInt(2)),
+			unhealthyMembers: []int32{3},
+			oldPartition:     4,
+			pods: []*corev1.Pod{
+				newPod(0, "1", true, false), newPod(1, "1", true, false),
+				newPod(2, "1", true, false), newPod(3, "1", true, false),
+			},
+			expectPartition: 2,
+			expectRemaining: []int32{0, 1, 2, 3},
+		},
+		{
+			name:             "the last ready pod is not taken down with the down ones",
+			maxUnavailable:   iosPtr(intstr.FromInt(2)),
+			unhealthyMembers: []int32{0},
+			oldPartition:     4,
+			pods: []*corev1.Pod{
+				newPod(0, "1", true, false), newPod(1, "1", false, false),
+				newPod(2, "1", false, false), newPod(3, "1", false, false),
+			},
+			expectPartition: 1,
+			expectRemaining: []int32{0, 1, 2, 3},
+		},
+		{
 			name:           "a stale cache entry cannot delete a replaced pod",
 			maxUnavailable: iosPtr(intstr.FromInt(2)),
 			oldPartition:   3,
@@ -581,6 +644,13 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 		for i := int32(0); i < 4; i++ {
 			name := tidbPodName(upgradeTcName, i)
 			tc.Status.TiDB.Members[name] = v1alpha1.TiDBMember{Name: name, Health: true}
+		}
+		for _, ordinal := range test.unhealthyMembers {
+			name := tidbPodName(upgradeTcName, ordinal)
+			tc.Status.TiDB.Members[name] = v1alpha1.TiDBMember{Name: name, Health: false}
+		}
+		if test.minReadySeconds != "" {
+			tc.Annotations = map[string]string{annoKeyTiDBMinReadySeconds: test.minReadySeconds}
 		}
 
 		clientPods := test.clientPods

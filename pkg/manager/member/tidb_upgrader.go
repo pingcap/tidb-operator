@@ -169,21 +169,26 @@ func (u *tidbUpgrader) upgradeTiDBPod(tc *v1alpha1.TidbCluster, ordinal int32, n
 // The statefulset controllers delete only one outdated pod per sync, so a
 // lower partition alone still restarts pods one at a time: the operator
 // deletes the exposed outdated pods itself, and with the default Parallel pod
-// management policy they are recreated concurrently. Out-of-service pods of
-// any revision count against maxUnavailable; restarting an outdated pod that
-// is already down consumes nothing extra.
+// management policy they are recreated concurrently. Pods of any revision
+// that are not available count against maxUnavailable; restarting an outdated
+// pod that is not ready consumes nothing extra, taking down a ready one always
+// needs room in the budget.
 func (u *tidbUpgrader) upgradeParallel(tc *v1alpha1.TidbCluster, oldSet *apps.StatefulSet, newSet *apps.StatefulSet, podOrdinals []int32, minReadySeconds int, maxUnavailable int) error {
 	ns := tc.GetNamespace()
 	tcName := tc.GetName()
 
-	// pods already out of service, whatever their revision
+	// pods that are not available, whatever their revision
 	unavailable := 0
-	// requeue message for the first (largest ordinal) pod found down
+	// requeue message for the first (largest ordinal) pod found unavailable
 	blocked := ""
 	// outdated pods, largest ordinal first
 	type candidate struct {
-		ordinal   int32
-		pod       *corev1.Pod
+		ordinal int32
+		pod     *corev1.Pod
+		// ready: the pod serves SQL, so taking it down needs the budget
+		ready bool
+		// available: ready, past minReadySeconds and healthy in the status;
+		// a pod that is not available is counted in unavailable
 		available bool
 	}
 	var pending []candidate
@@ -215,6 +220,7 @@ func (u *tidbUpgrader) upgradeParallel(tc *v1alpha1.TidbCluster, oldSet *apps.St
 			return controller.RequeueErrorf("tidbcluster: [%s/%s]'s tidb pod: [%s] has no label: %s", ns, tcName, podName, apps.ControllerRevisionHashLabelKey)
 		}
 
+		ready := k8s.IsPodReady(pod)
 		available := k8s.IsPodAvailable(pod, int32(minReadySeconds), metav1.Now())
 		if available {
 			if member, exist := tc.Status.TiDB.Members[podName]; !exist || !member.Health {
@@ -233,10 +239,14 @@ func (u *tidbUpgrader) upgradeParallel(tc *v1alpha1.TidbCluster, oldSet *apps.St
 		if !available {
 			unavailable++
 			if blocked == "" {
-				blocked = fmt.Sprintf("tidbcluster: [%s/%s]'s outdated tidb pod: [%s] is not ready", ns, tcName, podName)
+				state := "not ready"
+				if ready {
+					state = "ready but not available"
+				}
+				blocked = fmt.Sprintf("tidbcluster: [%s/%s]'s outdated tidb pod: [%s] is %s", ns, tcName, podName, state)
 			}
 		}
-		pending = append(pending, candidate{ordinal: i, pod: pod, available: available})
+		pending = append(pending, candidate{ordinal: i, pod: pod, ready: ready, available: available})
 	}
 
 	if len(pending) == 0 {
@@ -247,23 +257,28 @@ func (u *tidbUpgrader) upgradeParallel(tc *v1alpha1.TidbCluster, oldSet *apps.St
 		return nil
 	}
 
-	// Expose the largest outdated ordinals: taking down an available pod
-	// costs one unit of the budget, one that is already down is free, even
-	// when more pods are down than the budget allows (otherwise pods broken
-	// at the old revision at the top of the range could never receive a
-	// fixed one). The partition exposes a contiguous range, so a down
-	// outdated pod below an available one waits until the budget has room
-	// for the available pods above it.
+	// Expose the largest outdated ordinals: a pod that is not ready is free,
+	// even when more pods are down than the budget allows (otherwise pods
+	// broken at the old revision at the top of the range could never
+	// receive a fixed one). A ready pod serves SQL, so it is taken down only
+	// while the unavailable pods, itself included, fit the budget. That
+	// holds for a ready pod that is not available too (inside
+	// minReadySeconds, or not healthy in the status): it is already counted
+	// in unavailable and is not counted twice. The partition exposes a
+	// contiguous range, so a down outdated pod below a ready one waits
+	// until the budget has room for the ready pods above it.
 	selected := 0
 	for _, c := range pending {
-		cost := 0
-		if c.available {
-			cost = 1
+		if c.ready {
+			used := unavailable
+			if c.available {
+				used++
+			}
+			if used > maxUnavailable {
+				break
+			}
+			unavailable = used
 		}
-		if cost > 0 && unavailable+cost > maxUnavailable {
-			break
-		}
-		unavailable += cost
 		selected++
 	}
 	if selected == 0 {
