@@ -309,6 +309,9 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 		minReadySeconds string
 		// ordinals reported as not healthy in the TidbCluster status
 		unhealthyMembers []int32
+		// a volume replacement is in progress: the member manager then asks
+		// for the OnDelete update strategy in the new statefulset
+		volReplaceInProgress bool
 		// the partition persisted on the old statefulset when the sync runs
 		oldPartition int32
 		// pods as the informer cache sees them
@@ -542,6 +545,19 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 			expectRemaining: []int32{0, 1, 2, 3},
 		},
 		{
+			// the serial path still moves the partition, which OnDelete ignores
+			name:                 "no direct deletion while a volume replacement asks for OnDelete",
+			maxUnavailable:       iosPtr(intstr.FromInt(2)),
+			volReplaceInProgress: true,
+			oldPartition:         2,
+			pods: []*corev1.Pod{
+				newPod(0, "1", true, false), newPod(1, "1", true, false),
+				newPod(2, "1", true, false), newPod(3, "1", true, false),
+			},
+			expectPartition: 3,
+			expectRemaining: []int32{0, 1, 2, 3},
+		},
+		{
 			name:           "a stale cache entry cannot delete a replaced pod",
 			maxUnavailable: iosPtr(intstr.FromInt(2)),
 			oldPartition:   3,
@@ -685,6 +701,11 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 		oldSet.Spec.UpdateStrategy.RollingUpdate.Partition = pointer.Int32Ptr(test.oldPartition)
 		mngerutils.SetStatefulSetLastAppliedConfigAnnotation(oldSet)
 		newSet := oldSet.DeepCopy()
+		if test.volReplaceInProgress {
+			tc.Status.TiDB.VolReplaceInProgress = true
+			newSet.Spec.UpdateStrategy = apps.StatefulSetUpdateStrategy{Type: apps.OnDeleteStatefulSetStrategyType}
+		}
+		expectStrategy := newSet.Spec.UpdateStrategy.Type
 
 		err := upgrader.Upgrade(tc, oldSet, newSet)
 		if test.errorExpect {
@@ -695,6 +716,7 @@ func TestTiDBUpgraderParallelUpgrade(t *testing.T) {
 		} else {
 			g.Expect(err).NotTo(HaveOccurred())
 		}
+		g.Expect(newSet.Spec.UpdateStrategy.Type).To(Equal(expectStrategy))
 		g.Expect(*newSet.Spec.UpdateStrategy.RollingUpdate.Partition).To(Equal(test.expectPartition))
 
 		for _, ordinal := range test.expectDeleted {

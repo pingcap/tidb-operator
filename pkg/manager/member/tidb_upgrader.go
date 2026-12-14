@@ -122,7 +122,11 @@ func (u *tidbUpgrader) Upgrade(tc *v1alpha1.TidbCluster, oldSet *apps.StatefulSe
 			maxUnavailable = replicas - 1
 		}
 	}
-	if maxUnavailable > 1 {
+	// The parallel path deletes pods itself. Do not take it when the new
+	// statefulset asks for OnDelete (a volume replacement is in progress, or
+	// the strategy is configured): OnDelete is written only after this call,
+	// and no pod may be restarted for the update from then on.
+	if maxUnavailable > 1 && newSet.Spec.UpdateStrategy.Type != apps.OnDeleteStatefulSetStrategyType {
 		return u.upgradeParallel(tc, oldSet, newSet, podOrdinals, minReadySeconds, maxUnavailable)
 	}
 
