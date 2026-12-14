@@ -151,7 +151,7 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 				f.Must(waiter.WaitForInstanceListCondition[scope.TiKVGroup](
 					ctx, f.Client, kvg,
 					v1alpha1.CondConfigReloaded, metav1.ConditionTrue, waiter.LongTaskTimeout,
-					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigReloaded, v1alpha1.ReasonTiKVConfigUnchanged),
+					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigReloaded),
 				))
 
 				reloadedPods, err := apicall.ListPods[scope.TiKVGroup](ctx, f.Client, kvg)
@@ -182,7 +182,7 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 				f.Must(waiter.WaitForInstanceListCondition[scope.TiKVGroup](
 					ctx, f.Client, kvg,
 					v1alpha1.CondConfigReloaded, metav1.ConditionTrue, waiter.LongTaskTimeout,
-					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigReloaded, v1alpha1.ReasonTiKVConfigUnchanged),
+					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigReloaded),
 				))
 
 				ginkgo.By("Updating to a restart-required config and verifying operator blocks with RestartRequired without restarting")
@@ -221,7 +221,7 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 				f.Must(waiter.WaitForInstanceListCondition[scope.TiKVGroup](
 					ctx, f.Client, kvg,
 					v1alpha1.CondConfigReloaded, metav1.ConditionTrue, waiter.LongTaskTimeout,
-					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigReloaded, v1alpha1.ReasonTiKVConfigUnchanged),
+					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigReloaded),
 				))
 
 				restartedPods, err := apicall.ListPods[scope.TiKVGroup](ctx, f.Client, kvg)

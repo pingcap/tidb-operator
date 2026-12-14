@@ -333,14 +333,14 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			tikv: newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyRestart, metav1alpha1.TiKVConfigHotReload),
 			pod:  readyPodForTiKV(cluster, newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyRestart, metav1alpha1.TiKVConfigHotReload)),
 			reloadResult: func(expectedSHA string) (*tikvapi.ReloadConfigResult, error) {
-				return &tikvapi.ReloadConfigResult{Unchanged: true, AppliedSHA256: expectedSHA}, nil
+				return &tikvapi.ReloadConfigResult{AppliedSHA256: expectedSHA}, nil
 			},
 			expectedStatus:      task.SComplete,
 			expectedCalled:      1,
 			expectedCachedSHA:   changedCfgSHA,
 			expectedCondPresent: true,
 			expectedCondStatus:  metav1.ConditionTrue,
-			expectedCondReason:  v1alpha1.ReasonTiKVConfigUnchanged,
+			expectedCondReason:  v1alpha1.ReasonTiKVConfigReloaded,
 		},
 		{
 			desc: "restart with matching config retries uncertain reload after strategy change",
@@ -412,7 +412,7 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			expectedCondReason:  v1alpha1.ReasonTiKVConfigRestartRequired,
 		},
 		{
-			desc: "cache hit skips api call and refreshes stale observedGeneration",
+			desc: "cache hit refreshes stale successful condition with the confirmed digest",
 			tikv: func() *v1alpha1.TiKV {
 				kv := newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)
 				kv.Generation = 2
@@ -421,14 +421,14 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 						Type:               v1alpha1.CondConfigReloaded,
 						Status:             metav1.ConditionTrue,
 						ObservedGeneration: 1,
-						Reason:             v1alpha1.ReasonTiKVConfigReloaded,
-						Message:            "previously reloaded",
+						Reason:             "Unchanged",
+						Message:            "previously applied " + emptyCfgSHA,
 					},
 				}
 				return kv
 			}(),
 			pod:                 readyPodForTiKV(cluster, newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)),
-			initialCache:        &ConfigReloadEntry{SHA256: changedCfgSHA, Reason: v1alpha1.ReasonTiKVConfigReloaded, Message: "previously reloaded"},
+			initialCache:        &ConfigReloadEntry{SHA256: changedCfgSHA},
 			expectedStatus:      task.SComplete,
 			expectedCalled:      0,
 			expectedCachedSHA:   changedCfgSHA,
@@ -437,21 +437,16 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			expectedCondReason:  v1alpha1.ReasonTiKVConfigReloaded,
 		},
 		{
-			desc: "cache hit restores condition after previous status update conflict",
-			tikv: newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload),
-			pod:  readyPodForTiKV(cluster, newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)),
-			initialCache: &ConfigReloadEntry{
-				SHA256:  changedCfgSHA,
-				Reason:  v1alpha1.ReasonTiKVConfigReloaded,
-				Message: "tikv config reloaded (applied_sha256=" + changedCfgSHA + ")",
-			},
-			expectedStatus:       task.SComplete,
-			expectedCalled:       0,
-			expectedCachedSHA:    changedCfgSHA,
-			expectedCondPresent:  true,
-			expectedCondStatus:   metav1.ConditionTrue,
-			expectedCondReason:   v1alpha1.ReasonTiKVConfigReloaded,
-			expectedCondContains: changedCfgSHA,
+			desc:                "cache hit restores condition after previous status update conflict",
+			tikv:                newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload),
+			pod:                 readyPodForTiKV(cluster, newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)),
+			initialCache:        &ConfigReloadEntry{SHA256: changedCfgSHA},
+			expectedStatus:      task.SComplete,
+			expectedCalled:      0,
+			expectedCachedSHA:   changedCfgSHA,
+			expectedCondPresent: true,
+			expectedCondStatus:  metav1.ConditionTrue,
+			expectedCondReason:  v1alpha1.ReasonTiKVConfigReloaded,
 		},
 		{
 			desc: "empty cache attempts reload even when spec config equals pod template config",
@@ -459,7 +454,6 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			pod:  readyPodForTiKV(cluster, newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)),
 			reloadResult: func(expectedSHA string) (*tikvapi.ReloadConfigResult, error) {
 				return &tikvapi.ReloadConfigResult{
-					Unchanged:     true,
 					AppliedSHA256: expectedSHA,
 				}, nil
 			},
@@ -468,7 +462,7 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			expectedCachedSHA:   emptyCfgSHA,
 			expectedCondPresent: true,
 			expectedCondStatus:  metav1.ConditionTrue,
-			expectedCondReason:  v1alpha1.ReasonTiKVConfigUnchanged,
+			expectedCondReason:  v1alpha1.ReasonTiKVConfigReloaded,
 		},
 		{
 			desc: "pod not ready invalidates stale cache and waits for pod ready event",
@@ -493,7 +487,6 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			initialCache: &ConfigReloadEntry{SHA256: emptyCfgSHA},
 			reloadResult: func(expectedSHA string) (*tikvapi.ReloadConfigResult, error) {
 				return &tikvapi.ReloadConfigResult{
-					Unchanged:     false,
 					AppliedSHA256: expectedSHA,
 					ChangedFields: []string{"log.level"},
 					OverriddenFields: []tikvapi.OverriddenField{
@@ -507,17 +500,15 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			expectedCondPresent:  true,
 			expectedCondStatus:   metav1.ConditionTrue,
 			expectedCondReason:   v1alpha1.ReasonTiKVConfigReloaded,
-			expectedCondContains: "changed_fields=[log.level]; overridden_fields=[server.addr(command_line)]",
-			expectedEventContain: "Normal Reloaded",
+			expectedEventContain: "changed_fields=[log.level]; overridden_fields=[server.addr(command_line)]",
 		},
 		{
-			desc:         "unchanged succeeds and caches applied sha",
+			desc:         "successful confirmation without changed fields caches applied sha",
 			tikv:         newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload),
 			pod:          readyPodForTiKV(cluster, newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload)),
 			initialCache: &ConfigReloadEntry{SHA256: emptyCfgSHA},
 			reloadResult: func(expectedSHA string) (*tikvapi.ReloadConfigResult, error) {
 				return &tikvapi.ReloadConfigResult{
-					Unchanged:     true,
 					AppliedSHA256: expectedSHA,
 				}, nil
 			},
@@ -526,7 +517,7 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			expectedCachedSHA:   changedCfgSHA,
 			expectedCondPresent: true,
 			expectedCondStatus:  metav1.ConditionTrue,
-			expectedCondReason:  v1alpha1.ReasonTiKVConfigUnchanged,
+			expectedCondReason:  v1alpha1.ReasonTiKVConfigReloaded,
 		},
 		{
 			desc:         "config content mismatch invalidates cache and retries after fixed interval",
@@ -776,6 +767,9 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 				assert.Equal(t, tc.expectedCondStatus, cond.Status)
 				assert.Equal(t, tc.expectedCondReason, cond.Reason)
 				assert.Equal(t, rtx.TiKV().Generation, cond.ObservedGeneration)
+				if cond.Status == metav1.ConditionTrue {
+					assert.Equal(t, "tikv config applied (applied_sha256="+expectedSHA+")", cond.Message)
+				}
 				if tc.expectedCondContains != "" {
 					assert.Contains(t, cond.Message, tc.expectedCondContains)
 				}
@@ -817,9 +811,8 @@ func TestConfigReloadAfterRollbackAndContainerRestart(t *testing.T) {
 			if mounted != want {
 				return nil, &tikvapi.ConfigContentMismatchError{ExpectedSHA256: want, ObservedSHA256: mounted}
 			}
-			unchanged := running == want
 			running = want
-			return &tikvapi.ReloadConfigResult{Unchanged: unchanged, AppliedSHA256: want}, nil
+			return &tikvapi.ReloadConfigResult{AppliedSHA256: want}, nil
 		},
 	}
 	cm := TaskConfigMap(&ReconcileContext{State: st}, client.NewFakeClient(cluster, kv),

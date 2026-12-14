@@ -126,7 +126,6 @@ func TestTiKVClient_ReloadConfig(t *testing.T) {
 			body: `{"code":"reloaded","applied_sha256":"` + validSHA + `","changed_fields":["log.level"],` +
 				`"overridden_fields":[{"field":"server.addr","source":"command_line"}]}`,
 			expectedResult: &ReloadConfigResult{
-				Unchanged:     false,
 				AppliedSHA256: validSHA,
 				ChangedFields: []string{"log.level"},
 				OverriddenFields: []OverriddenField{
@@ -139,7 +138,6 @@ func TestTiKVClient_ReloadConfig(t *testing.T) {
 			statusCode: http.StatusOK,
 			body:       `{"code":"unchanged","applied_sha256":"` + validSHA + `"}`,
 			expectedResult: &ReloadConfigResult{
-				Unchanged:     true,
 				AppliedSHA256: validSHA,
 			},
 		},

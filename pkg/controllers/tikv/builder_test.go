@@ -210,7 +210,6 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	require.NoError(t, c.Status().Update(t.Context(), &pod))
 
 	reloadResult = &tikvapi.ReloadConfigResult{
-		Unchanged:     true,
 		AppliedSHA256: sha1,
 	}
 	reloadErr = nil
@@ -289,7 +288,6 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 
 	// Step 3: kubelet syncs ConfigMap; TiKV returns reloaded result.
 	reloadResult = &tikvapi.ReloadConfigResult{
-		Unchanged:     false,
 		AppliedSHA256: sha2,
 		ChangedFields: []string{"log.level"},
 	}
@@ -402,7 +400,6 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	require.NoError(t, c.Update(t.Context(), &latest))
 
 	reloadResult = &tikvapi.ReloadConfigResult{
-		Unchanged:     true,
 		AppliedSHA256: sha2,
 	}
 	reloadErr = nil

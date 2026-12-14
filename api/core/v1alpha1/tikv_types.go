@@ -60,7 +60,6 @@ const (
 const (
 	// Reasons for CondConfigReloaded on TiKV instances.
 	ReasonTiKVConfigReloaded              = "Reloaded"
-	ReasonTiKVConfigUnchanged             = "Unchanged"
 	ReasonTiKVConfigReloadPending         = "Pending"
 	ReasonTiKVConfigContentMismatch       = "ConfigContentMismatch"
 	ReasonTiKVConfigInvalidRequest        = "InvalidRequest"

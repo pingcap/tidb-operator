@@ -82,7 +82,6 @@ type OverriddenField struct {
 
 // ReloadConfigResult describes a successful TiKV config hot reload outcome.
 type ReloadConfigResult struct {
-	Unchanged        bool
 	AppliedSHA256    string
 	ChangedFields    []string
 	OverriddenFields []OverriddenField
@@ -325,7 +324,6 @@ func parseReloadConfigOK(expectedSHA256 string, wire *reloadConfigResponse, rawB
 			expectedSHA256, wire.AppliedSHA256)
 	}
 	return &ReloadConfigResult{
-		Unchanged:        wire.Code == reloadCodeUnchanged,
 		AppliedSHA256:    wire.AppliedSHA256,
 		ChangedFields:    wire.ChangedFields,
 		OverriddenFields: wire.OverriddenFields,
