@@ -22,13 +22,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
 
-type FeatureGates interface {
-	FeatureGates() features.Gates
-}
-
-// WithFeatureGates preserves the promoted FeatureGates() method when embedded.
-type WithFeatureGates = FeatureGates
-
 type featureGates[
 	S scope.Object[F, T],
 	F client.Object,

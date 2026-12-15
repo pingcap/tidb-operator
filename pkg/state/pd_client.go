@@ -19,13 +19,6 @@ import (
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 )
 
-type PDClient interface {
-	GetPDClient(m pdm.PDClientManager) (pdm.PDClient, bool)
-}
-
-// WithPDClient is the embeddable form of PDClient.
-type WithPDClient = PDClient
-
 type pdClientState struct {
 	c Cluster
 

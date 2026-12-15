@@ -15,23 +15,19 @@
 package state
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
+	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 )
 
 type Scope[S scope.Scheme] interface {
 	Scope() S
-}
-
-// WithScope provides the zero value of the component's scope.
-type WithScope[S scope.Scheme] struct{}
-
-func (WithScope[S]) Scope() S {
-	var s S
-	return s
 }
 
 type Key interface {
@@ -91,3 +87,86 @@ type RWInstanceSlice[I client.Object] interface {
 	InstanceSlice[I]
 	WInstanceSlice[I]
 }
+
+type Pod interface {
+	Pod() *corev1.Pod
+	IsPodTerminating() bool
+}
+
+type WPod interface {
+	SetPod(*corev1.Pod)
+}
+
+type RWPod interface {
+	Pod
+	WPod
+}
+
+// Health reports whether the instance can serve requests.
+type Health interface {
+	IsHealthy() bool
+}
+
+type WHealth interface {
+	SetHealthy()
+}
+
+type RWHealth interface {
+	Health
+	WHealth
+}
+
+type StatusChanged interface {
+	IsStatusChanged() bool
+}
+
+type WStatusChanged interface {
+	SetStatusChanged()
+}
+
+type RWStatusChanged interface {
+	StatusChanged
+	WStatusChanged
+}
+
+// Revision is read from state. The revision builder handles writes.
+type Revision interface {
+	Revision() (update, current string, collisionCount int32)
+}
+
+type Store interface {
+	GetStoreState() pdv1.NodeState
+	// IsStoreUp returns true if the store state is `Preparing` or `Serving`,
+	// which means the store is in the state of providing services.
+	IsStoreUp() bool
+	// IsStoreBusy returns false if the proportion of regions that are ready exceeds 99%.
+	IsStoreBusy() bool
+	GetLeaderCount() int
+	GetRegionCount() int
+}
+
+type WStore interface {
+	SetStoreState(pdv1.NodeState)
+	SetLeaderCount(int)
+	SetRegionCount(int)
+	SetStoreBusy(bool)
+}
+
+type RWStore interface {
+	Store
+	WStore
+}
+
+type FeatureGates interface {
+	FeatureGates() features.Gates
+}
+
+// WithFeatureGates preserves the promoted FeatureGates() method when embedded.
+type WithFeatureGates = FeatureGates
+
+type PDClient interface {
+	GetPDClient(m pdm.PDClientManager) (pdm.PDClient, bool)
+}
+
+// WithPDClient is the embeddable form of PDClient.
+type WithPDClient = PDClient
