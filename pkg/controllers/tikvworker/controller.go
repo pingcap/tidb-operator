@@ -30,7 +30,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tikvworker/tasks"
-	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/k8s"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
@@ -41,17 +40,15 @@ type Reconciler struct {
 	Logger                logr.Logger
 	Client                client.Client
 	EventRecorder         record.EventRecorder
-	PDClientManager       pdm.PDClientManager
 	VolumeModifierFactory volumes.ModifierFactory
 	Tracker               tracker.Tracker
 }
 
-func Setup(mgr manager.Manager, c client.Client, pdcm pdm.PDClientManager, vm volumes.ModifierFactory, t tracker.Tracker) error {
+func Setup(mgr manager.Manager, c client.Client, vm volumes.ModifierFactory, t tracker.Tracker) error {
 	r := &Reconciler{
 		Logger:                mgr.GetLogger().WithName("TiKVWorker"),
 		EventRecorder:         mgr.GetEventRecorderFor("tikvworker"),
 		Client:                c,
-		PDClientManager:       pdcm,
 		VolumeModifierFactory: vm,
 		Tracker:               t,
 	}

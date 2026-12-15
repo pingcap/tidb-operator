@@ -136,10 +136,10 @@ func TestStoreLimitTaskRestoresDuringCancellation(t *testing.T) {
 	}, nil)
 	pd.EXPECT().SetStoreLimit(ctx, "1", pdapi.StoreLimitAddPeer, 15.0).Return(nil)
 	pd.EXPECT().SetStoreLimit(ctx, "1", pdapi.StoreLimitTransferLeaderIn, 100.0).Return(nil)
-	st := &state{tikv: kv, storeState: pdv1.NodeStateRemoving}
-	st.WithPDClient = &stubPDClientState{client: pc}
+	st := &state{tikv: kv, cluster: &v1alpha1.Cluster{}, storeState: pdv1.NodeStateRemoving}
+	manager := syncedPDManager(ctrl, pc)
 	rtx := &ReconcileContext{State: st, PDSynced: true, Store: &pdv1.Store{ID: "1"}}
-	result, _ := task.RunTask(ctx, TaskStoreLimitAdjust(rtx, c, nil))
+	result, _ := task.RunTask(ctx, TaskStoreLimitAdjust(rtx, c, manager))
 	require.Equal(t, task.SComplete, result.Status(), result.Message())
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(kv), kv))
 	require.Empty(t, kv.Annotations[v1alpha1.AnnoKeyStoreLimits])
@@ -175,7 +175,7 @@ func TestOfflineStoreFeatureSwitchAndSelection(t *testing.T) {
 
 				ctrl := gomock.NewController(t)
 				pc := pdm.NewMockPDClient(ctrl)
-				st.WithPDClient = &stubPDClientState{client: pc}
+				manager := syncedPDManager(ctrl, pc)
 				if scenario != "legacy eviction" {
 					pd := pdapi.NewMockPDClient(ctrl)
 					pc.EXPECT().Underlay().Return(pd)
@@ -187,7 +187,7 @@ func TestOfflineStoreFeatureSwitchAndSelection(t *testing.T) {
 					cache.EXPECT().Refresh()
 				}
 				rtx := &ReconcileContext{State: st, PDSynced: true, Store: &pdv1.Store{ID: "1"}}
-				result, _ := task.RunTask(context.Background(), TaskOfflineStore(rtx, nil, client.NewFakeClient(kv)))
+				result, _ := task.RunTask(context.Background(), TaskOfflineStore(rtx, manager, client.NewFakeClient(kv)))
 				expected := task.SWait
 				if scenario == "legacy eviction" {
 					expected = task.SRetry
@@ -254,7 +254,7 @@ func TestOfflineCancellationRetainsSelection(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			pc := pdm.NewMockPDClient(ctrl)
 			pd := pdapi.NewMockPDClient(ctrl)
-			st.WithPDClient = &stubPDClientState{client: pc}
+			manager := syncedPDManager(ctrl, pc)
 			pc.EXPECT().Underlay().Return(pd)
 			if st.storeState == pdv1.NodeStateRemoving {
 				var err error
@@ -271,7 +271,7 @@ func TestOfflineCancellationRetainsSelection(t *testing.T) {
 				fc.WithError("patch", "*", errors.New("patch failed"))
 			}
 			rtx := &ReconcileContext{State: st, PDSynced: true, Store: &pdv1.Store{ID: "1"}}
-			result, _ := task.RunTask(ctx, TaskOfflineStore(rtx, nil, fc))
+			result, _ := task.RunTask(ctx, TaskOfflineStore(rtx, manager, fc))
 			expected := task.SComplete
 			if scenario == "cancel pending" {
 				expected = task.SWait

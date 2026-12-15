@@ -23,7 +23,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
-	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 )
 
 type Scope[S scope.Scheme] interface {
@@ -175,10 +174,3 @@ type RWFeatureGates interface {
 	FeatureGates
 	WFeatureGates
 }
-
-type PDClient interface {
-	GetPDClient(m pdm.PDClientManager) (pdm.PDClient, bool)
-}
-
-// WithPDClient is the embeddable form of PDClient.
-type WithPDClient = PDClient

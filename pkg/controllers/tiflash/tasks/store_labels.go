@@ -29,7 +29,7 @@ import (
 
 func TaskStoreLabels(state *ReconcileContext, c client.Client, m pdm.PDClientManager) task.Task {
 	return common.TaskServerLabels(state, c, m, func(ctx context.Context, ls map[string]string) error {
-		pc, ok := state.GetPDClient(m)
+		pc, ok := pdm.GetSyncedClient(m, state.Cluster())
 		if !ok {
 			return fmt.Errorf("%w: cannot get pd client", task.ErrWait)
 		}

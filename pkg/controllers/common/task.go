@@ -208,7 +208,7 @@ func TaskContextPod[
 type taskServerLabelsState[S scope.Scheme, F client.Object] interface {
 	stateutil.ScopedObject[S, F]
 	stateutil.Pod
-	stateutil.PDClient
+	stateutil.Cluster
 }
 
 func TaskServerLabels[
@@ -222,7 +222,7 @@ func TaskServerLabels[
 	setLabelsFunc func(context.Context, map[string]string) error,
 ) task.Task {
 	return task.NameTaskFunc("ServerLabels", func(ctx context.Context) task.Result {
-		pdc, ok := state.GetPDClient(m)
+		pdc, ok := pdm.GetSyncedClient(m, state.Cluster())
 		if !ok {
 			// TiDB and TiProxy do not watch PD cache events, so sync completion
 			// must not depend on another resource change to trigger reconciliation.

@@ -56,7 +56,6 @@ type state struct {
 	healthy bool
 
 	stateutil.WithFeatureGates
-	stateutil.WithPDClient
 }
 
 type State interface {
@@ -69,15 +68,10 @@ type State interface {
 	stateutil.RWHealth
 	stateutil.RWStore
 	stateutil.RWFeatureGates
-	stateutil.PDClient
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.WithPDClient = stateutil.NewPDClientState(s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {

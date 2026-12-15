@@ -101,7 +101,7 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 		if !reloadable.CheckTiKVPod(state.Object(), pod) {
 			state.ShouldEvictLeader = true
 
-			pc, ok := state.GetPDClient(cm)
+			pc, ok := pdm.GetSyncedClient(cm, state.Cluster())
 			if !ok {
 				return task.Wait().With("wait if pd client is not registered")
 			}

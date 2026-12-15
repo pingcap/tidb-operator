@@ -20,10 +20,8 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
-	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 )
 
 type fakeState[T any] struct {
@@ -106,41 +104,12 @@ func newFakeObjectState[
 	}
 }
 
-type fakePDClientWrapper struct {
-	underlay pdapi.PDClient
-}
-
-func (f *fakePDClientWrapper) HasSynced() bool {
-	return true
-}
-
-func (f *fakePDClientWrapper) MembersSynced() bool {
-	return true
-}
-
-func (f *fakePDClientWrapper) Stores() pdm.StoreCache {
-	return nil
-}
-
-func (f *fakePDClientWrapper) Members() pdm.MemberCache {
-	return nil
-}
-
-func (f *fakePDClientWrapper) TSOMembers() pdm.TSOMemberCache {
-	return nil
-}
-
-func (f *fakePDClientWrapper) Underlay() pdapi.PDClient {
-	return f.underlay
-}
-
 type fakeServerLabelsState struct {
 	stateutil.WithScope[scope.TiDB]
 	obj          *v1alpha1.TiDB
 	healthy      bool
 	pod          *corev1.Pod
 	serverLabels map[string]string
-	pdClient     pdm.PDClient
 }
 
 func (s *fakeServerLabelsState) Object() *v1alpha1.TiDB {
@@ -163,15 +132,8 @@ func (s *fakeServerLabelsState) IsPodTerminating() bool {
 	return s.pod != nil && s.pod.DeletionTimestamp != nil
 }
 
-func (s *fakeServerLabelsState) GetPDClient(m pdm.PDClientManager) (pdm.PDClient, bool) {
-	if s.pdClient != nil {
-		return s.pdClient, true
-	}
-	return nil, false
-}
-
-func (s *fakeServerLabelsState) SetPDClient(pdClient pdapi.PDClient) {
-	s.pdClient = &fakePDClientWrapper{underlay: pdClient}
+func (s *fakeServerLabelsState) Cluster() *v1alpha1.Cluster {
+	return &v1alpha1.Cluster{}
 }
 
 type ClusterStateFunc func() *v1alpha1.Cluster

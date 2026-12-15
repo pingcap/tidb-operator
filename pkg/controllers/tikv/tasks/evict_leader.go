@@ -30,7 +30,7 @@ import (
 
 func TaskEvictLeader(state *ReconcileContext, m pdm.PDClientManager) task.Task {
 	return task.NameTaskFunc("EvictLeader", func(ctx context.Context) task.Result {
-		pc, ok := state.GetPDClient(m)
+		pc, ok := pdm.GetSyncedClient(m, state.Cluster())
 		if !ok {
 			return task.Wait().With("wait if pd client is not registered")
 		}
@@ -79,7 +79,7 @@ func TaskEvictLeader(state *ReconcileContext, m pdm.PDClientManager) task.Task {
 func TaskEndEvictLeader(state *ReconcileContext, m pdm.PDClientManager) task.Task {
 	return task.NameTaskFunc("EndEvictLeader", func(ctx context.Context) task.Result {
 		msg := "ensure evict leader scheduler doesn't exist"
-		pc, ok := state.GetPDClient(m)
+		pc, ok := pdm.GetSyncedClient(m, state.Cluster())
 		if !ok {
 			return task.Wait().With("wait if pd client is not registered")
 		}

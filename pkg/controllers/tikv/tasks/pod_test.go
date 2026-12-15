@@ -555,15 +555,15 @@ func TestTaskPod(t *testing.T) {
 			for _, obj := range c.objs {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
 			}
-			s := c.state.State.(*state)
-			task.RunTask(context.Background(), common.TaskContextFeatureGates(s))
+			task.RunTask(ctx, common.TaskContextFeatureGates(c.state))
 
 			ctrl := gomock.NewController(tt)
+			var manager pdm.PDClientManager
 			if c.pdClientReady {
 				mockPDClient := pdm.NewMockPDClient(ctrl)
 				mockUnderlay := pdapi.NewMockPDClient(ctrl)
 				mockPDClient.EXPECT().Underlay().Return(mockUnderlay).AnyTimes()
-				s.WithPDClient = &stubPDClientState{client: mockPDClient}
+				manager = syncedPDManager(ctrl, mockPDClient)
 
 				shouldQueryDownPeer := c.state.Pod() != nil &&
 					c.state.Pod().GetDeletionTimestamp().IsZero() &&
@@ -579,7 +579,9 @@ func TestTaskPod(t *testing.T) {
 						}(), nil)
 				}
 			} else {
-				s.WithPDClient = &stubPDClientUnavailableState{}
+				unavailable := pdm.NewMockPDClientManager[*v1alpha1.Cluster, pdm.PDClient](ctrl)
+				unavailable.EXPECT().Get(gomock.Any()).Return(nil, false).AnyTimes()
+				manager = unavailable
 			}
 
 			if c.unexpectedErr {
@@ -588,7 +590,7 @@ func TestTaskPod(t *testing.T) {
 				fc.WithError("delete", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			res, done := task.RunTask(ctx, TaskPod(c.state, fc, nil))
+			res, done := task.RunTask(ctx, TaskPod(c.state, fc, manager))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), res.Message())
 			assert.False(tt, done, c.desc)
 

@@ -33,6 +33,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
+	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -593,7 +594,8 @@ func TestTaskServerLabels(t *testing.T) {
 				fc.WithError("*", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			pdClient := pdapi.NewMockPDClient(gomock.NewController(tt))
+			ctrl := gomock.NewController(tt)
+			pdClient := pdapi.NewMockPDClient(ctrl)
 			if c.pdConfig != nil {
 				pdClient.EXPECT().GetConfig(gomock.Any()).Return(c.pdConfig, nil)
 			} else if c.pdErr != nil {
@@ -605,8 +607,14 @@ func TestTaskServerLabels(t *testing.T) {
 					},
 				}, nil).AnyTimes()
 			}
-			if !c.pdUnavailable {
-				c.state.SetPDClient(pdClient)
+			manager := pdm.NewMockPDClientManager[*v1alpha1.Cluster, pdm.PDClient](ctrl)
+			if c.pdUnavailable {
+				manager.EXPECT().Get(gomock.Any()).Return(nil, false)
+			} else {
+				pc := pdm.NewMockPDClient(ctrl)
+				manager.EXPECT().Get(gomock.Any()).Return(pc, true)
+				pc.EXPECT().HasSynced().Return(true)
+				pc.EXPECT().Underlay().Return(pdClient).AnyTimes()
 			}
 			setLabelsCalled := false
 			setLabelsFunc := func(ctx context.Context, labels map[string]string) error {
@@ -618,7 +626,7 @@ func TestTaskServerLabels(t *testing.T) {
 				return nil
 			}
 
-			res, done := task.RunTask(context.Background(), TaskServerLabels(c.state, fc, nil, setLabelsFunc))
+			res, done := task.RunTask(context.Background(), TaskServerLabels(c.state, fc, manager, setLabelsFunc))
 			assert.Equal(tt, c.expectedResult, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)
 			if c.pdUnavailable {

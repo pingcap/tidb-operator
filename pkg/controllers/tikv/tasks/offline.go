@@ -56,7 +56,7 @@ func TaskOfflineStore(state *ReconcileContext, m pdm.PDClientManager, c client.C
 			}
 		}
 
-		pc, ok := state.GetPDClient(m)
+		pc, ok := pdm.GetSyncedClient(m, state.Cluster())
 		if !ok {
 			return task.Wait().With("pd client is not registered")
 		}
