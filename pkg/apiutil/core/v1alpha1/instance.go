@@ -66,9 +66,7 @@ func ValidateInstanceName(name string) error {
 }
 
 func NamePrefixAndSuffix[
-	S scope.Instance[F, T],
 	F client.Object,
-	T runtime.Instance,
 ](f F) (prefix, suffix string) {
 	name := f.GetName()
 	return runtime.NamePrefixAndSuffix(name)
@@ -82,7 +80,7 @@ func PodName[
 	F client.Object,
 	T runtime.Instance,
 ](f F) string {
-	prefix, suffix := NamePrefixAndSuffix[S](f)
+	prefix, suffix := NamePrefixAndSuffix(f)
 	return prefix + "-" + scope.Component[S]() + "-" + suffix
 }
 
