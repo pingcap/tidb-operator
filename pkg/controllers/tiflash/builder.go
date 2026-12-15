@@ -79,7 +79,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		// normal process
 		tasks.TaskOfflineStore(state, r.PDClientManager),
 		tasks.TaskConfigMap(state, r.Client),
-		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, tasks.PVCNewer()),
+		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, tasks.PVCBuilder()),
 		tasks.TaskPod(state, r.Client, r.EventRecorder),
 		tasks.TaskStoreLabels(state, r.Client, r.PDClientManager),
 		common.TaskInstanceConditionSynced(state),

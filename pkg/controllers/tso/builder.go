@@ -75,7 +75,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		tasks.TaskContextClient(state, r.PDClientManager, r.TSOClientManager),
 
 		tasks.TaskConfigMap(state, r.Client),
-		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, common.DefaultPVCNewer[scope.TSO]()),
+		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, common.DefaultPVCBuilder[scope.TSO]()),
 		tasks.TaskPod(state, r.Client, r.EventRecorder),
 		common.TaskInstanceConditionSynced(state),
 		common.TaskInstanceConditionReady(state),

@@ -29,8 +29,8 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
 
-func PVCNewer() common.PVCNewer[*v1alpha1.DM] {
-	return common.PVCNewerFunc[*v1alpha1.DM](
+func PVCBuilder() common.PVCBuilder[*v1alpha1.DM] {
+	return common.PVCBuilderFunc[*v1alpha1.DM](
 		func(cluster *v1alpha1.Cluster, dm *v1alpha1.DM, fg features.Gates) []*corev1.PersistentVolumeClaim {
 			// DataVolume PVC (the primary etcd data volume for dm-master)
 			dataVol := &dm.Spec.DataVolume

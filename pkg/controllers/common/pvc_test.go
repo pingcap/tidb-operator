@@ -52,11 +52,11 @@ func (m *mockTaskPVCState) FeatureGates() features.Gates {
 	return m.fg
 }
 
-type mockPVCNewer struct {
+type mockPVCBuilder struct {
 	pvcs []*corev1.PersistentVolumeClaim
 }
 
-func (m *mockPVCNewer) NewPVCs(c *v1alpha1.Cluster, obj *v1alpha1.PD, fg features.Gates) []*corev1.PersistentVolumeClaim {
+func (m *mockPVCBuilder) NewPVCs(c *v1alpha1.Cluster, obj *v1alpha1.PD, fg features.Gates) []*corev1.PersistentVolumeClaim {
 	return m.pvcs
 }
 
@@ -151,9 +151,9 @@ func TestTaskPVC(t *testing.T) {
 				vmFactory.EXPECT().New().Return(vm)
 			}
 
-			newer := &mockPVCNewer{pvcs: c.pvcs}
+			builder := &mockPVCBuilder{pvcs: c.pvcs}
 
-			taskFunc := TaskPVC(state, fc, vmFactory, newer)
+			taskFunc := TaskPVC(state, fc, vmFactory, builder)
 
 			result, done := task.RunTask(ctx, taskFunc)
 

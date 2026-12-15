@@ -27,7 +27,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
 
-func TestPVCNewer(t *testing.T) {
+func TestPVCBuilder(t *testing.T) {
 	sc := "standard"
 	size := resource.MustParse("20Gi")
 	cases := []struct {
@@ -52,7 +52,7 @@ func TestPVCNewer(t *testing.T) {
 				dw.Spec.RelayVolume.Storage = size
 			})
 
-			pvcs := PVCNewer().NewPVCs(cluster, dw, features.NewFromFeatures(nil))
+			pvcs := PVCBuilder().NewPVCs(cluster, dw, features.NewFromFeatures(nil))
 			if assert.Len(t, pvcs, 1) {
 				pvc := pvcs[0]
 				assert.Equal(t, "relay-aaa-dm-worker-0", pvc.Name)
@@ -65,7 +65,7 @@ func TestPVCNewer(t *testing.T) {
 	}
 }
 
-func TestPVCNewerAppliesRelayAndAdditionalVolumeOverlays(t *testing.T) {
+func TestPVCBuilderAppliesRelayAndAdditionalVolumeOverlays(t *testing.T) {
 	cluster := fake.FakeObj[v1alpha1.Cluster]("cluster")
 	dw := newTestDMWorker("aaa-0", func(dw *v1alpha1.DMWorker) {
 		dw.Spec.Volumes = []v1alpha1.Volume{{
@@ -95,7 +95,7 @@ func TestPVCNewerAppliesRelayAndAdditionalVolumeOverlays(t *testing.T) {
 		}
 	})
 
-	pvcs := PVCNewer().NewPVCs(cluster, dw, features.NewFromFeatures(nil))
+	pvcs := PVCBuilder().NewPVCs(cluster, dw, features.NewFromFeatures(nil))
 	require.Len(t, pvcs, 2)
 	assert.Equal(t, "dm-worker", pvcs[0].Labels["cloud-tag"])
 	assert.Equal(t, "relay", pvcs[0].Annotations["owner"])

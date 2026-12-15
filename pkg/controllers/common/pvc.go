@@ -38,12 +38,12 @@ type PVCState[F client.Object] interface {
 	stateutil.FeatureGates
 }
 
-func TaskPVC[F client.Object](state PVCState[F], c client.Client, vm volumes.ModifierFactory, n PVCNewer[F]) task.Task {
+func TaskPVC[F client.Object](state PVCState[F], c client.Client, vm volumes.ModifierFactory, builder PVCBuilder[F]) task.Task {
 	return task.NameTaskFunc("PVC", func(ctx context.Context) task.Result {
 		cluster := state.Cluster()
 		obj := state.Object()
 
-		pvcs := n.NewPVCs(cluster, obj, state.FeatureGates())
+		pvcs := builder.NewPVCs(cluster, obj, state.FeatureGates())
 
 		if state.FeatureGates().Enabled(meta.VolumeAttributesClass) {
 			if err := volumes.SyncPVCs(ctx, c, pvcs); err != nil {
@@ -67,22 +67,22 @@ func TaskPVC[F client.Object](state PVCState[F], c client.Client, vm volumes.Mod
 	})
 }
 
-type PVCNewer[F client.Object] interface {
+type PVCBuilder[F client.Object] interface {
 	NewPVCs(c *v1alpha1.Cluster, obj F, fg features.Gates) []*corev1.PersistentVolumeClaim
 }
 
-type PVCNewerFunc[F client.Object] func(c *v1alpha1.Cluster, obj F, fg features.Gates) []*corev1.PersistentVolumeClaim
+type PVCBuilderFunc[F client.Object] func(c *v1alpha1.Cluster, obj F, fg features.Gates) []*corev1.PersistentVolumeClaim
 
-func (f PVCNewerFunc[F]) NewPVCs(c *v1alpha1.Cluster, obj F, fg features.Gates) []*corev1.PersistentVolumeClaim {
+func (f PVCBuilderFunc[F]) NewPVCs(c *v1alpha1.Cluster, obj F, fg features.Gates) []*corev1.PersistentVolumeClaim {
 	return f(c, obj, fg)
 }
 
-func DefaultPVCNewer[
+func DefaultPVCBuilder[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-]() PVCNewer[F] {
-	return PVCNewerFunc[F](
+]() PVCBuilder[F] {
+	return PVCBuilderFunc[F](
 		func(cluster *v1alpha1.Cluster, obj F, fg features.Gates) []*corev1.PersistentVolumeClaim {
 			pvcs := coreutil.PVCs[S](
 				cluster,

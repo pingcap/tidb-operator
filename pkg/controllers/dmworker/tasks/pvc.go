@@ -29,8 +29,8 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
 
-func PVCNewer() common.PVCNewer[*v1alpha1.DMWorker] {
-	return common.PVCNewerFunc[*v1alpha1.DMWorker](
+func PVCBuilder() common.PVCBuilder[*v1alpha1.DMWorker] {
+	return common.PVCBuilderFunc[*v1alpha1.DMWorker](
 		func(cluster *v1alpha1.Cluster, dw *v1alpha1.DMWorker, fg features.Gates) []*corev1.PersistentVolumeClaim {
 			var pvcs []*corev1.PersistentVolumeClaim
 			additionalDMWorker := dw.DeepCopy()

@@ -28,7 +28,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
 
-func TestPVCNewer(t *testing.T) {
+func TestPVCBuilder(t *testing.T) {
 	cases := []struct {
 		desc      string
 		c         *v1alpha1.Cluster
@@ -82,7 +82,7 @@ func TestPVCNewer(t *testing.T) {
 				})
 			}
 
-			actual := PVCNewer().NewPVCs(c.c, c.obj, fg)
+			actual := PVCBuilder().NewPVCs(c.c, c.obj, fg)
 
 			assert.Equal(tt, pvcs, actual)
 		})

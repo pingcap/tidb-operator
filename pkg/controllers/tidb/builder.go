@@ -73,7 +73,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		// normal process
 		tasks.TaskContextInfoFromPDAndTiDB(state, r.Client, r.PDClientManager),
 		tasks.TaskConfigMap(state, r.Client),
-		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, tasks.PVCNewer()),
+		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, tasks.PVCBuilder()),
 		tasks.TaskPod(state, r.Client, r.EventRecorder),
 		tasks.TaskActivate(state, r.Client),
 		common.TaskServerLabels(state, r.Client, r.PDClientManager, func(ctx context.Context, labels map[string]string) error {

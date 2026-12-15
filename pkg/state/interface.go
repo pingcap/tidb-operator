@@ -95,6 +95,8 @@ type Pod interface {
 
 type WPod interface {
 	SetPod(*corev1.Pod)
+	// DeletePod records that a pod is terminating after a successful delete.
+	DeletePod(*corev1.Pod)
 }
 
 type RWPod interface {

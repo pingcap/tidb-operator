@@ -93,6 +93,10 @@ func (s *fakeObjectState[S, F]) SetPod(pod *corev1.Pod) {
 	s.pod = pod
 }
 
+func (s *fakeObjectState[S, F]) DeletePod(*corev1.Pod) {
+	panic("unexpected DeletePod in a context task")
+}
+
 func newFakeObjectState[
 	S scope.Scheme,
 	F client.Object,
