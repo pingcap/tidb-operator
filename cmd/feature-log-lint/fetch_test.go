@@ -53,6 +53,8 @@ func TestFetchOldVersion(t *testing.T) {
 	}
 	first := commit(generated(alpha))
 	git(repo, "tag", "v-test")
+	git(repo, "branch", "main", first)
+	t.Setenv("PULL_BASE_SHA", first)
 	script, err := filepath.Abs("../../hack/lib/repo.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +93,8 @@ func TestFetchOldVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := commit(generated(alpha, beta))
+	// main advances after Prow selects the base but before the upgrade build.
+	git(repo, "branch", "-f", "main", second)
 	assertFetch("release/test", second)
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Fatalf("stale source remains: %v", err)
@@ -98,6 +102,10 @@ func TestFetchOldVersion(t *testing.T) {
 	if err := lintHistory(repo, checkout); err != nil {
 		t.Fatal(err)
 	}
+	assertFetch("", first)
+	assertFetch("main", second)
+	t.Setenv("PULL_BASE_SHA", "")
+	assertFetch("", second)
 	assertFetch(first, first)
 	assertFetch("v-test", first)
 	for _, ref := range []string{"missing-ref", "--help"} {

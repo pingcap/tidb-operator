@@ -161,7 +161,7 @@ function e2e::delete_crds() {
 }
 
 function e2e::install_old_version() {
-    echo "Preparing old version from branch ${V_REPO_REF}"
+    echo "Preparing old version from ref ${V_REPO_REF}"
 
     # Ensure the old version repository is checked-out locally
     local old_version_dir

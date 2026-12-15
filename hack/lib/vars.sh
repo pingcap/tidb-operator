@@ -35,7 +35,8 @@ readonly LC_ALL=C
 # ---
 
 # V_REPO_REF selects the branch, tag or commit used as the comparison baseline.
-readonly V_REPO_REF=${V_REPO_REF:-"main"}
+# Pin Prow jobs to their base commit even if the target branch advances.
+readonly V_REPO_REF=${V_REPO_REF:-${PULL_BASE_SHA:-main}}
 
 # V_REPO_URL identifies the repository shared by upgrade e2e and feature-log lint.
 readonly V_REPO_URL=${V_REPO_URL:-"https://github.com/pingcap/tidb-operator.git"}
