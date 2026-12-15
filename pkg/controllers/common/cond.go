@@ -63,7 +63,7 @@ func CondClusterPDAddrIsNotRegistered(ctx stateutil.Cluster) task.Condition {
 	})
 }
 
-func CondObjectHasBeenDeleted[F Object[O], O any](state stateutil.Object[F]) task.Condition {
+func CondObjectHasBeenDeleted[F runtime.ClientObject[O], O any](state stateutil.Object[F]) task.Condition {
 	return task.CondFunc(func() bool {
 		return state.Object() == nil
 	})

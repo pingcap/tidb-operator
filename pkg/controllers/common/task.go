@@ -62,7 +62,7 @@ type ObjectNewer[F client.Object] interface {
 	stateutil.WObject[F]
 }
 
-func TaskContextObject[F Object[O], O any](state ObjectNewer[F], c client.Client) task.Task {
+func TaskContextObject[F runtime.ClientObject[O], O any](state ObjectNewer[F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextObject", func(ctx context.Context) task.Result {
 		key := state.Key()
 		var obj F = new(O)
@@ -266,7 +266,7 @@ func getPDConfig(ctx context.Context, pdClient pdapi.PDClient) (*pdapi.PDConfigF
 
 func TaskTrack[
 	S scope.Instance[F, T],
-	F Object[P],
+	F runtime.ClientObject[P],
 	T runtime.Instance,
 	P any,
 ](state stateutil.ScopedObjectKey[S, F], t tracker.Tracker) task.Task {

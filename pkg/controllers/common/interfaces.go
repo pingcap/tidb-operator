@@ -22,16 +22,6 @@ import (
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
-type Object[T any] interface {
-	client.Object
-	*T
-}
-
-type ObjectList[T any] interface {
-	client.ObjectList
-	*T
-}
-
 type RevisionNewer[S scope.Scheme, G client.Object] interface {
 	stateutil.Scope[S]
 	RevisionInitializer() RevisionInitializer[G]

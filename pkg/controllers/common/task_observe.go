@@ -38,7 +38,7 @@ import (
 // any other path that lands in the watch stream.
 func TaskObserveInstance[
 	S scope.Instance[F, T],
-	F Object[P],
+	F runtime.ClientObject[P],
 	T runtime.Instance,
 	P any,
 ](state stateutil.ScopedObjectKey[S, F]) task.Task {

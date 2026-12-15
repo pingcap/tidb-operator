@@ -106,7 +106,7 @@ type Subresource interface {
 	Options() []client.DeleteOption
 }
 
-type subresource[T any, PT ObjectList[T]] struct {
+type subresource[T any, PT runtime.ClientObjectList[T]] struct {
 	opts []client.DeleteOption
 }
 
@@ -119,7 +119,7 @@ func (s *subresource[T, PT]) Options() []client.DeleteOption {
 	return s.opts
 }
 
-func NewSubresource[T any, PT ObjectList[T]](opts ...client.DeleteOption) Subresource {
+func NewSubresource[T any, PT runtime.ClientObjectList[T]](opts ...client.DeleteOption) Subresource {
 	return &subresource[T, PT]{
 		opts: opts,
 	}
