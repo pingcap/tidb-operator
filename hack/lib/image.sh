@@ -70,7 +70,10 @@ function image::build() {
       # Upgrade tests reuse this builder for the baseline checkout, whose
       # Dockerfile may still pull the Go image directly from Docker Hub.
       if [[ "${CI:-}" == "true" ]]; then
-        docker buildx create --use --buildkitd-config "$ROOT/image/buildkitd.toml"
+        # Docker pulls the builder itself before BuildKit can use its mirrors.
+        docker buildx create --use --driver docker-container \
+          --driver-opt image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c \
+          --buildkitd-config "$ROOT/image/buildkitd.toml"
       else
         docker buildx create --use
       fi
