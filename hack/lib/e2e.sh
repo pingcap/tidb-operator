@@ -22,8 +22,6 @@ ROOT=$(
     pwd -P
 )
 
-# Pin the upgrade baseline before vars.sh makes V_REPO_REF readonly.
-V_REPO_REF=${V_REPO_REF:-${PULL_BASE_SHA:-}}
 source $ROOT/hack/lib/vars.sh
 source $ROOT/hack/lib/kind.sh
 source $ROOT/hack/lib/image.sh
@@ -163,7 +161,7 @@ function e2e::delete_crds() {
 }
 
 function e2e::install_old_version() {
-    echo "Preparing old version from ref ${V_REPO_REF}"
+    echo "Preparing old version from branch ${V_REPO_REF}"
 
     # Ensure the old version repository is checked-out locally
     local old_version_dir

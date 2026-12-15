@@ -112,10 +112,29 @@ func TestFetchOldVersion(t *testing.T) {
 		}
 	}
 
-	// Only E2E defaults to the base selected by Prow.
-	script = filepath.Join(filepath.Dir(script), "e2e.sh")
-	assertFetch("", first)
-	assertFetch("main", second)
-	t.Setenv("PULL_BASE_SHA", "")
-	assertFetch("", second)
+	// Run the real Make recipes with a stub that only fetches the build source.
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "hack"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stub := "#!/usr/bin/env bash\nsource \"$REPO_SCRIPT\"\nrepo::fetch\n"
+	if err := os.WriteFile(filepath.Join(root, "hack", "e2e.sh"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"e2e", "e2e/run-upgrade"} {
+		check := func(ref, base, want string) {
+			t.Helper()
+			cmd := exec.CommandContext(t.Context(), "make", "-C", "../..", "-o", "bin/kind", "-o", "release", "ROOT="+root, target)
+			cmd.Env = append(os.Environ(), "REPO_SCRIPT="+script, "V_REPO_REF="+ref, "PULL_BASE_SHA="+base, "V_REPO_URL="+repo, "V_REPO_DIR="+checkout)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("make %s: %v: %s", target, err, out)
+			}
+			if got := git(checkout, "rev-parse", "HEAD"); got != want {
+				t.Fatalf("make %s: want %s, got %s", target, want, got)
+			}
+		}
+		check("", first, first)
+		check("main", first, second)
+		check("", "", second)
+	}
 }

@@ -192,12 +192,12 @@ e2e/run:
 
 .PHONY: e2e/run-upgrade
 e2e/run-upgrade:
-	$(ROOT)/hack/e2e.sh run-upgrade $(GINKGO_OPTS)
+	V_REPO_REF="$${V_REPO_REF:-$$PULL_BASE_SHA}" $(ROOT)/hack/e2e.sh run-upgrade $(GINKGO_OPTS)
 
 # e2e: Run full e2e test suite including both regular and upgrade tests
 .PHONY: e2e
 e2e: bin/kind release
-	$(ROOT)/hack/e2e.sh --prepare run run-upgrade $(GINKGO_OPTS)
+	V_REPO_REF="$${V_REPO_REF:-$$PULL_BASE_SHA}" $(ROOT)/hack/e2e.sh --prepare run run-upgrade $(GINKGO_OPTS)
 
 .PHONY: e2e/deploy
 e2e/deploy: bin/kubectl release
