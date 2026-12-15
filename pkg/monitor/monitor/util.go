@@ -1326,6 +1326,7 @@ func getMonitorStatefulSetSkeleton(sa *core.ServiceAccount, monitor *v1alpha1.Ti
 				},
 
 				Spec: core.PodSpec{
+<<<<<<< HEAD
 					SecurityContext:    monitor.Spec.PodSecurityContext,
 					ServiceAccountName: sa.Name,
 					InitContainers:     []core.Container{},
@@ -1333,6 +1334,17 @@ func getMonitorStatefulSetSkeleton(sa *core.ServiceAccount, monitor *v1alpha1.Ti
 					Volumes:            []core.Volume{},
 					Tolerations:        monitor.Spec.Tolerations,
 					NodeSelector:       monitor.Spec.NodeSelector,
+=======
+					SecurityContext:           securityContext,
+					ServiceAccountName:        sa.Name,
+					InitContainers:            []core.Container{},
+					Containers:                []core.Container{},
+					Volumes:                   []core.Volume{},
+					Tolerations:               monitor.Spec.Tolerations,
+					NodeSelector:              monitor.Spec.NodeSelector,
+					Affinity:                  monitor.Spec.Affinity.DeepCopy(),
+					TopologySpreadConstraints: monitor.PodTopologySpreadConstraints(instanceName),
+>>>>>>> 69405f2a5 (monitor, apis: support affinity and topologySpreadConstraints for TidbMonitor; add whenUnsatisfiable and nodeTaintsPolicy to TopologySpreadConstraint (#7179))
 				},
 			},
 		},
