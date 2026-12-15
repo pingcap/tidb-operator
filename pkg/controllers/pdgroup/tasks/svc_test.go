@@ -135,7 +135,7 @@ func fakeState() State {
 		pdg:     fakePDGroup(),
 		cluster: fake.FakeObj[v1alpha1.Cluster]("aaa"),
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 
 	return s
 }

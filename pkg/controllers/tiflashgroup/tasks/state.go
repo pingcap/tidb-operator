@@ -24,7 +24,7 @@ import (
 )
 
 type state struct {
-	common.WithScope[scope.TiFlashGroup]
+	stateutil.WithScope[scope.TiFlashGroup]
 
 	key types.NamespacedName
 
@@ -38,22 +38,22 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
 	common.GroupState[scope.TiFlashGroup, *v1alpha1.TiFlashGroup, *v1alpha1.TiFlash]
 	common.TiFlashSliceStateInitializer
-	common.TiFlashGroupState
-	common.TiFlashSliceState
-	stateutil.IFeatureGates
+	stateutil.TiFlashGroup
+	stateutil.TiFlashSlice
+	stateutil.FeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

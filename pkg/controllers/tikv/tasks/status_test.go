@@ -487,7 +487,7 @@ func TestTaskStatus(t *testing.T) {
 				fc.WithError("*", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates(s)
+			s.WithFeatureGates = stateutil.NewFeatureGates(s)
 
 			ctx := context.Background()
 			res, done := task.RunTask(ctx, TaskStatus(c.state, fc))

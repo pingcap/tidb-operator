@@ -186,7 +186,7 @@ func TestTaskEvictLeader(t *testing.T) {
 			}
 
 			s := c.state.State.(*state)
-			s.IPDClient = &stubPDClientState{client: mockPDClient}
+			s.WithPDClient = &stubPDClientState{client: mockPDClient}
 
 			res, done := task.RunTask(context.Background(), TaskEvictLeader(c.state, nil))
 			assert.Equal(tt, c.expectedStatus, res.Status())
@@ -210,7 +210,7 @@ func (s *stubPDClientState) GetPDClient(pdm.PDClientManager) (pdm.PDClient, bool
 	return s.client, true
 }
 
-var _ stateutil.IPDClient = (*stubPDClientState)(nil)
+var _ stateutil.PDClient = (*stubPDClientState)(nil)
 
 type stubPDClientUnavailableState struct{}
 
@@ -218,7 +218,7 @@ func (s *stubPDClientUnavailableState) GetPDClient(pdm.PDClientManager) (pdm.PDC
 	return nil, false
 }
 
-var _ stateutil.IPDClient = (*stubPDClientUnavailableState)(nil)
+var _ stateutil.PDClient = (*stubPDClientUnavailableState)(nil)
 
 func findCondition(conds []metav1.Condition, typ string) *metav1.Condition {
 	for i := range conds {

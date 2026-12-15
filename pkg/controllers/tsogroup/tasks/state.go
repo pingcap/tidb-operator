@@ -24,7 +24,7 @@ import (
 )
 
 type state struct {
-	common.WithScope[scope.TSOGroup]
+	stateutil.WithScope[scope.TSOGroup]
 
 	key types.NamespacedName
 
@@ -43,12 +43,12 @@ type state struct {
 	statusChanged bool
 	pdmsProtected bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
 	common.GroupState[scope.TSOGroup, *v1alpha1.TSOGroup, *v1alpha1.TSO]
-	stateutil.IFeatureGates
+	stateutil.FeatureGates
 
 	SetPDMSProtected(bool)
 	PDMSProtected() bool
@@ -62,7 +62,7 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

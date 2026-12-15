@@ -24,16 +24,17 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
-func CondClusterIsSuspending(ctx ClusterState) task.Condition {
+func CondClusterIsSuspending(ctx stateutil.Cluster) task.Condition {
 	return task.CondFunc(func() bool {
 		return coreutil.ShouldSuspendCompute(ctx.Cluster())
 	})
 }
 
-func CondClusterIsPaused(ctx ClusterState) task.Condition {
+func CondClusterIsPaused(ctx stateutil.Cluster) task.Condition {
 	return task.CondFunc(func() bool {
 		return coreutil.ShouldPauseReconcile(ctx.Cluster())
 	})
@@ -44,42 +45,34 @@ func CondGroupIsNotProgressing[
 	S scope.Group[F, T],
 	F client.Object,
 	T runtime.Group,
-](state ScopedObjectState[S, F]) task.Condition {
+](state stateutil.ScopedObject[S, F]) task.Condition {
 	return task.CondFunc(func() bool {
 		return !scope.From[S](state.Object()).Progressing()
 	})
 }
 
-func CondClusterIsDeleting(ctx ClusterState) task.Condition {
+func CondClusterIsDeleting(ctx stateutil.Cluster) task.Condition {
 	return task.CondFunc(func() bool {
 		return !ctx.Cluster().DeletionTimestamp.IsZero()
 	})
 }
 
-func CondClusterPDAddrIsNotRegistered(ctx ClusterState) task.Condition {
+func CondClusterPDAddrIsNotRegistered(ctx stateutil.Cluster) task.Condition {
 	return task.CondFunc(func() bool {
 		return ctx.Cluster().Status.PD == ""
 	})
 }
 
-func CondObjectHasBeenDeleted[F Object[O], O any](state ObjectState[F]) task.Condition {
+func CondObjectHasBeenDeleted[F Object[O], O any](state stateutil.Object[F]) task.Condition {
 	return task.CondFunc(func() bool {
 		return state.Object() == nil
 	})
 }
 
-func CondObjectIsDeleting[F client.Object](state ObjectState[F]) task.Condition {
+func CondObjectIsDeleting[F client.Object](state stateutil.Object[F]) task.Condition {
 	return task.CondFunc(func() bool {
 		return !state.Object().GetDeletionTimestamp().IsZero()
 	})
-}
-
-type ContextFeatureGates[
-	S scope.Scheme,
-	F client.Object,
-] interface {
-	ScopedObjectState[S, F]
-	ClusterState
 }
 
 // CondFeatureGatesIsNotSynced is defined to ensure features are synced before all actions
@@ -87,7 +80,7 @@ func CondFeatureGatesIsNotSynced[
 	S scope.Group[F, T],
 	F client.Object,
 	T runtime.Group,
-](state ContextFeatureGates[S, F]) task.Condition {
+](state stateutil.ScopedObjectCluster[S, F]) task.Condition {
 	return task.CondFunc(func() bool {
 		obj := state.Object()
 		cluster := state.Cluster()
@@ -99,7 +92,7 @@ func CondObjectIsNotDeletingButOfflined[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state ScopedObjectState[S, F]) task.Condition {
+](state stateutil.ScopedObject[S, F]) task.Condition {
 	return task.CondFunc(func() bool {
 		if !state.Object().GetDeletionTimestamp().IsZero() {
 			return false

@@ -282,7 +282,7 @@ func TestTaskUpdater(t *testing.T) {
 			tt.Parallel()
 
 			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates(s)
+			s.WithFeatureGates = stateutil.NewFeatureGates(s)
 
 			ctx := context.Background()
 			c.objs = append(c.objs, c.state.TiDBGroup(), c.state.Cluster())

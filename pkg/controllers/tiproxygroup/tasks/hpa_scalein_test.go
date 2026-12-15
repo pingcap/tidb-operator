@@ -162,7 +162,7 @@ func TestTaskUpdaterAnnotatesOnlyHPAScaleIn(t *testing.T) {
 				},
 				updateRevision: newRevision,
 			}
-			s.IFeatureGates = stateutil.NewFeatureGates(s)
+			s.WithFeatureGates = stateutil.NewFeatureGates(s)
 
 			fc := client.NewFakeClient(proxyg, s.cluster)
 			for _, obj := range s.proxies {
@@ -233,7 +233,7 @@ func TestTaskUpdaterManualScaleInClearsStaleHPAAnnotation(t *testing.T) {
 		proxies:        proxies,
 		updateRevision: newRevision,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 
 	fc := client.NewFakeClient(proxyg, s.cluster)
 	for _, obj := range s.proxies {

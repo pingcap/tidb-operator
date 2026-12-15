@@ -25,7 +25,7 @@ import (
 )
 
 type state struct {
-	common.WithScope[scope.TSO]
+	stateutil.WithScope[scope.TSO]
 
 	key types.NamespacedName
 
@@ -39,21 +39,21 @@ type state struct {
 	isPodTerminating bool
 
 	statusChanged bool
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
 	common.InstanceState[scope.TSO, *v1alpha1.TSO]
-	common.ContextSliceNewer[scope.TSO, *v1alpha1.TSO, *v1alpha1.TSO]
-	common.SliceState[*v1alpha1.TSO]
-	stateutil.IFeatureGates
+	common.InstanceSliceNewer[scope.TSO, *v1alpha1.TSO, *v1alpha1.TSO]
+	stateutil.InstanceSlice[*v1alpha1.TSO]
+	stateutil.FeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

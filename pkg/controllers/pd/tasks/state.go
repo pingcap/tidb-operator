@@ -25,7 +25,7 @@ import (
 )
 
 type state struct {
-	common.WithScope[scope.PD]
+	stateutil.WithScope[scope.PD]
 
 	key types.NamespacedName
 
@@ -42,23 +42,23 @@ type state struct {
 
 	healthy bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
 	common.InstanceState[scope.PD, *v1alpha1.PD]
-	common.PDState
-	common.PDSliceState
-	common.ContextSliceNewer[scope.PD, *v1alpha1.PD, *v1alpha1.PD]
-	common.HealthyStateUpdater
-	stateutil.IFeatureGates
+	stateutil.PD
+	stateutil.PDSlice
+	common.InstanceSliceNewer[scope.PD, *v1alpha1.PD, *v1alpha1.PD]
+	stateutil.WHealth
+	stateutil.FeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 
 	return s
 }

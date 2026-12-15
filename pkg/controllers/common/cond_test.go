@@ -24,13 +24,14 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
 
 func TestCondObjectIsDeleting(t *testing.T) {
 	cases := []struct {
 		desc         string
-		state        ObjectState[*v1alpha1.PD]
+		state        stateutil.Object[*v1alpha1.PD]
 		expectedCond bool
 	}{
 		{
@@ -62,7 +63,7 @@ func TestCondObjectIsDeleting(t *testing.T) {
 func TestCondObjectHasBeenDeleted(t *testing.T) {
 	cases := []struct {
 		desc         string
-		state        ObjectState[*v1alpha1.PD]
+		state        stateutil.Object[*v1alpha1.PD]
 		expectedCond bool
 	}{
 		{
@@ -228,7 +229,7 @@ func TestCondClusterPDAddrIsNotRegistered(t *testing.T) {
 
 func TestCondFeatureGatesIsNotSynced(t *testing.T) {
 	type state struct {
-		WithScope[scope.PDGroup]
+		stateutil.WithScope[scope.PDGroup]
 		ClusterStateFunc
 		ObjectStateFunc[*v1alpha1.PDGroup]
 	}
@@ -334,7 +335,7 @@ func TestCondFeatureGatesIsNotSynced(t *testing.T) {
 func TestCondObjectIsNotDeletingButOfflined(t *testing.T) {
 	cases := []struct {
 		desc         string
-		state        ScopedObjectState[scope.TiKV, *v1alpha1.TiKV]
+		state        stateutil.ScopedObject[scope.TiKV, *v1alpha1.TiKV]
 		expectedCond bool
 	}{
 		{

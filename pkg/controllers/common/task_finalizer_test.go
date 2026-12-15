@@ -29,6 +29,7 @@ import (
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -36,7 +37,7 @@ import (
 func TestTaskFinalizerAdd(t *testing.T) {
 	cases := []struct {
 		desc          string
-		state         ScopedObjectState[scope.PD, *v1alpha1.PD]
+		state         stateutil.ScopedObject[scope.PD, *v1alpha1.PD]
 		unexpectedErr bool
 
 		expectedStatus task.Status
@@ -118,7 +119,7 @@ func TestTaskFinalizerAdd(t *testing.T) {
 }
 
 type fakeGroupFinalizerDelState struct {
-	WithScope[scope.PDGroup]
+	stateutil.WithScope[scope.PDGroup]
 	g         *v1alpha1.PDGroup
 	instances []*v1alpha1.PD
 }
@@ -282,7 +283,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 	now := metav1.Now()
 	cases := []struct {
 		desc          string
-		state         ScopedObjectState[scope.PD, *v1alpha1.PD]
+		state         stateutil.ScopedObject[scope.PD, *v1alpha1.PD]
 		subresources  []client.Object
 		lister        SubresourceLister
 		unexpectedErr bool

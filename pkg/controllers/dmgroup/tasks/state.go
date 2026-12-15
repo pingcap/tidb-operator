@@ -24,7 +24,7 @@ import (
 )
 
 type state struct {
-	common.WithScope[scope.DMGroup]
+	stateutil.WithScope[scope.DMGroup]
 
 	key types.NamespacedName
 
@@ -38,22 +38,22 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
 	common.GroupState[scope.DMGroup, *v1alpha1.DMGroup, *v1alpha1.DM]
 	common.DMSliceStateInitializer
-	common.DMGroupState
-	common.DMSliceState
-	stateutil.IFeatureGates
+	stateutil.DMGroup
+	stateutil.DMSlice
+	stateutil.FeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

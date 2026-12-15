@@ -22,6 +22,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 )
 
@@ -82,7 +83,7 @@ func (f *fakeRevisionState) Revision() (update, current string, collisionCount i
 	return f.updateRevision, f.currentRevision, f.collisionCount
 }
 
-func FakeRevisionState(update, current string, collisionCount int32) RevisionState {
+func FakeRevisionState(update, current string, collisionCount int32) stateutil.Revision {
 	return &fakeRevisionState{
 		updateRevision:  update,
 		currentRevision: current,
@@ -94,7 +95,7 @@ type fakeObjectState[
 	S scope.Scheme,
 	F client.Object,
 ] struct {
-	WithScope[S]
+	stateutil.WithScope[S]
 	obj     F
 	cluster *v1alpha1.Cluster
 	pod     *corev1.Pod
@@ -154,7 +155,7 @@ func (f *fakePDClientWrapper) Underlay() pdapi.PDClient {
 }
 
 type fakeServerLabelsState struct {
-	WithScope[scope.TiDB]
+	stateutil.WithScope[scope.TiDB]
 	obj          *v1alpha1.TiDB
 	healthy      bool
 	pod          *corev1.Pod

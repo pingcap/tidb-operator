@@ -25,7 +25,7 @@ import (
 )
 
 type state struct {
-	common.WithScope[scope.DMWorker]
+	stateutil.WithScope[scope.DMWorker]
 
 	key types.NamespacedName
 
@@ -39,21 +39,21 @@ type state struct {
 
 	healthy bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
 	common.InstanceState[scope.DMWorker, *v1alpha1.DMWorker]
-	common.DMWorkerState
-	common.HealthyStateUpdater
-	stateutil.IFeatureGates
+	stateutil.DMWorker
+	stateutil.WHealth
+	stateutil.FeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

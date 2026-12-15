@@ -24,7 +24,7 @@ import (
 )
 
 type state struct {
-	common.WithScope[scope.ResourceManagerGroup]
+	stateutil.WithScope[scope.ResourceManagerGroup]
 
 	key types.NamespacedName
 
@@ -37,17 +37,17 @@ type state struct {
 	collisionCount  int32
 
 	statusChanged bool
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
 	common.GroupState[scope.ResourceManagerGroup, *v1alpha1.ResourceManagerGroup, *v1alpha1.ResourceManager]
-	stateutil.IFeatureGates
+	stateutil.FeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
 	s := &state{key: key}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

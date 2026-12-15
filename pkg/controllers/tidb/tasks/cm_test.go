@@ -156,7 +156,7 @@ func TestTaskConfigMap(t *testing.T) {
 			}
 
 			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates(s)
+			s.WithFeatureGates = stateutil.NewFeatureGates(s)
 			res, done := task.RunTask(ctx, TaskConfigMap(c.state, fc))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), res.Message())
 			assert.False(tt, done, c.desc)

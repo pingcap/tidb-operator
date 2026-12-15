@@ -247,7 +247,7 @@ func newModeSwitchState(
 		tsoGroups:      tgs,
 		updateRevision: newRevision,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 	return &ReconcileContext{State: s}
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type (
@@ -28,7 +29,7 @@ type (
 )
 
 type state struct {
-	common.WithScope[scope.Restore]
+	stateutil.WithScope[scope.Restore]
 
 	cluster *v1alpha1.Cluster
 	restore *brv1alpha1.Restore
@@ -36,8 +37,8 @@ type state struct {
 
 type State interface {
 	RestoreState
-	common.ClusterState
-	common.ContextClusterNewer[scope.Restore, *brv1alpha1.Restore]
+	stateutil.Cluster
+	common.ClusterNewer[scope.Restore, *brv1alpha1.Restore]
 }
 
 var _ State = &state{}

@@ -29,7 +29,7 @@ type ReconcileContext struct {
 }
 
 type state struct {
-	common.WithScope[scope.TiKVWorker]
+	stateutil.WithScope[scope.TiKVWorker]
 
 	key types.NamespacedName
 
@@ -43,23 +43,23 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
-	stateutil.IPDClient
+	stateutil.WithFeatureGates
+	stateutil.WithPDClient
 }
 
 type State interface {
 	common.InstanceState[scope.TiKVWorker, *v1alpha1.TiKVWorker]
-	common.TiKVWorkerState
-	stateutil.IFeatureGates
-	stateutil.IPDClient
+	stateutil.TiKVWorker
+	stateutil.FeatureGates
+	stateutil.PDClient
 }
 
 func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
-	s.IPDClient = stateutil.NewPDClientState(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithPDClient = stateutil.NewPDClientState(s)
 	return s
 }
 

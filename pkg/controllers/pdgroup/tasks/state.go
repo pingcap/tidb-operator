@@ -24,7 +24,7 @@ import (
 )
 
 type state struct {
-	common.WithScope[scope.PDGroup]
+	stateutil.WithScope[scope.PDGroup]
 
 	key types.NamespacedName
 
@@ -42,15 +42,15 @@ type state struct {
 	statusChanged     bool
 	modeSwitchBlocked bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
 	common.GroupState[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD]
 	common.PDSliceStateInitializer
-	common.PDGroupState
-	common.PDSliceState
-	stateutil.IFeatureGates
+	stateutil.PDGroup
+	stateutil.PDSlice
+	stateutil.FeatureGates
 
 	SetModeSwitchBlocked(bool)
 	ModeSwitchBlocked() bool
@@ -66,7 +66,7 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

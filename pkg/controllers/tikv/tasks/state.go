@@ -36,7 +36,7 @@ const (
 )
 
 type state struct {
-	common.WithScope[scope.TiKV]
+	stateutil.WithScope[scope.TiKV]
 
 	key types.NamespacedName
 
@@ -56,26 +56,25 @@ type state struct {
 
 	healthy bool
 
-	stateutil.IFeatureGates
-	stateutil.IPDClient
+	stateutil.WithFeatureGates
+	stateutil.WithPDClient
 }
 
 type State interface {
 	common.InstanceState[scope.TiKV, *v1alpha1.TiKV]
-	common.TiKVState
-	common.StoreState
-	common.StoreStateUpdater
-	common.HealthyStateUpdater
-	stateutil.IFeatureGates
-	stateutil.IPDClient
+	stateutil.TiKV
+	stateutil.RWStore
+	stateutil.WHealth
+	stateutil.FeatureGates
+	stateutil.PDClient
 }
 
 func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
-	s.IPDClient = stateutil.NewPDClientState(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithPDClient = stateutil.NewPDClientState(s)
 	return s
 }
 

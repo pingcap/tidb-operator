@@ -19,12 +19,15 @@ import (
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 )
 
-type IPDClient interface {
+type PDClient interface {
 	GetPDClient(m pdm.PDClientManager) (pdm.PDClient, bool)
 }
 
+// WithPDClient is the embeddable form of PDClient.
+type WithPDClient = PDClient
+
 type pdClientState struct {
-	c ICluster
+	c Cluster
 
 	pdClient pdm.PDClient
 }
@@ -47,7 +50,7 @@ func (s *pdClientState) GetPDClient(m pdm.PDClientManager) (pdm.PDClient, bool) 
 	return s.pdClient, true
 }
 
-func NewPDClientState(c ICluster) IPDClient {
+func NewPDClientState(c Cluster) PDClient {
 	return &pdClientState{
 		c: c,
 	}

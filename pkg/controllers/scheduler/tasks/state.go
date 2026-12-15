@@ -25,7 +25,7 @@ import (
 )
 
 type state struct {
-	common.WithScope[scope.Scheduler]
+	stateutil.WithScope[scope.Scheduler]
 
 	key types.NamespacedName
 
@@ -39,12 +39,12 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
 	common.InstanceState[scope.Scheduler, *v1alpha1.Scheduler]
-	stateutil.IFeatureGates
+	stateutil.FeatureGates
 }
 
 type ReconcileContext struct {
@@ -55,7 +55,7 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

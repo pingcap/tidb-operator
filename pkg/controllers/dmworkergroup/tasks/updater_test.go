@@ -110,7 +110,7 @@ func TestTaskUpdater(t *testing.T) {
 			t.Parallel()
 
 			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates(s)
+			s.WithFeatureGates = stateutil.NewFeatureGates(s)
 			fc := client.NewFakeClient(c.state.DMWorkerGroup(), c.state.Cluster())
 			for _, dw := range c.state.DMWorkerSlice() {
 				require.NoError(t, fc.Apply(context.Background(), dw.DeepCopy()))

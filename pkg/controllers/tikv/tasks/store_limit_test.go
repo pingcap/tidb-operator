@@ -112,7 +112,7 @@ func TestStoreLimitTaskSkipsUnneededPDCalls(t *testing.T) {
 			for _, feature := range kv.Spec.Features {
 				st.cluster.Spec.FeatureGates = append(st.cluster.Spec.FeatureGates, meta.FeatureGate{Name: feature})
 			}
-			st.IFeatureGates = stateutil.NewFeatureGates(st)
+			st.WithFeatureGates = stateutil.NewFeatureGates(st)
 			rtx := &ReconcileContext{State: st, PDSynced: true, Store: &pdv1.Store{ID: "1"}}
 			result, _ := task.RunTask(context.Background(), TaskStoreLimitAdjust(rtx, nil, nil))
 			require.Equal(t, task.SComplete, result.Status(), result.Message())
@@ -138,7 +138,7 @@ func TestStoreLimitTaskRestoresDuringCancellation(t *testing.T) {
 	pd.EXPECT().SetStoreLimit(ctx, "1", pdapi.StoreLimitAddPeer, 15.0).Return(nil)
 	pd.EXPECT().SetStoreLimit(ctx, "1", pdapi.StoreLimitTransferLeaderIn, 100.0).Return(nil)
 	st := &state{tikv: kv, storeState: pdv1.NodeStateRemoving}
-	st.IPDClient = &stubPDClientState{client: pc}
+	st.WithPDClient = &stubPDClientState{client: pc}
 	rtx := &ReconcileContext{State: st, PDSynced: true, Store: &pdv1.Store{ID: "1"}}
 	result, _ := task.RunTask(ctx, TaskStoreLimitAdjust(rtx, c, nil))
 	require.Equal(t, task.SComplete, result.Status(), result.Message())
@@ -173,10 +173,10 @@ func TestOfflineStoreFeatureSwitchAndSelection(t *testing.T) {
 						kv.Spec.Features = append(kv.Spec.Features, meta.TiKVSequentialScaleIn)
 					}
 				}
-				st.IFeatureGates = stateutil.NewFeatureGates(st)
+				st.WithFeatureGates = stateutil.NewFeatureGates(st)
 				ctrl := gomock.NewController(t)
 				pc := pdm.NewMockPDClient(ctrl)
-				st.IPDClient = &stubPDClientState{client: pc}
+				st.WithPDClient = &stubPDClientState{client: pc}
 				if scenario != "legacy eviction" {
 					pd := pdapi.NewMockPDClient(ctrl)
 					pc.EXPECT().Underlay().Return(pd)
@@ -227,7 +227,7 @@ func TestStoreLimitUsesClusterGate(t *testing.T) {
 		if enabled {
 			st.cluster.Spec.FeatureGates = []meta.FeatureGate{{Name: meta.TiKVSequentialScaleIn}}
 		}
-		st.IFeatureGates = stateutil.NewFeatureGates(st)
+		st.WithFeatureGates = stateutil.NewFeatureGates(st)
 		result, _ := task.RunTask(context.Background(), TaskStoreLimitAdjust(&ReconcileContext{State: st}, nil, nil))
 		expected := task.SComplete
 		if enabled {
@@ -255,7 +255,7 @@ func TestOfflineCancellationRetainsSelection(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			pc := pdm.NewMockPDClient(ctrl)
 			pd := pdapi.NewMockPDClient(ctrl)
-			st.IPDClient = &stubPDClientState{client: pc}
+			st.WithPDClient = &stubPDClientState{client: pc}
 			pc.EXPECT().Underlay().Return(pd)
 			if st.storeState == pdv1.NodeStateRemoving {
 				var err error

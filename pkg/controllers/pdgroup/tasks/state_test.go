@@ -92,7 +92,7 @@ func TestState(t *testing.T) {
 
 			s := NewState(c.key)
 			expected := c.expected.(*state)
-			expected.IFeatureGates = stateutil.NewFeatureGates(expected)
+			expected.WithFeatureGates = stateutil.NewFeatureGates(expected)
 
 			ctx := context.Background()
 			res, done := task.RunTask(ctx, task.Block(

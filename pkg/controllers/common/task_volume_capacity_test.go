@@ -29,11 +29,12 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
 type volumeCapacityState struct {
-	WithScope[scope.PD]
+	stateutil.WithScope[scope.PD]
 	*mockTaskPVCState
 	changed bool
 }

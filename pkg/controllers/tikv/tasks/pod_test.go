@@ -556,14 +556,14 @@ func TestTaskPod(t *testing.T) {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
 			}
 			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates(s)
+			s.WithFeatureGates = stateutil.NewFeatureGates(s)
 
 			ctrl := gomock.NewController(tt)
 			if c.pdClientReady {
 				mockPDClient := pdm.NewMockPDClient(ctrl)
 				mockUnderlay := pdapi.NewMockPDClient(ctrl)
 				mockPDClient.EXPECT().Underlay().Return(mockUnderlay).AnyTimes()
-				s.IPDClient = &stubPDClientState{client: mockPDClient}
+				s.WithPDClient = &stubPDClientState{client: mockPDClient}
 
 				shouldQueryDownPeer := c.state.Pod() != nil &&
 					c.state.Pod().GetDeletionTimestamp().IsZero() &&
@@ -579,7 +579,7 @@ func TestTaskPod(t *testing.T) {
 						}(), nil)
 				}
 			} else {
-				s.IPDClient = &stubPDClientUnavailableState{}
+				s.WithPDClient = &stubPDClientUnavailableState{}
 			}
 
 			if c.unexpectedErr {

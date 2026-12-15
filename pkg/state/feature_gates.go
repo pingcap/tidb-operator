@@ -22,22 +22,19 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
 
-type IFeatureGates interface {
+type FeatureGates interface {
 	FeatureGates() features.Gates
 }
 
-type IObjectAndCluster[S scope.Scheme, T client.Object] interface {
-	Scope() S
-	IObject[T]
-	ICluster
-}
+// WithFeatureGates preserves the promoted FeatureGates() method when embedded.
+type WithFeatureGates = FeatureGates
 
 type featureGates[
 	S scope.Object[F, T],
 	F client.Object,
 	T runtime.Object,
 ] struct {
-	obj IObjectAndCluster[S, F]
+	obj ScopedObjectCluster[S, F]
 
 	gates features.Gates
 }
@@ -61,7 +58,7 @@ func NewFeatureGates[
 	S scope.Object[F, T],
 	F client.Object,
 	T runtime.Object,
-](obj IObjectAndCluster[S, F]) IFeatureGates {
+](obj ScopedObjectCluster[S, F]) FeatureGates {
 	return &featureGates[S, F, T]{
 		obj: obj,
 	}

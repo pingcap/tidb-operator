@@ -232,7 +232,7 @@ func TestTaskUpdater(t *testing.T) {
 			tt.Parallel()
 
 			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates(s)
+			s.WithFeatureGates = stateutil.NewFeatureGates(s)
 
 			ctx := context.Background()
 			fc := client.NewFakeClient(c.state.PDGroup(), c.state.Cluster())

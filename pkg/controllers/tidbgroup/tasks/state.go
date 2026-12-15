@@ -24,7 +24,7 @@ import (
 )
 
 type state struct {
-	common.WithScope[scope.TiDBGroup]
+	stateutil.WithScope[scope.TiDBGroup]
 
 	key types.NamespacedName
 
@@ -38,22 +38,22 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
 	common.GroupState[scope.TiDBGroup, *v1alpha1.TiDBGroup, *v1alpha1.TiDB]
 	common.TiDBSliceStateInitializer
-	common.TiDBGroupState
-	common.TiDBSliceState
-	stateutil.IFeatureGates
+	stateutil.TiDBGroup
+	stateutil.TiDBSlice
+	stateutil.FeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates(s)
+	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

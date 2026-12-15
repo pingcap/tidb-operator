@@ -309,7 +309,7 @@ func TestTaskPod(t *testing.T) {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
 			}
 			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates(s)
+			s.WithFeatureGates = stateutil.NewFeatureGates(s)
 
 			if c.unexpectedErr {
 				// cannot update pod
