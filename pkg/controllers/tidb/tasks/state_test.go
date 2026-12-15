@@ -76,7 +76,6 @@ func TestState(t *testing.T) {
 
 			s := NewState(c.key)
 			expected := c.expected.(*state)
-			expected.WithFeatureGates = stateutil.NewFeatureGates(expected)
 			expected.WithPDClient = stateutil.NewPDClientState(expected)
 
 			ctx := context.Background()

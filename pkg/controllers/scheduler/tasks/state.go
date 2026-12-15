@@ -49,7 +49,7 @@ type State interface {
 	stateutil.RWStatusChanged
 	stateutil.RWPod
 	stateutil.Health
-	stateutil.FeatureGates
+	stateutil.RWFeatureGates
 }
 
 type ReconcileContext struct {
@@ -57,11 +57,7 @@ type ReconcileContext struct {
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.WithFeatureGates = stateutil.NewFeatureGates(s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {

@@ -167,8 +167,14 @@ type FeatureGates interface {
 	FeatureGates() features.Gates
 }
 
-// WithFeatureGates preserves the promoted FeatureGates() method when embedded.
-type WithFeatureGates = FeatureGates
+type WFeatureGates interface {
+	SetFeatureGates(features.Gates)
+}
+
+type RWFeatureGates interface {
+	FeatureGates
+	WFeatureGates
+}
 
 type PDClient interface {
 	GetPDClient(m pdm.PDClientManager) (pdm.PDClient, bool)

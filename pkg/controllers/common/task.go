@@ -23,9 +23,11 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
@@ -144,6 +146,28 @@ func TaskContextCluster[
 		}
 		state.SetCluster(cluster)
 		return task.Complete().With("cluster is set")
+	})
+}
+
+type taskContextFeatureGatesState[S scope.Scheme, F client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.Cluster
+	stateutil.WFeatureGates
+}
+
+// TaskContextFeatureGates resolves the effective feature gates once the object and cluster are loaded.
+func TaskContextFeatureGates[
+	S scope.Object[F, T],
+	F client.Object,
+	T runtime.Object,
+](state taskContextFeatureGatesState[S, F]) task.Task {
+	return task.NameTaskFunc("ContextFeatureGates", func(context.Context) task.Result {
+		gates := features.NewFromObject[S](state.Object())
+		if !gates.Enabled(metav1alpha1.FeatureModification) {
+			gates = features.NewFromCluster(state.Cluster().Spec.FeatureGates)
+		}
+		state.SetFeatureGates(gates)
+		return task.Complete().With("feature gates are set")
 	})
 }
 

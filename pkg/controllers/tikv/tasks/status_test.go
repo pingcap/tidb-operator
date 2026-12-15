@@ -27,7 +27,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -486,8 +486,7 @@ func TestTaskStatus(t *testing.T) {
 			if c.unexpectedErr {
 				fc.WithError("*", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
-			s := c.state.State.(*state)
-			s.WithFeatureGates = stateutil.NewFeatureGates(s)
+			task.RunTask(context.Background(), common.TaskContextFeatureGates(c.state))
 
 			ctx := context.Background()
 			res, done := task.RunTask(ctx, TaskStatus(c.state, fc))

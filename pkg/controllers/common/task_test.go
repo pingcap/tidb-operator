@@ -21,15 +21,18 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	gomock "go.uber.org/mock/gomock"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -195,6 +198,45 @@ func TestTaskValidateInstanceName(t *testing.T) {
 			assert.Equal(t, expected, result.Status())
 		})
 	}
+}
+
+func TestTaskContextFeatureGates(t *testing.T) {
+	t.Run("object features take precedence when modification is enabled", func(t *testing.T) {
+		s := &struct {
+			fakeObjectState[scope.PD, *v1alpha1.PD]
+			stateutil.WithFeatureGates
+		}{}
+		// The runner is built before the context tasks load the object and cluster.
+		initGates := TaskContextFeatureGates(s)
+		s.obj = &v1alpha1.PD{}
+		s.obj.Spec.Features = []meta.Feature{meta.FeatureModification, meta.UsePDReadyAPI}
+		s.cluster = &v1alpha1.Cluster{}
+		s.cluster.Spec.FeatureGates = []meta.FeatureGate{{Name: meta.VolumeAttributesClass}}
+
+		res, done := task.RunTask(context.Background(), initGates)
+		require.Equal(t, task.SComplete, res.Status())
+		require.False(t, done)
+		// Changing the object before the first read must not change the resolved gates.
+		s.obj.Spec.Features = nil
+		require.True(t, s.FeatureGates().Enabled(meta.UsePDReadyAPI))
+		require.False(t, s.FeatureGates().Enabled(meta.VolumeAttributesClass))
+	})
+
+	t.Run("group falls back to cluster features", func(t *testing.T) {
+		s := &struct {
+			fakeObjectState[scope.PDGroup, *v1alpha1.PDGroup]
+			stateutil.WithFeatureGates
+		}{}
+		s.obj = &v1alpha1.PDGroup{}
+		s.cluster = &v1alpha1.Cluster{}
+		s.cluster.Spec.FeatureGates = []meta.FeatureGate{{Name: meta.VolumeAttributesClass}}
+
+		res, done := task.RunTask(context.Background(), TaskContextFeatureGates(s))
+		require.Equal(t, task.SComplete, res.Status())
+		require.False(t, done)
+		s.cluster.Spec.FeatureGates = nil
+		require.True(t, s.FeatureGates().Enabled(meta.VolumeAttributesClass))
+	})
 }
 
 func TestTaskContextPod(t *testing.T) {

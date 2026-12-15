@@ -27,7 +27,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
@@ -109,8 +109,7 @@ func TestTaskUpdater(t *testing.T) {
 		t.Run(c.desc, func(t *testing.T) {
 			t.Parallel()
 
-			s := c.state.State.(*state)
-			s.WithFeatureGates = stateutil.NewFeatureGates(s)
+			task.RunTask(context.Background(), common.TaskContextFeatureGates(c.state))
 			fc := client.NewFakeClient(c.state.Object(), c.state.Cluster())
 			for _, dw := range c.state.InstanceSlice() {
 				require.NoError(t, fc.Apply(context.Background(), dw.DeepCopy()))

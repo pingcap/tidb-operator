@@ -19,41 +19,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
-type pdState struct {
-	state.WithScope[scope.PD]
-	state.WithFeatureGates
-	pd      *v1alpha1.PD
-	cluster v1alpha1.Cluster
-}
-
-func (s *pdState) Object() *v1alpha1.PD       { return s.pd }
-func (s *pdState) Cluster() *v1alpha1.Cluster { return &s.cluster }
-
 func TestWithFeatureGates(t *testing.T) {
-	s := &pdState{}
-	s.WithFeatureGates = state.NewFeatureGates(s)
-	var reader state.FeatureGates = s
-
-	// Controllers load the object after constructing the state.
-	s.pd = &v1alpha1.PD{}
-	s.pd.Spec.Features = []meta.Feature{meta.FeatureModification}
-	require.True(t, reader.FeatureGates().Enabled(meta.FeatureModification))
-
-	// Subsequent reads use the cached gates for this reconciliation.
-	s.pd.Spec.Features = nil
+	var s state.RWFeatureGates = &state.WithFeatureGates{}
+	require.Nil(t, s.FeatureGates())
+	s.SetFeatureGates(features.NewFromFeatures([]meta.Feature{meta.FeatureModification}))
 	require.True(t, s.FeatureGates().Enabled(meta.FeatureModification))
-}
-
-func TestFeatureGatesFromCluster(t *testing.T) {
-	s := &pdState{}
-	s.WithFeatureGates = state.NewFeatureGates(s)
-	s.pd = &v1alpha1.PD{}
-	s.cluster.Spec.FeatureGates = []meta.FeatureGate{{Name: meta.VolumeAttributesClass}}
-	require.True(t, s.FeatureGates().Enabled(meta.VolumeAttributesClass))
+	s.SetFeatureGates(features.NewFromFeatures(nil))
+	require.False(t, s.FeatureGates().Enabled(meta.FeatureModification))
 }

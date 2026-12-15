@@ -37,6 +37,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 			common.TaskStatusPersister(state, r.Client),
 		),
 		common.TaskContextCluster(state, r.Client),
+		common.TaskContextFeatureGates(state),
 		task.IfBreak(common.CondClusterIsPaused(state)),
 		task.IfBreak(common.CondClusterIsDeleting(state),
 			common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),

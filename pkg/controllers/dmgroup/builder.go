@@ -29,6 +29,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 
 		// get cluster
 		common.TaskContextCluster(state, r.Client),
+		common.TaskContextFeatureGates(state),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
 		task.IfBreak(common.CondGroupIsNotProgressing(state)),

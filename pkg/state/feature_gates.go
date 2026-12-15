@@ -14,51 +14,17 @@
 
 package state
 
-import (
-	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-)
+import "github.com/pingcap/tidb-operator/v2/pkg/features"
 
-type featureGates[
-	S scope.Object[F, T],
-	F client.Object,
-	T runtime.Object,
-] struct {
-	state interface {
-		Object[F]
-		Cluster
-	}
-
+// WithFeatureGates stores the feature gates for one reconciliation.
+type WithFeatureGates struct {
 	gates features.Gates
 }
 
-func (s *featureGates[S, F, T]) FeatureGates() features.Gates {
-	if s.gates == nil {
-		gates := features.NewFromObject[S](s.state.Object())
-		// if feature modification is not enabled, use features defined in cluster directly
-		if !gates.Enabled(metav1alpha1.FeatureModification) {
-			c := s.state.Cluster()
-			s.gates = features.NewFromCluster(c.Spec.FeatureGates)
-		} else {
-			s.gates = gates
-		}
-	}
-
+func (s *WithFeatureGates) FeatureGates() features.Gates {
 	return s.gates
 }
 
-func NewFeatureGates[
-	S scope.Object[F, T],
-	F client.Object,
-	T runtime.Object,
-](state interface {
-	ScopedObject[S, F]
-	Cluster
-}) FeatureGates {
-	return &featureGates[S, F, T]{
-		state: state,
-	}
+func (s *WithFeatureGates) SetFeatureGates(gates features.Gates) {
+	s.gates = gates
 }

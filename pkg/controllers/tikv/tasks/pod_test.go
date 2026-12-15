@@ -30,10 +30,10 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	pdapi "github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
@@ -556,7 +556,7 @@ func TestTaskPod(t *testing.T) {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
 			}
 			s := c.state.State.(*state)
-			s.WithFeatureGates = stateutil.NewFeatureGates(s)
+			task.RunTask(context.Background(), common.TaskContextFeatureGates(s))
 
 			ctrl := gomock.NewController(tt)
 			if c.pdClientReady {

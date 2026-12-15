@@ -52,7 +52,7 @@ type State interface {
 	stateutil.RWStatusChanged
 	stateutil.RWPod
 	stateutil.RWHealth
-	stateutil.FeatureGates
+	stateutil.RWFeatureGates
 	stateutil.PDClient
 }
 
@@ -60,7 +60,6 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.WithFeatureGates = stateutil.NewFeatureGates(s)
 	s.WithPDClient = stateutil.NewPDClientState(s)
 	return s
 }

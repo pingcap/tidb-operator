@@ -28,10 +28,10 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
@@ -548,8 +548,7 @@ func TestTaskPod(t *testing.T) {
 			}
 
 			c.state.PDClient = NewFakePDClient(t, acts...)
-			s := c.state.State.(*state)
-			s.WithFeatureGates = stateutil.NewFeatureGates(s)
+			task.RunTask(context.Background(), common.TaskContextFeatureGates(c.state))
 
 			if c.unexpectedErr {
 				// cannot update pod

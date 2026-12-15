@@ -53,7 +53,7 @@ type State interface {
 	stateutil.RWStatusChanged
 	stateutil.RWInstanceSlice[*v1alpha1.TSO]
 	stateutil.RWRevision
-	stateutil.FeatureGates
+	stateutil.RWFeatureGates
 
 	SetPDMSProtected(bool)
 	PDMSProtected() bool
@@ -64,11 +64,7 @@ type State interface {
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.WithFeatureGates = stateutil.NewFeatureGates(s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {

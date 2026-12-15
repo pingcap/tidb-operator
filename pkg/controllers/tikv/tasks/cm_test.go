@@ -38,8 +38,8 @@ import (
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	tikvapi "github.com/pingcap/tidb-operator/v2/pkg/tikvapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
 	tikvm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tikv"
@@ -226,9 +226,7 @@ func TestTaskConfigMap(t *testing.T) {
 				fc.WithError("patch", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			if s, ok := c.state.State.(*state); ok && s.WithFeatureGates == nil {
-				s.WithFeatureGates = stateutil.NewFeatureGates(s)
-			}
+			task.RunTask(ctx, common.TaskContextFeatureGates(c.state))
 
 			res, done := task.RunTask(ctx, TaskConfigMap(c.state, fc, nil, nil))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), res.Message())
@@ -250,7 +248,7 @@ func TestTaskConfigMap(t *testing.T) {
 func renderedConfigSHA256(t *testing.T, cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV) string {
 	t.Helper()
 	st := &state{cluster: cluster, tikv: tikv}
-	st.WithFeatureGates = stateutil.NewFeatureGates(st)
+	task.RunTask(context.Background(), common.TaskContextFeatureGates(st))
 	cfg := tikvcfg.Config{}
 	decoder, encoder := toml.Codec[tikvcfg.Config]()
 	require.NoError(t, decoder.Decode([]byte(tikv.Spec.Config), &cfg))
@@ -710,7 +708,7 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 				tikv:    tc.tikv.DeepCopy(),
 				pod:     tc.pod.DeepCopy(),
 			}
-			st.WithFeatureGates = stateutil.NewFeatureGates(st)
+			task.RunTask(context.Background(), common.TaskContextFeatureGates(st))
 			rtx := &ReconcileContext{
 				State: st,
 			}
@@ -801,7 +799,7 @@ func TestConfigReloadAfterRollbackAndContainerRestart(t *testing.T) {
 	pod.UID = "first"
 	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: v1alpha1.ContainerNameTiKV, ContainerID: "container-1"}}
 	st := &state{key: client.ObjectKeyFromObject(kv), cluster: cluster, tikv: kv, pod: pod}
-	st.WithFeatureGates = stateutil.NewFeatureGates(st)
+	task.RunTask(context.Background(), common.TaskContextFeatureGates(st))
 
 	shaA := renderedConfigSHA256(t, cluster, kv)
 	mounted, running := shaA, shaA
@@ -883,7 +881,7 @@ func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 		tikv:    tikv.DeepCopy(),
 		pod:     pod.DeepCopy(),
 	}
-	st1.WithFeatureGates = stateutil.NewFeatureGates(st1)
+	task.RunTask(context.Background(), common.TaskContextFeatureGates(st1))
 	rtx1 := &ReconcileContext{State: st1}
 	res1, _ := task.RunTask(context.Background(), TaskConfigMap(rtx1, fc, kvcm, cache, rec))
 	assert.Equal(t, task.SRetry, res1.Status())
@@ -902,7 +900,7 @@ func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 		tikv:    rtx1.Object().DeepCopy(),
 		pod:     pod.DeepCopy(),
 	}
-	st2.WithFeatureGates = stateutil.NewFeatureGates(st2)
+	task.RunTask(context.Background(), common.TaskContextFeatureGates(st2))
 	rtx2 := &ReconcileContext{State: st2}
 	res2, _ := task.RunTask(context.Background(), TaskConfigMap(rtx2, fc, kvcm, cache, rec))
 	assert.Equal(t, task.SRetry, res2.Status())

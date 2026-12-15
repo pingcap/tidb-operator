@@ -24,20 +24,17 @@
 // type from their argument. WithScope supplies the method even before the
 // object has been loaded.
 //
-// Use the plain interface in a consumer and the With name when embedding a
-// reusable implementation in a struct. In particular, embedding FeatureGates
-// directly would introduce a field named FeatureGates that hides the promoted
-// FeatureGates method. The WithFeatureGates alias gives the field a distinct
-// name while preserving the interface and method set.
+// Consumers embed FeatureGates for reads or RWFeatureGates for both reads
+// and writes. Controller structs embed WithFeatureGates to provide the methods.
 //
 //	type controllerState struct {
 //	    state.WithScope[scope.PD]
 //	    state.WithFeatureGates
-//	    // Other fields provide Object and Cluster.
 //	}
 //
-// Initialize the embedded field with s.WithFeatureGates = state.NewFeatureGates(s).
-// Callers can then use s.FeatureGates(). WithPDClient follows the same convention.
+// TaskContextFeatureGates runs immediately after TaskContextCluster. It
+// stores the effective gates once per reconciliation. FeatureGates returns
+// nil until that task runs.
 //
 // Store groups related metrics under a single read interface and WStore
 // groups their setters. The revision task writes its result through WRevision.
