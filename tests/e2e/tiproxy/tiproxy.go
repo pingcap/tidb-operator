@@ -455,7 +455,7 @@ location-labels = ["region", "zone", "host"]`
 				change(proxyg)
 				f.Must(f.Client.Patch(ctx, proxyg, patch))
 
-				f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiProxyGroup(proxyg), *changeTime, waiter.LongTaskTimeout))
+				f.Must(waiter.WaitForPodsRecreated[scope.TiProxyGroup](ctx, f.Client, proxyg, *changeTime, waiter.LongTaskTimeout))
 				f.WaitForTiProxyGroupReady(ctx, proxyg)
 			},
 			ginkgo.Entry("change config file", func(g *v1alpha1.TiProxyGroup) { g.Spec.Template.Spec.Config = changedConfig }),
@@ -502,7 +502,7 @@ location-labels = ["region", "zone", "host"]`
 
 				ginkgo.By("Patch TiProxyGroup")
 				f.Must(f.Client.Patch(ctx, proxyg, patch))
-				f.Must(waiter.WaitForPodsCondition(ctx, f.Client, runtime.FromTiProxyGroup(proxyg), func(pod *corev1.Pod) error {
+				f.Must(waiter.WaitForPodsCondition[scope.TiProxyGroup](ctx, f.Client, proxyg, func(pod *corev1.Pod) error {
 					revision, ok := pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash]
 					if !ok {
 						return fmt.Errorf("no revision found for pod %s/%s", pod.Namespace, pod.Name)
@@ -562,7 +562,7 @@ location-labels = ["region", "zone", "host"]`
 			proxyg.Spec.Template.Spec.Config = changedConfig
 			f.Must(f.Client.Patch(ctx, proxyg, patch))
 
-			f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiProxyGroup(proxyg), *changeTime, waiter.LongTaskTimeout))
+			f.Must(waiter.WaitForPodsRecreated[scope.TiProxyGroup](ctx, f.Client, proxyg, *changeTime, waiter.LongTaskTimeout))
 			f.WaitForTiProxyGroupReady(ctx, proxyg)
 		})
 
@@ -767,7 +767,7 @@ location-labels = ["region", "zone", "host"]`
 			gomega.Expect(time.Duration(deleteDelaySeconds) * time.Second).To(gomega.BeNumerically(">", waiter.LongTaskTimeout+earlyDeleteTimeout))
 			f.Must(waiter.WaitForObjectDeleted(ctx, f.Client, targetDrainingPod, earlyDeleteTimeout))
 
-			f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiProxyGroup(proxyg), *changeTime, waiter.LongTaskTimeout))
+			f.Must(waiter.WaitForPodsRecreated[scope.TiProxyGroup](ctx, f.Client, proxyg, *changeTime, waiter.LongTaskTimeout))
 			f.WaitForTiProxyGroupReady(ctx, proxyg)
 
 			ginkgo.By("Ensure drained TiProxy instances and pods are eventually deleted")

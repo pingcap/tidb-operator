@@ -28,7 +28,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -73,13 +72,13 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		ws := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, ws...)
+		ws := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.TiKVWorker](topos, updateRevision, ws...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
 
-		needUpdate, needRestart := precheckInstances(obj, runtime.ToTiKVWorkerSlice(ws), updateRevision)
+		needUpdate, needRestart := precheckInstances(obj, ws, updateRevision)
 		if !needUpdate {
 			return task.Complete().With("all instances are synced")
 		}
@@ -97,9 +96,9 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 		}
 
 		allocator := af.New(obj.Namespace, obj.Name, instances...)
-		wait, err := updater.New[runtime.TiKVWorkerTuple]().
+		wait, err := updater.New[scope.TiKVWorker]().
 			WithInstances(ws...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.TiKVWorkerGroup](obj))).
 			WithClient(c).
 			// TODO(liubo02): recheck it
 			WithMaxSurge(maxSurge).
@@ -107,7 +106,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithRevision(updateRevision).
 			WithNewFactory(TiKVWorkerNewer(obj, updateRevision, state.FeatureGates())).
 			WithAddHooks(
-				updater.AllocateName[*runtime.TiKVWorker](allocator),
+				updater.AllocateName[scope.TiKVWorker](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -154,8 +153,8 @@ func precheckInstances(wg *v1alpha1.TiKVWorkerGroup, ws []*v1alpha1.TiKVWorker, 
 	return needUpdate, needRestart
 }
 
-func TiKVWorkerNewer(wg *v1alpha1.TiKVWorkerGroup, rev string, fg features.Gates) updater.NewFactory[*runtime.TiKVWorker] {
-	return updater.NewFunc[*runtime.TiKVWorker](func() *runtime.TiKVWorker {
+func TiKVWorkerNewer(wg *v1alpha1.TiKVWorkerGroup, rev string, fg features.Gates) updater.NewFactory[*v1alpha1.TiKVWorker] {
+	return updater.NewFunc[*v1alpha1.TiKVWorker](func() *v1alpha1.TiKVWorker {
 		spec := wg.Spec.Template.Spec.DeepCopy()
 
 		w := &v1alpha1.TiKVWorker{
@@ -180,6 +179,6 @@ func TiKVWorkerNewer(wg *v1alpha1.TiKVWorkerGroup, rev string, fg features.Gates
 			w.Spec.Subdomain = coreutil.ClusterSubdomain(wg.Spec.Cluster.Name)
 		}
 
-		return runtime.FromTiKVWorker(w)
+		return w
 	})
 }

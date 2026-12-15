@@ -27,7 +27,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
@@ -161,7 +160,7 @@ func newDMWorkerGroupReconcileContext(dwg *v1alpha1.DMWorkerGroup, dws []*v1alph
 
 func fakeAvailableDMWorker(name string, dwg *v1alpha1.DMWorkerGroup, rev string) *v1alpha1.DMWorker {
 	return fake.FakeObj(name, func(obj *v1alpha1.DMWorker) *v1alpha1.DMWorker {
-		dw := runtime.ToDMWorker(DMWorkerNewer(dwg, rev).New())
+		dw := DMWorkerNewer(dwg, rev).New()
 		dw.Name = name
 		dw.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = rev
 		dw.Status.Conditions = []metav1.Condition{{

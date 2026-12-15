@@ -30,6 +30,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/scheme"
 	"github.com/pingcap/tidb-operator/v2/third_party/kubernetes/pkg/controller/history"
 	"github.com/pingcap/tidb-operator/v2/third_party/kubernetes/pkg/controller/statefulset"
@@ -188,10 +189,14 @@ func getPatch(obj client.Object, gvk schema.GroupVersionKind) ([]byte, error) {
 // Non-live revisions are deleted, starting with the revision with the lowest Revision,
 // until only RevisionHistoryLimit revisions remain.
 // This method expects that revisions is sorted when supplied.
-func TruncateHistory[T runtime.Instance](
+func TruncateHistory[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+](
 	ctx context.Context,
 	cli history.Interface,
-	instances []T,
+	instances []F,
 	revisions []*appsv1.ControllerRevision,
 	updateRevision string,
 	currentRevision string,
@@ -205,7 +210,8 @@ func TruncateHistory[T runtime.Instance](
 	if currentRevision != "" {
 		live[currentRevision] = true
 	}
-	for _, ins := range instances {
+	for _, obj := range instances {
+		ins := scope.From[S](obj)
 		if ins.CurrentRevision() != "" {
 			live[ins.CurrentRevision()] = true
 		}

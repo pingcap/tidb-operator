@@ -35,26 +35,6 @@ type (
 	ResourceManager v1alpha1.ResourceManager
 )
 
-type ResourceManagerTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.ResourceManager, *ResourceManager] = ResourceManagerTuple{}
-
-func (ResourceManagerTuple) From(t *v1alpha1.ResourceManager) *ResourceManager {
-	return FromResourceManager(t)
-}
-
-func (ResourceManagerTuple) FromSlice(t []*v1alpha1.ResourceManager) []*ResourceManager {
-	return FromResourceManagerSlice(t)
-}
-
-func (ResourceManagerTuple) To(t *ResourceManager) *v1alpha1.ResourceManager {
-	return ToResourceManager(t)
-}
-
-func (ResourceManagerTuple) ToSlice(t []*ResourceManager) []*v1alpha1.ResourceManager {
-	return ToResourceManagerSlice(t)
-}
-
 func FromResourceManager(in *v1alpha1.ResourceManager) *ResourceManager {
 	return (*ResourceManager)(in)
 }
@@ -242,26 +222,6 @@ func (in *ResourceManager) SupportsOffline() bool {
 type (
 	ResourceManagerGroup v1alpha1.ResourceManagerGroup
 )
-
-type ResourceManagerGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.ResourceManagerGroup, *ResourceManagerGroup] = ResourceManagerGroupTuple{}
-
-func (ResourceManagerGroupTuple) From(t *v1alpha1.ResourceManagerGroup) *ResourceManagerGroup {
-	return FromResourceManagerGroup(t)
-}
-
-func (ResourceManagerGroupTuple) FromSlice(t []*v1alpha1.ResourceManagerGroup) []*ResourceManagerGroup {
-	return FromResourceManagerGroupSlice(t)
-}
-
-func (ResourceManagerGroupTuple) To(t *ResourceManagerGroup) *v1alpha1.ResourceManagerGroup {
-	return ToResourceManagerGroup(t)
-}
-
-func (ResourceManagerGroupTuple) ToSlice(t []*ResourceManagerGroup) []*v1alpha1.ResourceManagerGroup {
-	return ToResourceManagerGroupSlice(t)
-}
 
 func FromResourceManagerGroup(g *v1alpha1.ResourceManagerGroup) *ResourceManagerGroup {
 	return (*ResourceManagerGroup)(g)

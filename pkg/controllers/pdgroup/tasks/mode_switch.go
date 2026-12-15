@@ -46,7 +46,7 @@ func TaskModeSwitch(state *ReconcileContext, tsocm tsoClientGetter) task.Task {
 		target := pdg.Spec.Template.Spec.Mode
 		updateRevision, _, _ := state.Revision()
 
-		if pdInstancesAtTarget(state.PDSlice(), target, updateRevision, state.Group().Replicas()) {
+		if pdInstancesAtTarget(state.PDSlice(), target, updateRevision, coreutil.Replicas[scope.PDGroup](pdg)) {
 			changed := setModeSwitchComplete(pdg, target)
 			if changed {
 				state.SetStatusChanged()

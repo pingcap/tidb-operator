@@ -28,7 +28,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
@@ -264,7 +263,7 @@ func TestTaskUpdater(t *testing.T) {
 
 func fakeAvailablePD(name string, pdg *v1alpha1.PDGroup, rev string) *v1alpha1.PD {
 	return fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
-		pd := runtime.ToPD(PDNewer(pdg, rev, features.NewFromFeatures(nil)).New())
+		pd := PDNewer(pdg, rev, features.NewFromFeatures(nil)).New()
 		pd.Name = ""
 		pd.Status.Conditions = append(pd.Status.Conditions, metav1.Condition{
 			Type:               v1alpha1.CondReady,

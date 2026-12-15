@@ -30,7 +30,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
@@ -213,7 +212,7 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 					data.WithTiKVConfigUpdateStrategy(v1alpha1.ConfigUpdateStrategyRestart),
 				)
 
-				f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiKVGroup(kvg), *changeTime, waiter.LongTaskTimeout))
+				f.Must(waiter.WaitForPodsRecreated[scope.TiKVGroup](ctx, f.Client, kvg, *changeTime, waiter.LongTaskTimeout))
 				f.Must(waiter.WaitForObjectCondition[scope.TiKVGroup](
 					ctx, f.Client, kvg, v1alpha1.CondSynced, metav1.ConditionTrue, waiter.LongTaskTimeout,
 				))

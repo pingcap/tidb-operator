@@ -21,7 +21,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/utils/waiter"
@@ -39,7 +38,7 @@ func (f *Framework) WaitForTiFlashGroupReady(ctx context.Context, fg *v1alpha1.T
 		waiter.LongTaskTimeout,
 	))
 	f.Must(waiter.WaitForTiFlashesHealthy(ctx, f.Client, fg, waiter.LongTaskTimeout))
-	f.Must(waiter.WaitForPodsReady(ctx, f.Client, runtime.FromTiFlashGroup(fg), waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsReady[scope.TiFlashGroup](ctx, f.Client, fg, waiter.LongTaskTimeout))
 }
 
 func (f *Framework) MustCreateTiFlash(ctx context.Context, ps ...data.GroupPatch[*v1alpha1.TiFlashGroup]) *v1alpha1.TiFlashGroup {

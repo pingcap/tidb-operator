@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -50,14 +49,11 @@ type State interface {
 	common.ContextClusterNewer[*v1alpha1.TSOGroup]
 	common.ContextSliceNewer[*v1alpha1.TSOGroup, *v1alpha1.TSO]
 
-	common.RevisionStateInitializer[*runtime.TSOGroup]
+	common.RevisionStateInitializer[*v1alpha1.TSOGroup]
 
 	common.ClusterState
-	common.InstanceSliceState[*runtime.TSO]
 	common.SliceState[*v1alpha1.TSO]
 	common.RevisionState
-
-	common.GroupState[*runtime.TSOGroup]
 
 	common.StatusUpdater
 	common.StatusPersister[*v1alpha1.TSOGroup]
@@ -96,10 +92,6 @@ func (s *state) TSOGroup() *v1alpha1.TSOGroup {
 	return s.tg
 }
 
-func (s *state) Group() *runtime.TSOGroup {
-	return runtime.FromTSOGroup(s.tg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
@@ -118,10 +110,6 @@ func (s *state) PDMSProtectionPDs() []*v1alpha1.PD {
 
 func (s *state) PDMSProtectionTSOGroups() []*v1alpha1.TSOGroup {
 	return s.tsoGroups
-}
-
-func (s *state) Slice() []*runtime.TSO {
-	return runtime.FromTSOSlice(s.ts)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TSO {
@@ -158,8 +146,8 @@ func (s *state) PDMSProtected() bool {
 	return s.pdmsProtected
 }
 
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TSOGroup] {
-	return common.NewRevision[*runtime.TSOGroup](
+func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.TSOGroup] {
+	return common.NewRevision[scope.TSOGroup](
 		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
 			s.updateRevision = update
 			s.currentRevision = current
@@ -171,9 +159,7 @@ func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TSOGro
 		WithCollisionCount(common.Lazy[*int32](func() *int32 {
 			return s.tg.Status.CollisionCount
 		})).
-		WithParent(common.Lazy[*runtime.TSOGroup](func() *runtime.TSOGroup {
-			return s.Group()
-		})).
+		WithParent(common.Lazy[*v1alpha1.TSOGroup](s.Object)).
 		WithLabels(s.Labels()).
 		Initializer()
 }

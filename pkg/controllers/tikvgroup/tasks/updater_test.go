@@ -29,7 +29,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
@@ -346,7 +345,7 @@ func TestTiKVNewerCopiesTemplateCacheTTLSeconds(t *testing.T) {
 		return obj
 	})
 
-	tikv := runtime.ToTiKV(TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New())
+	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New()
 	require.NotNil(t, tikv.Spec.CacheTTLSeconds)
 	assert.Equal(t, int64(600), *tikv.Spec.CacheTTLSeconds)
 }
@@ -357,14 +356,14 @@ func TestTiKVNewerCopiesTemplateMinReadyForLeaderSeconds(t *testing.T) {
 		return obj
 	})
 
-	tikv := runtime.ToTiKV(TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New())
+	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New()
 	require.NotNil(t, tikv.Spec.MinReadyForLeaderSeconds)
 	assert.Equal(t, int64(60), *tikv.Spec.MinReadyForLeaderSeconds)
 }
 
 func fakeAvailableTiKV(name string, kvg *v1alpha1.TiKVGroup, rev string, changes ...fake.ChangeFunc[v1alpha1.TiKV, *v1alpha1.TiKV]) *v1alpha1.TiKV {
 	base := func(obj *v1alpha1.TiKV) *v1alpha1.TiKV {
-		tikv := runtime.ToTiKV(TiKVNewer(kvg, rev, features.NewFromFeatures(nil)).New())
+		tikv := TiKVNewer(kvg, rev, features.NewFromFeatures(nil)).New()
 		tikv.Name = ""
 		tikv.Status.Conditions = append(tikv.Status.Conditions, metav1.Condition{
 			Type:               v1alpha1.CondReady,

@@ -35,26 +35,6 @@ type (
 	DMWorker v1alpha1.DMWorker
 )
 
-type DMWorkerTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.DMWorker, *DMWorker] = DMWorkerTuple{}
-
-func (DMWorkerTuple) From(t *v1alpha1.DMWorker) *DMWorker {
-	return FromDMWorker(t)
-}
-
-func (DMWorkerTuple) FromSlice(t []*v1alpha1.DMWorker) []*DMWorker {
-	return FromDMWorkerSlice(t)
-}
-
-func (DMWorkerTuple) To(t *DMWorker) *v1alpha1.DMWorker {
-	return ToDMWorker(t)
-}
-
-func (DMWorkerTuple) ToSlice(t []*DMWorker) []*v1alpha1.DMWorker {
-	return ToDMWorkerSlice(t)
-}
-
 func FromDMWorker(in *v1alpha1.DMWorker) *DMWorker {
 	return (*DMWorker)(in)
 }
@@ -242,26 +222,6 @@ func (in *DMWorker) SupportsOffline() bool {
 type (
 	DMWorkerGroup v1alpha1.DMWorkerGroup
 )
-
-type DMWorkerGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.DMWorkerGroup, *DMWorkerGroup] = DMWorkerGroupTuple{}
-
-func (DMWorkerGroupTuple) From(t *v1alpha1.DMWorkerGroup) *DMWorkerGroup {
-	return FromDMWorkerGroup(t)
-}
-
-func (DMWorkerGroupTuple) FromSlice(t []*v1alpha1.DMWorkerGroup) []*DMWorkerGroup {
-	return FromDMWorkerGroupSlice(t)
-}
-
-func (DMWorkerGroupTuple) To(t *DMWorkerGroup) *v1alpha1.DMWorkerGroup {
-	return ToDMWorkerGroup(t)
-}
-
-func (DMWorkerGroupTuple) ToSlice(t []*DMWorkerGroup) []*v1alpha1.DMWorkerGroup {
-	return ToDMWorkerGroupSlice(t)
-}
 
 func FromDMWorkerGroup(g *v1alpha1.DMWorkerGroup) *DMWorkerGroup {
 	return (*DMWorkerGroup)(g)

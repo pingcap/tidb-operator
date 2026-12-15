@@ -17,7 +17,6 @@ package tiproxygroup
 import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tiproxygroup/tasks"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -33,7 +32,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		common.TaskContextCluster[scope.TiProxyGroup](state, r.Client),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
-		task.IfBreak(common.CondGroupIsNotProgressing(state)),
+		task.IfBreak(common.CondGroupIsNotProgressing[scope.TiProxyGroup](state)),
 		task.IfBreak(common.CondFeatureGatesIsNotSynced[scope.TiProxyGroup](state)),
 
 		// get all tiproxies
@@ -48,7 +47,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		),
 		common.TaskFinalizerAdd[scope.TiProxyGroup](state, r.Client),
 
-		common.TaskRevision[runtime.TiProxyGroupTuple](state, r.Client),
+		common.TaskRevision[scope.TiProxyGroup](state, r.Client),
 
 		task.IfBreak(
 			common.CondClusterIsSuspending(state),

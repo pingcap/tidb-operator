@@ -15,13 +15,13 @@
 package tasks
 
 import (
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 )
 
-func NotLeaderPolicy() updater.PreferPolicy[*runtime.TSO] {
-	return updater.PreferPolicyFunc[*runtime.TSO](func(tsos []*runtime.TSO) []*runtime.TSO {
-		var notLeader []*runtime.TSO
+func NotLeaderPolicy() updater.PreferPolicy[*v1alpha1.TSO] {
+	return updater.PreferPolicyFunc[*v1alpha1.TSO](func(tsos []*v1alpha1.TSO) []*v1alpha1.TSO {
+		var notLeader []*v1alpha1.TSO
 		for _, tso := range tsos {
 			if !tso.Status.IsDefaultPrimary {
 				notLeader = append(notLeader, tso)

@@ -17,7 +17,6 @@ package ticdcgroup
 import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/ticdcgroup/tasks"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -33,7 +32,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		common.TaskContextCluster[scope.TiCDCGroup](state, r.Client),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
-		task.IfBreak(common.CondGroupIsNotProgressing(state)),
+		task.IfBreak(common.CondGroupIsNotProgressing[scope.TiCDCGroup](state)),
 		task.IfBreak(common.CondFeatureGatesIsNotSynced[scope.TiCDCGroup](state)),
 
 		// get all TiCDCs
@@ -48,7 +47,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		),
 		common.TaskFinalizerAdd[scope.TiCDCGroup](state, r.Client),
 
-		common.TaskRevision[runtime.TiCDCGroupTuple](state, r.Client),
+		common.TaskRevision[scope.TiCDCGroup](state, r.Client),
 
 		task.IfBreak(
 			common.CondClusterIsSuspending(state),

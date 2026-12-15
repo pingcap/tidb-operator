@@ -21,7 +21,6 @@ import (
 	"github.com/onsi/ginkgo/v2"
 
 	"github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
@@ -82,7 +81,7 @@ var _ = ginkgo.Describe("TiFlash Availability Test",
 
 				action.MustRollingRestart[scope.TiFlashGroup](ctx, f, fg)
 
-				f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiFlashGroup(fg), changeTime, waiter.LongTaskTimeout))
+				f.Must(waiter.WaitForPodsRecreated[scope.TiFlashGroup](ctx, f.Client, fg, changeTime, waiter.LongTaskTimeout))
 				f.WaitForTiFlashGroupReady(ctx, fg)
 			})
 		})
@@ -138,14 +137,14 @@ var _ = ginkgo.Describe("TiFlash Availability Test",
 
 				action.MustRollingRestart[scope.TiFlashGroup](ctx, f, fgc)
 
-				f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiFlashGroup(fgc), changeTime, waiter.LongTaskTimeout))
+				f.Must(waiter.WaitForPodsRecreated[scope.TiFlashGroup](ctx, f.Client, fgc, changeTime, waiter.LongTaskTimeout))
 				f.WaitForTiFlashGroupReady(ctx, fgc)
 
 				changeTime = time.Now()
 
 				action.MustRollingRestart[scope.TiFlashGroup](ctx, f, fgw)
 
-				f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiFlashGroup(fgw), changeTime, waiter.LongTaskTimeout))
+				f.Must(waiter.WaitForPodsRecreated[scope.TiFlashGroup](ctx, f.Client, fgw, changeTime, waiter.LongTaskTimeout))
 				f.WaitForTiFlashGroupReady(ctx, fgw)
 			})
 		})

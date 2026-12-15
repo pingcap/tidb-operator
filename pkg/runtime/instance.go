@@ -21,7 +21,6 @@ import (
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 )
@@ -77,10 +76,6 @@ type InstanceT[T InstanceSet] interface {
 
 type InstanceSet interface {
 	PD | TiDB | TiKV | TiFlash | TiCDC | TiProxy | TSO | Scheduling | Scheduler | DM | DMWorker
-}
-
-type InstanceTuple[PT client.Object, PU Instance] interface {
-	Tuple[PT, PU]
 }
 
 func SetOfflineCondition(s Instance, condition *metav1.Condition) {

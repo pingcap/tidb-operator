@@ -30,7 +30,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/adoption"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
@@ -317,7 +316,7 @@ func fakeAvailableTiDB(name string, dbg *v1alpha1.TiDBGroup, rev string) *v1alph
 	f := newFactory(nil, dbg, rev, features.NewFromFeatures(nil))
 
 	return fake.FakeObj(name, func(obj *v1alpha1.TiDB) *v1alpha1.TiDB {
-		tidb := runtime.ToTiDB(f.New())
+		tidb := f.New()
 		tidb.Name = ""
 		tidb.Status.Conditions = append(tidb.Status.Conditions, metav1.Condition{
 			Type:               v1alpha1.CondReady,

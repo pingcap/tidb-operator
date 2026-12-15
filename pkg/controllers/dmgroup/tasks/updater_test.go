@@ -27,7 +27,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
@@ -161,7 +160,7 @@ func newDMGroupReconcileContext(dmg *v1alpha1.DMGroup, dms []*v1alpha1.DM, rev s
 
 func fakeAvailableDM(name string, dmg *v1alpha1.DMGroup, rev string) *v1alpha1.DM {
 	return fake.FakeObj(name, func(obj *v1alpha1.DM) *v1alpha1.DM {
-		dm := runtime.ToDM(DMNewer(dmg, rev, nil).New())
+		dm := DMNewer(dmg, rev, nil).New()
 		dm.Name = name
 		dm.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = rev
 		dm.Status.Conditions = []metav1.Condition{{

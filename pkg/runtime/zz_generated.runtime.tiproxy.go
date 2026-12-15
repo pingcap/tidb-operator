@@ -35,26 +35,6 @@ type (
 	TiProxy v1alpha1.TiProxy
 )
 
-type TiProxyTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.TiProxy, *TiProxy] = TiProxyTuple{}
-
-func (TiProxyTuple) From(t *v1alpha1.TiProxy) *TiProxy {
-	return FromTiProxy(t)
-}
-
-func (TiProxyTuple) FromSlice(t []*v1alpha1.TiProxy) []*TiProxy {
-	return FromTiProxySlice(t)
-}
-
-func (TiProxyTuple) To(t *TiProxy) *v1alpha1.TiProxy {
-	return ToTiProxy(t)
-}
-
-func (TiProxyTuple) ToSlice(t []*TiProxy) []*v1alpha1.TiProxy {
-	return ToTiProxySlice(t)
-}
-
 func FromTiProxy(in *v1alpha1.TiProxy) *TiProxy {
 	return (*TiProxy)(in)
 }
@@ -242,26 +222,6 @@ func (in *TiProxy) SupportsOffline() bool {
 type (
 	TiProxyGroup v1alpha1.TiProxyGroup
 )
-
-type TiProxyGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.TiProxyGroup, *TiProxyGroup] = TiProxyGroupTuple{}
-
-func (TiProxyGroupTuple) From(t *v1alpha1.TiProxyGroup) *TiProxyGroup {
-	return FromTiProxyGroup(t)
-}
-
-func (TiProxyGroupTuple) FromSlice(t []*v1alpha1.TiProxyGroup) []*TiProxyGroup {
-	return FromTiProxyGroupSlice(t)
-}
-
-func (TiProxyGroupTuple) To(t *TiProxyGroup) *v1alpha1.TiProxyGroup {
-	return ToTiProxyGroup(t)
-}
-
-func (TiProxyGroupTuple) ToSlice(t []*TiProxyGroup) []*v1alpha1.TiProxyGroup {
-	return ToTiProxyGroupSlice(t)
-}
 
 func FromTiProxyGroup(g *v1alpha1.TiProxyGroup) *TiProxyGroup {
 	return (*TiProxyGroup)(g)

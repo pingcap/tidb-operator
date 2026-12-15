@@ -28,7 +28,6 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -73,9 +72,9 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		kvs := state.Slice()
+		kvs := state.InstanceSlice()
 
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, kvs...)
+		topoPolicy, err := policy.NewTopologyPolicy[scope.TiKV](topos, updateRevision, kvs...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
@@ -86,16 +85,16 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 		}
 
 		allocator := af.New(kvg.Namespace, kvg.Name, instances...)
-		wait, err := updater.New[runtime.TiKVTuple]().
+		wait, err := updater.New[scope.TiKV]().
 			WithInstances(kvs...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.TiKVGroup](kvg))).
 			WithClient(c).
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
 			WithNewFactory(TiKVNewer(kvg, updateRevision, state.FeatureGates())).
 			WithAddHooks(
-				updater.AllocateName[*runtime.TiKV](allocator),
+				updater.AllocateName[scope.TiKV](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -120,8 +119,8 @@ func needVersionUpgrade(kvg *v1alpha1.TiKVGroup) bool {
 	return kvg.Spec.Template.Spec.Version != kvg.Status.Version && kvg.Status.Version != ""
 }
 
-func TiKVNewer(kvg *v1alpha1.TiKVGroup, rev string, fg features.Gates) updater.NewFactory[*runtime.TiKV] {
-	return updater.NewFunc[*runtime.TiKV](func() *runtime.TiKV {
+func TiKVNewer(kvg *v1alpha1.TiKVGroup, rev string, fg features.Gates) updater.NewFactory[*v1alpha1.TiKV] {
+	return updater.NewFunc[*v1alpha1.TiKV](func() *v1alpha1.TiKV {
 		spec := kvg.Spec.Template.Spec.DeepCopy()
 
 		tikv := &v1alpha1.TiKV{
@@ -147,6 +146,6 @@ func TiKVNewer(kvg *v1alpha1.TiKVGroup, rev string, fg features.Gates) updater.N
 			tikv.Spec.Subdomain = coreutil.ClusterSubdomain(kvg.Spec.Cluster.Name)
 		}
 
-		return runtime.FromTiKV(tikv)
+		return tikv
 	})
 }

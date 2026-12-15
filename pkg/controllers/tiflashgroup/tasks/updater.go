@@ -28,7 +28,6 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -73,8 +72,8 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		fs := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, fs...)
+		fs := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.TiFlash](topos, updateRevision, fs...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
@@ -85,16 +84,16 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 		}
 
 		allocator := af.New(fg.Namespace, fg.Name, instances...)
-		wait, err := updater.New[runtime.TiFlashTuple]().
+		wait, err := updater.New[scope.TiFlash]().
 			WithInstances(fs...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.TiFlashGroup](fg))).
 			WithClient(c).
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
 			WithNewFactory(TiFlashNewer(fg, updateRevision, state.FeatureGates())).
 			WithAddHooks(
-				updater.AllocateName[*runtime.TiFlash](allocator),
+				updater.AllocateName[scope.TiFlash](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -119,8 +118,8 @@ func needVersionUpgrade(fg *v1alpha1.TiFlashGroup) bool {
 	return fg.Spec.Template.Spec.Version != fg.Status.Version && fg.Status.Version != ""
 }
 
-func TiFlashNewer(fg *v1alpha1.TiFlashGroup, rev string, g features.Gates) updater.NewFactory[*runtime.TiFlash] {
-	return updater.NewFunc[*runtime.TiFlash](func() *runtime.TiFlash {
+func TiFlashNewer(fg *v1alpha1.TiFlashGroup, rev string, g features.Gates) updater.NewFactory[*v1alpha1.TiFlash] {
+	return updater.NewFunc[*v1alpha1.TiFlash](func() *v1alpha1.TiFlash {
 		spec := fg.Spec.Template.Spec.DeepCopy()
 
 		tiflash := &v1alpha1.TiFlash{
@@ -146,6 +145,6 @@ func TiFlashNewer(fg *v1alpha1.TiFlashGroup, rev string, g features.Gates) updat
 			tiflash.Spec.Subdomain = coreutil.ClusterSubdomain(fg.Spec.Cluster.Name)
 		}
 
-		return runtime.FromTiFlash(tiflash)
+		return tiflash
 	})
 }

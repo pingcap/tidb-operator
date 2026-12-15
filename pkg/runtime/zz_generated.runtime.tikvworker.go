@@ -35,26 +35,6 @@ type (
 	TiKVWorker v1alpha1.TiKVWorker
 )
 
-type TiKVWorkerTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.TiKVWorker, *TiKVWorker] = TiKVWorkerTuple{}
-
-func (TiKVWorkerTuple) From(t *v1alpha1.TiKVWorker) *TiKVWorker {
-	return FromTiKVWorker(t)
-}
-
-func (TiKVWorkerTuple) FromSlice(t []*v1alpha1.TiKVWorker) []*TiKVWorker {
-	return FromTiKVWorkerSlice(t)
-}
-
-func (TiKVWorkerTuple) To(t *TiKVWorker) *v1alpha1.TiKVWorker {
-	return ToTiKVWorker(t)
-}
-
-func (TiKVWorkerTuple) ToSlice(t []*TiKVWorker) []*v1alpha1.TiKVWorker {
-	return ToTiKVWorkerSlice(t)
-}
-
 func FromTiKVWorker(in *v1alpha1.TiKVWorker) *TiKVWorker {
 	return (*TiKVWorker)(in)
 }
@@ -242,26 +222,6 @@ func (in *TiKVWorker) SupportsOffline() bool {
 type (
 	TiKVWorkerGroup v1alpha1.TiKVWorkerGroup
 )
-
-type TiKVWorkerGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.TiKVWorkerGroup, *TiKVWorkerGroup] = TiKVWorkerGroupTuple{}
-
-func (TiKVWorkerGroupTuple) From(t *v1alpha1.TiKVWorkerGroup) *TiKVWorkerGroup {
-	return FromTiKVWorkerGroup(t)
-}
-
-func (TiKVWorkerGroupTuple) FromSlice(t []*v1alpha1.TiKVWorkerGroup) []*TiKVWorkerGroup {
-	return FromTiKVWorkerGroupSlice(t)
-}
-
-func (TiKVWorkerGroupTuple) To(t *TiKVWorkerGroup) *v1alpha1.TiKVWorkerGroup {
-	return ToTiKVWorkerGroup(t)
-}
-
-func (TiKVWorkerGroupTuple) ToSlice(t []*TiKVWorkerGroup) []*v1alpha1.TiKVWorkerGroup {
-	return ToTiKVWorkerGroupSlice(t)
-}
 
 func FromTiKVWorkerGroup(g *v1alpha1.TiKVWorkerGroup) *TiKVWorkerGroup {
 	return (*TiKVWorkerGroup)(g)

@@ -21,6 +21,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	revisionutil "github.com/pingcap/tidb-operator/v2/pkg/utils/k8s/revision"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/third_party/kubernetes/pkg/controller/history"
@@ -36,7 +37,7 @@ func (f RevisionSetterFunc) Set(update, current string, collisionCount int32) {
 	f(update, current, collisionCount)
 }
 
-type Revision[G runtime.Group] interface {
+type Revision[G client.Object] interface {
 	WithCurrentRevision(CurrentRevisionOption) Revision[G]
 	WithCollisionCount(CollisionCountOption) Revision[G]
 	WithParent(ParentOption[G]) Revision[G]
@@ -44,7 +45,7 @@ type Revision[G runtime.Group] interface {
 	Initializer() RevisionInitializer[G]
 }
 
-type RevisionInitializer[G runtime.Group] interface {
+type RevisionInitializer[G client.Object] interface {
 	LabelsOption
 	ParentOption[G]
 	CurrentRevision() string
@@ -52,7 +53,7 @@ type RevisionInitializer[G runtime.Group] interface {
 	RevisionSetter
 }
 
-type revision[G runtime.Group] struct {
+type revision[G client.Object] struct {
 	RevisionSetter
 
 	parent          ParentOption[G]
@@ -61,8 +62,12 @@ type revision[G runtime.Group] struct {
 	labels          LabelsOption
 }
 
-func NewRevision[G runtime.Group](setter RevisionSetter) Revision[G] {
-	return &revision[G]{
+func NewRevision[
+	S scope.Group[F, T],
+	F client.Object,
+	T runtime.Group,
+](setter RevisionSetter) Revision[F] {
+	return &revision[F]{
 		RevisionSetter: setter,
 	}
 }
@@ -108,20 +113,19 @@ func (r *revision[G]) Labels() map[string]string {
 }
 
 func TaskRevision[
-	GT runtime.GroupTuple[OG, RG],
-	OG client.Object,
-	RG runtime.Group,
-](state RevisionStateInitializer[RG], c client.Client) task.Task {
-	var gt GT
+	S scope.Group[F, T],
+	F client.Object,
+	T runtime.Group,
+](state RevisionStateInitializer[F], c client.Client) task.Task {
 	w := state.RevisionInitializer()
 	return task.NameTaskFunc("ContextRevision", func(ctx context.Context) task.Result {
 		parent := w.Parent()
-		historyCli := history.NewClient(c, parent.Component())
+		historyCli := history.NewClient(c, scope.Component[S]())
 
 		lbs := w.Labels()
 		selector := labels.SelectorFromSet(labels.Set(lbs))
 
-		revisions, err := historyCli.ListControllerRevisions(ctx, gt.To(parent), selector)
+		revisions, err := historyCli.ListControllerRevisions(ctx, parent, selector)
 		if err != nil {
 			return task.Fail().With("cannot list controller revisions: %v", err)
 		}
@@ -130,8 +134,8 @@ func TaskRevision[
 		// Get the current(old) and update(new) ControllerRevisions.
 		currentRevision, updateRevision, collisionCount, err := revisionutil.GetCurrentAndUpdate(
 			ctx,
-			gt.To(parent),
-			parent.Component(),
+			parent,
+			scope.Component[S](),
 			lbs,
 			revisions,
 			historyCli,

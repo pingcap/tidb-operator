@@ -18,7 +18,6 @@ import (
 	brv1alpha1 "github.com/pingcap/tidb-operator/api/v2/br/v1alpha1"
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 )
 
 type (
@@ -35,7 +34,6 @@ type state struct {
 type State interface {
 	BackupState
 	common.ClusterState
-	common.JobState[*runtime.Backup]
 	common.ContextClusterNewer[*brv1alpha1.Backup]
 }
 
@@ -72,8 +70,4 @@ func (s *state) Labels() common.LabelsOption {
 			v1alpha1.LabelKeyCluster:   s.cluster.Name,
 		}
 	})
-}
-
-func (s *state) Job() *runtime.Backup {
-	return (*runtime.Backup)(s.backup)
 }

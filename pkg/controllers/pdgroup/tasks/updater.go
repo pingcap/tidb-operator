@@ -28,7 +28,6 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -71,8 +70,8 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		pds := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, pds...)
+		pds := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.PD](topos, updateRevision, pds...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
@@ -84,16 +83,16 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		allocator := af.New(pdg.Namespace, pdg.Name, instances...)
 
-		wait, err := updater.New[runtime.PDTuple]().
+		wait, err := updater.New[scope.PD]().
 			WithInstances(pds...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.PDGroup](pdg))).
 			WithClient(c).
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
 			WithNewFactory(PDNewer(pdg, updateRevision, state.FeatureGates())).
 			WithAddHooks(
-				updater.AllocateName[*runtime.PD](allocator),
+				updater.AllocateName[scope.PD](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -122,8 +121,8 @@ func needVersionUpgrade(pdg *v1alpha1.PDGroup) bool {
 	return pdg.Spec.Template.Spec.Version != pdg.Status.Version && pdg.Status.Version != ""
 }
 
-func PDNewer(pdg *v1alpha1.PDGroup, rev string, fg features.Gates) updater.NewFactory[*runtime.PD] {
-	return updater.NewFunc[*runtime.PD](func() *runtime.PD {
+func PDNewer(pdg *v1alpha1.PDGroup, rev string, fg features.Gates) updater.NewFactory[*v1alpha1.PD] {
+	return updater.NewFunc[*v1alpha1.PD](func() *v1alpha1.PD {
 		spec := pdg.Spec.Template.Spec.DeepCopy()
 
 		var bootAnno map[string]string
@@ -162,6 +161,6 @@ func PDNewer(pdg *v1alpha1.PDGroup, rev string, fg features.Gates) updater.NewFa
 
 		peer.Annotations = maputil.MergeTo(peer.Annotations, bootAnno)
 
-		return runtime.FromPD(peer)
+		return peer
 	})
 }

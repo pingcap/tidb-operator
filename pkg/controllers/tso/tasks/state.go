@@ -20,7 +20,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -51,7 +50,6 @@ type State interface {
 	common.PodState
 	common.PodStateUpdater
 
-	common.InstanceState[*runtime.TSO]
 	common.SliceState[*v1alpha1.TSO]
 
 	common.StatusUpdater
@@ -91,10 +89,6 @@ func (s *state) Pod() *corev1.Pod {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.TSO {
-	return runtime.FromTSO(s.tso)
 }
 
 func (s *state) SetInstanceSlice(tsos []*v1alpha1.TSO) {

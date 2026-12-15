@@ -24,7 +24,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
 
@@ -85,7 +85,7 @@ func TestDeleteInstanceSubresources(t *testing.T) {
 	require.Len(t, pods.Items, 1)
 
 	// should wait for the pod to be deleted
-	wait, err := DeleteInstanceSubresource(context.Background(), cli, runtime.FromPD(pd), &corev1.PodList{})
+	wait, err := DeleteInstanceSubresource[scope.PD](context.Background(), cli, pd, &corev1.PodList{})
 	require.NoError(t, err)
 	require.True(t, wait)
 
@@ -96,7 +96,7 @@ func TestDeleteInstanceSubresources(t *testing.T) {
 	require.Empty(t, pods.Items)
 
 	// should not wait for the pod to be deleted
-	wait, err = DeleteInstanceSubresource(context.Background(), cli, runtime.FromPD(pd), &corev1.PodList{})
+	wait, err = DeleteInstanceSubresource[scope.PD](context.Background(), cli, pd, &corev1.PodList{})
 	require.NoError(t, err)
 	require.False(t, wait)
 }
@@ -128,7 +128,7 @@ func TestDeleteGroupSubresources(t *testing.T) {
 	require.Len(t, svcs.Items, 1)
 
 	// should wait for the service to be deleted
-	wait, err := DeleteGroupSubresource(context.Background(), cli, runtime.FromPDGroup(pdg), &corev1.ServiceList{})
+	wait, err := DeleteGroupSubresource[scope.PDGroup](context.Background(), cli, pdg, &corev1.ServiceList{})
 	require.NoError(t, err)
 	require.True(t, wait)
 
@@ -139,7 +139,7 @@ func TestDeleteGroupSubresources(t *testing.T) {
 	require.Empty(t, svcs.Items)
 
 	// should not wait for the service to be deleted
-	wait, err = DeleteGroupSubresource(context.Background(), cli, runtime.FromPDGroup(pdg), &corev1.ServiceList{})
+	wait, err = DeleteGroupSubresource[scope.PDGroup](context.Background(), cli, pdg, &corev1.ServiceList{})
 	require.NoError(t, err)
 	require.False(t, wait)
 }

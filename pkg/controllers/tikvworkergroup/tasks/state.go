@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -49,14 +48,11 @@ type State interface {
 	common.ContextClusterNewer[*v1alpha1.TiKVWorkerGroup]
 	common.ContextSliceNewer[*v1alpha1.TiKVWorkerGroup, *v1alpha1.TiKVWorker]
 
-	common.RevisionStateInitializer[*runtime.TiKVWorkerGroup]
+	common.RevisionStateInitializer[*v1alpha1.TiKVWorkerGroup]
 
 	common.ClusterState
-	common.InstanceSliceState[*runtime.TiKVWorker]
 	common.SliceState[*v1alpha1.TiKVWorker]
 	common.RevisionState
-
-	common.GroupState[*runtime.TiKVWorkerGroup]
 
 	common.StatusUpdater
 	common.StatusPersister[*v1alpha1.TiKVWorkerGroup]
@@ -88,20 +84,12 @@ func (s *state) TiKVWorkerGroup() *v1alpha1.TiKVWorkerGroup {
 	return s.wg
 }
 
-func (s *state) Group() *runtime.TiKVWorkerGroup {
-	return runtime.FromTiKVWorkerGroup(s.wg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
 
 func (s *state) TiKVWorkerSlice() []*v1alpha1.TiKVWorker {
 	return s.ws
-}
-
-func (s *state) Slice() []*runtime.TiKVWorker {
-	return runtime.FromTiKVWorkerSlice(s.ws)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiKVWorker {
@@ -124,8 +112,8 @@ func (s *state) SetStatusChanged() {
 	s.statusChanged = true
 }
 
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TiKVWorkerGroup] {
-	return common.NewRevision[*runtime.TiKVWorkerGroup](
+func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.TiKVWorkerGroup] {
+	return common.NewRevision[scope.TiKVWorkerGroup](
 		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
 			s.updateRevision = update
 			s.currentRevision = current
@@ -137,9 +125,7 @@ func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TiKVWo
 		WithCollisionCount(common.Lazy[*int32](func() *int32 {
 			return s.wg.Status.CollisionCount
 		})).
-		WithParent(common.Lazy[*runtime.TiKVWorkerGroup](func() *runtime.TiKVWorkerGroup {
-			return s.Group()
-		})).
+		WithParent(common.Lazy[*v1alpha1.TiKVWorkerGroup](s.Object)).
 		WithLabels(s.Labels()).
 		Initializer()
 }

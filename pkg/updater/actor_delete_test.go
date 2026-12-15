@@ -28,6 +28,7 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	pkgclient "github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
 
 type deleteOptionRecorderClient struct {
@@ -55,12 +56,11 @@ func TestDeleteInstanceDoesNotOrphanTiProxyDependents(t *testing.T) {
 		},
 	}
 	cli := &deleteOptionRecorderClient{Client: pkgclient.NewFakeClient(obj)}
-	act := actor[runtime.TiProxyTuple, *v1alpha1.TiProxy, *runtime.TiProxy]{
-		c:         cli,
-		converter: runtime.TiProxyTuple{},
+	act := actor[scope.TiProxy, *v1alpha1.TiProxy, *runtime.TiProxy]{
+		c: cli,
 	}
 
-	err := act.deleteInstance(context.Background(), runtime.FromTiProxy(obj), false)
+	err := act.deleteInstance(context.Background(), obj, false)
 	require.NoError(t, err)
 	require.Equal(t, 1, cli.deleteCalls)
 	require.Nil(t, cli.lastDeleteOptions.PropagationPolicy)
@@ -82,13 +82,12 @@ func TestDeleteInstanceGracefulTiProxyDeferDeleteDeletesCR(t *testing.T) {
 		},
 	}
 	cli := &deleteOptionRecorderClient{Client: pkgclient.NewFakeClient(obj)}
-	act := actor[runtime.TiProxyTuple, *v1alpha1.TiProxy, *runtime.TiProxy]{
+	act := actor[scope.TiProxy, *v1alpha1.TiProxy, *runtime.TiProxy]{
 		c:                    cli,
-		converter:            runtime.TiProxyTuple{},
 		directDeleteOutdated: true,
 	}
 
-	err := act.deleteInstance(context.Background(), runtime.FromTiProxy(obj), true)
+	err := act.deleteInstance(context.Background(), obj, true)
 	require.NoError(t, err)
 	require.Equal(t, 1, cli.deleteCalls)
 	require.Nil(t, cli.lastDeleteOptions.PropagationPolicy)
@@ -111,13 +110,12 @@ func TestDeleteInstanceGracefulTiProxyOutdatedDirectDeletesCR(t *testing.T) {
 		},
 	}
 	cli := &deleteOptionRecorderClient{Client: pkgclient.NewFakeClient(obj)}
-	act := actor[runtime.TiProxyTuple, *v1alpha1.TiProxy, *runtime.TiProxy]{
+	act := actor[scope.TiProxy, *v1alpha1.TiProxy, *runtime.TiProxy]{
 		c:                    cli,
-		converter:            runtime.TiProxyTuple{},
 		directDeleteOutdated: true,
 	}
 
-	err := act.deleteInstance(context.Background(), runtime.FromTiProxy(obj), true)
+	err := act.deleteInstance(context.Background(), obj, true)
 	require.NoError(t, err)
 	require.Equal(t, 1, cli.deleteCalls)
 	require.Nil(t, cli.lastDeleteOptions.PropagationPolicy)
@@ -143,12 +141,10 @@ func TestCleanupDirectDeletesGracefulTiProxyWithDeferDelete(t *testing.T) {
 		},
 	}
 	cli := &deleteOptionRecorderClient{Client: pkgclient.NewFakeClient(obj)}
-	inst := runtime.FromTiProxy(obj)
-	act := actor[runtime.TiProxyTuple, *v1alpha1.TiProxy, *runtime.TiProxy]{
+	act := actor[scope.TiProxy, *v1alpha1.TiProxy, *runtime.TiProxy]{
 		c:                    cli,
-		converter:            runtime.TiProxyTuple{},
 		directDeleteOutdated: true,
-		deleted:              NewState([]*runtime.TiProxy{inst}),
+		deleted:              NewState[scope.TiProxy]([]*v1alpha1.TiProxy{obj}),
 	}
 
 	require.NoError(t, act.Cleanup(context.Background()))
@@ -174,12 +170,10 @@ func TestScaleInOutdatedDirectDeletesGracefulTiProxyWithoutDeferDelete(t *testin
 		},
 	}
 	cli := &deleteOptionRecorderClient{Client: pkgclient.NewFakeClient(obj)}
-	inst := runtime.FromTiProxy(obj)
-	act := actor[runtime.TiProxyTuple, *v1alpha1.TiProxy, *runtime.TiProxy]{
+	act := actor[scope.TiProxy, *v1alpha1.TiProxy, *runtime.TiProxy]{
 		c:                    cli,
-		converter:            runtime.TiProxyTuple{},
 		directDeleteOutdated: true,
-		outdated:             NewState([]*runtime.TiProxy{inst}),
+		outdated:             NewState[scope.TiProxy]([]*v1alpha1.TiProxy{obj}),
 	}
 
 	_, err := act.scaleInOutdated(context.Background(), obj.Name, false)
@@ -206,14 +200,13 @@ func TestDeleteInstanceGracefulTiProxyScaleInMarksOffline(t *testing.T) {
 		},
 	}
 	cli := &deleteOptionRecorderClient{Client: pkgclient.NewFakeClient(obj)}
-	act := actor[runtime.TiProxyTuple, *v1alpha1.TiProxy, *runtime.TiProxy]{
+	act := actor[scope.TiProxy, *v1alpha1.TiProxy, *runtime.TiProxy]{
 		c:                    cli,
-		converter:            runtime.TiProxyTuple{},
 		directDeleteOutdated: true,
-		beingOffline:         NewState([]*runtime.TiProxy{}),
+		beingOffline:         NewState[scope.TiProxy]([]*v1alpha1.TiProxy{}),
 	}
 
-	err := act.deleteInstance(context.Background(), runtime.FromTiProxy(obj), false)
+	err := act.deleteInstance(context.Background(), obj, false)
 	require.NoError(t, err)
 	require.Equal(t, 0, cli.deleteCalls)
 
@@ -238,12 +231,11 @@ func TestDeleteInstanceDoesNotOrphanNonTiProxyDependents(t *testing.T) {
 		},
 	}
 	cli := &deleteOptionRecorderClient{Client: pkgclient.NewFakeClient(obj)}
-	act := actor[runtime.TiKVTuple, *v1alpha1.TiKV, *runtime.TiKV]{
-		c:         cli,
-		converter: runtime.TiKVTuple{},
+	act := actor[scope.TiKV, *v1alpha1.TiKV, *runtime.TiKV]{
+		c: cli,
 	}
 
-	err := act.deleteInstance(context.Background(), runtime.FromTiKV(obj), false)
+	err := act.deleteInstance(context.Background(), obj, false)
 	require.NoError(t, err)
 	require.Equal(t, 1, cli.deleteCalls)
 	require.Nil(t, cli.lastDeleteOptions.PropagationPolicy)

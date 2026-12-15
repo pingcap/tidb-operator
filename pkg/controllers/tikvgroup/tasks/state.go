@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -42,20 +41,17 @@ type state struct {
 
 type State interface {
 	common.TiKVSliceStateInitializer
-	common.RevisionStateInitializer[*runtime.TiKVGroup]
+	common.RevisionStateInitializer[*v1alpha1.TiKVGroup]
 
 	common.TiKVGroupState
 	common.ClusterState
 	common.TiKVSliceState
 	common.RevisionState
 
-	common.GroupState[*runtime.TiKVGroup]
-
 	common.ContextClusterNewer[*v1alpha1.TiKVGroup]
 	common.ContextObjectNewer[*v1alpha1.TiKVGroup]
 	common.ContextSliceNewer[*v1alpha1.TiKVGroup, *v1alpha1.TiKV]
 
-	common.InstanceSliceState[*runtime.TiKV]
 	common.SliceState[*v1alpha1.TiKV]
 
 	common.StatusUpdater
@@ -88,20 +84,12 @@ func (s *state) TiKVGroup() *v1alpha1.TiKVGroup {
 	return s.kvg
 }
 
-func (s *state) Group() *runtime.TiKVGroup {
-	return runtime.FromTiKVGroup(s.kvg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
 
 func (s *state) TiKVSlice() []*v1alpha1.TiKV {
 	return s.kvs
-}
-
-func (s *state) Slice() []*runtime.TiKV {
-	return runtime.FromTiKVSlice(s.kvs)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiKV {
@@ -131,8 +119,8 @@ func (s *state) TiKVSliceInitializer() common.TiKVSliceInitializer {
 		Initializer()
 }
 
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TiKVGroup] {
-	return common.NewRevision[*runtime.TiKVGroup](
+func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.TiKVGroup] {
+	return common.NewRevision[scope.TiKVGroup](
 		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
 			s.updateRevision = update
 			s.currentRevision = current
@@ -144,9 +132,7 @@ func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TiKVGr
 		WithCollisionCount(common.Lazy[*int32](func() *int32 {
 			return s.kvg.Status.CollisionCount
 		})).
-		WithParent(common.Lazy[*runtime.TiKVGroup](func() *runtime.TiKVGroup {
-			return s.Group()
-		})).
+		WithParent(common.Lazy[*v1alpha1.TiKVGroup](s.Object)).
 		WithLabels(s.Labels()).
 		Initializer()
 }

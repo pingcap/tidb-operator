@@ -109,7 +109,7 @@ func TiProxyMySQLCertKeyPairSecretName(tiproxy *v1alpha1.TiProxy) string {
 	if tls != nil && tls.CertKeyPair != nil {
 		return tls.CertKeyPair.Name
 	}
-	prefix, _ := NamePrefixAndSuffix(tiproxy)
+	prefix, _ := NamePrefixAndSuffix[scope.TiProxy](tiproxy)
 	return prefix + "-tiproxy-server-secret"
 }
 
@@ -119,7 +119,7 @@ func TiProxyMySQLCASecretName(tiproxy *v1alpha1.TiProxy) string {
 	if tls != nil && tls.CA != nil {
 		return tls.CA.Name
 	}
-	prefix, _ := NamePrefixAndSuffix(tiproxy)
+	prefix, _ := NamePrefixAndSuffix[scope.TiProxy](tiproxy)
 	return prefix + "-tiproxy-server-secret"
 }
 
@@ -328,7 +328,7 @@ func TiProxyBackendCertKeyPairSecretName(tiproxy *v1alpha1.TiProxy) string {
 	if tls != nil && tls.CertKeyPair != nil {
 		return tls.CertKeyPair.Name
 	}
-	prefix, _ := NamePrefixAndSuffix(tiproxy)
+	prefix, _ := NamePrefixAndSuffix[scope.TiProxy](tiproxy)
 	return prefix + "-tiproxy-tidb-secret"
 }
 
@@ -337,7 +337,7 @@ func TiProxyBackendCASecretName(tiproxy *v1alpha1.TiProxy) string {
 	if tls != nil && tls.CA != nil {
 		return tls.CA.Name
 	}
-	prefix, _ := NamePrefixAndSuffix(tiproxy)
+	prefix, _ := NamePrefixAndSuffix[scope.TiProxy](tiproxy)
 	return prefix + "-tiproxy-tidb-secret"
 }
 

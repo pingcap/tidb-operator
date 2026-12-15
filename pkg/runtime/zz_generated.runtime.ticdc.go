@@ -35,26 +35,6 @@ type (
 	TiCDC v1alpha1.TiCDC
 )
 
-type TiCDCTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.TiCDC, *TiCDC] = TiCDCTuple{}
-
-func (TiCDCTuple) From(t *v1alpha1.TiCDC) *TiCDC {
-	return FromTiCDC(t)
-}
-
-func (TiCDCTuple) FromSlice(t []*v1alpha1.TiCDC) []*TiCDC {
-	return FromTiCDCSlice(t)
-}
-
-func (TiCDCTuple) To(t *TiCDC) *v1alpha1.TiCDC {
-	return ToTiCDC(t)
-}
-
-func (TiCDCTuple) ToSlice(t []*TiCDC) []*v1alpha1.TiCDC {
-	return ToTiCDCSlice(t)
-}
-
 func FromTiCDC(in *v1alpha1.TiCDC) *TiCDC {
 	return (*TiCDC)(in)
 }
@@ -242,26 +222,6 @@ func (in *TiCDC) SupportsOffline() bool {
 type (
 	TiCDCGroup v1alpha1.TiCDCGroup
 )
-
-type TiCDCGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.TiCDCGroup, *TiCDCGroup] = TiCDCGroupTuple{}
-
-func (TiCDCGroupTuple) From(t *v1alpha1.TiCDCGroup) *TiCDCGroup {
-	return FromTiCDCGroup(t)
-}
-
-func (TiCDCGroupTuple) FromSlice(t []*v1alpha1.TiCDCGroup) []*TiCDCGroup {
-	return FromTiCDCGroupSlice(t)
-}
-
-func (TiCDCGroupTuple) To(t *TiCDCGroup) *v1alpha1.TiCDCGroup {
-	return ToTiCDCGroup(t)
-}
-
-func (TiCDCGroupTuple) ToSlice(t []*TiCDCGroup) []*v1alpha1.TiCDCGroup {
-	return ToTiCDCGroupSlice(t)
-}
 
 func FromTiCDCGroup(g *v1alpha1.TiCDCGroup) *TiCDCGroup {
 	return (*TiCDCGroup)(g)

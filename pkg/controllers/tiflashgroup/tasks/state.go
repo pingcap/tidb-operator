@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -42,20 +41,17 @@ type state struct {
 
 type State interface {
 	common.TiFlashSliceStateInitializer
-	common.RevisionStateInitializer[*runtime.TiFlashGroup]
+	common.RevisionStateInitializer[*v1alpha1.TiFlashGroup]
 
 	common.TiFlashGroupState
 	common.ClusterState
 	common.TiFlashSliceState
 	common.RevisionState
 
-	common.GroupState[*runtime.TiFlashGroup]
-
 	common.ContextClusterNewer[*v1alpha1.TiFlashGroup]
 	common.ContextObjectNewer[*v1alpha1.TiFlashGroup]
 	common.ContextSliceNewer[*v1alpha1.TiFlashGroup, *v1alpha1.TiFlash]
 
-	common.InstanceSliceState[*runtime.TiFlash]
 	common.SliceState[*v1alpha1.TiFlash]
 
 	common.StatusUpdater
@@ -88,20 +84,12 @@ func (s *state) TiFlashGroup() *v1alpha1.TiFlashGroup {
 	return s.fg
 }
 
-func (s *state) Group() *runtime.TiFlashGroup {
-	return runtime.FromTiFlashGroup(s.fg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
 
 func (s *state) TiFlashSlice() []*v1alpha1.TiFlash {
 	return s.fs
-}
-
-func (s *state) Slice() []*runtime.TiFlash {
-	return runtime.FromTiFlashSlice(s.fs)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiFlash {
@@ -131,8 +119,8 @@ func (s *state) TiFlashSliceInitializer() common.TiFlashSliceInitializer {
 		Initializer()
 }
 
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TiFlashGroup] {
-	return common.NewRevision[*runtime.TiFlashGroup](
+func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.TiFlashGroup] {
+	return common.NewRevision[scope.TiFlashGroup](
 		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
 			s.updateRevision = update
 			s.currentRevision = current
@@ -144,9 +132,7 @@ func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TiFlas
 		WithCollisionCount(common.Lazy[*int32](func() *int32 {
 			return s.fg.Status.CollisionCount
 		})).
-		WithParent(common.Lazy[*runtime.TiFlashGroup](func() *runtime.TiFlashGroup {
-			return s.Group()
-		})).
+		WithParent(common.Lazy[*v1alpha1.TiFlashGroup](s.Object)).
 		WithLabels(s.Labels()).
 		Initializer()
 }

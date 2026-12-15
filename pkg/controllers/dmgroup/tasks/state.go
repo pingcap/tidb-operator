@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -42,20 +41,17 @@ type state struct {
 
 type State interface {
 	common.DMSliceStateInitializer
-	common.RevisionStateInitializer[*runtime.DMGroup]
+	common.RevisionStateInitializer[*v1alpha1.DMGroup]
 
 	common.DMGroupState
 	common.ClusterState
 	common.DMSliceState
 	common.RevisionState
 
-	common.GroupState[*runtime.DMGroup]
-
 	common.ContextClusterNewer[*v1alpha1.DMGroup]
 	common.ContextObjectNewer[*v1alpha1.DMGroup]
 	common.ContextSliceNewer[*v1alpha1.DMGroup, *v1alpha1.DM]
 
-	common.InstanceSliceState[*runtime.DM]
 	common.SliceState[*v1alpha1.DM]
 
 	common.StatusUpdater
@@ -88,20 +84,12 @@ func (s *state) DMGroup() *v1alpha1.DMGroup {
 	return s.dmg
 }
 
-func (s *state) Group() *runtime.DMGroup {
-	return runtime.FromDMGroup(s.dmg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
 
 func (s *state) DMSlice() []*v1alpha1.DM {
 	return s.dms
-}
-
-func (s *state) Slice() []*runtime.DM {
-	return runtime.FromDMSlice(s.dms)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.DM {
@@ -131,8 +119,8 @@ func (s *state) DMSliceInitializer() common.DMSliceInitializer {
 		Initializer()
 }
 
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.DMGroup] {
-	return common.NewRevision[*runtime.DMGroup](
+func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.DMGroup] {
+	return common.NewRevision[scope.DMGroup](
 		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
 			s.updateRevision = update
 			s.currentRevision = current
@@ -144,9 +132,7 @@ func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.DMGrou
 		WithCollisionCount(common.Lazy[*int32](func() *int32 {
 			return s.dmg.Status.CollisionCount
 		})).
-		WithParent(common.Lazy[*runtime.DMGroup](func() *runtime.DMGroup {
-			return runtime.FromDMGroup(s.dmg)
-		})).
+		WithParent(common.Lazy[*v1alpha1.DMGroup](s.Object)).
 		WithLabels(s.Labels()).
 		Initializer()
 }

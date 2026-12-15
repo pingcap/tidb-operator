@@ -95,7 +95,7 @@ func TiDBMySQLCertKeyPairSecretName(db *v1alpha1.TiDB) string {
 	if tls != nil && tls.CertKeyPair != nil {
 		return tls.CertKeyPair.Name
 	}
-	prefix, _ := NamePrefixAndSuffix(db)
+	prefix, _ := NamePrefixAndSuffix[scope.TiDB](db)
 	return prefix + "-tidb-server-secret"
 }
 
@@ -106,7 +106,7 @@ func TiDBMySQLCASecretName(db *v1alpha1.TiDB) string {
 	if tls != nil && tls.CA != nil {
 		return tls.CA.Name
 	}
-	prefix, _ := NamePrefixAndSuffix(db)
+	prefix, _ := NamePrefixAndSuffix[scope.TiDB](db)
 	return prefix + "-tidb-server-secret"
 }
 

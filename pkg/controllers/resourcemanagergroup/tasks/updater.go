@@ -27,7 +27,6 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -71,8 +70,8 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		is := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, is...)
+		is := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.ResourceManager](topos, updateRevision, is...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
@@ -83,16 +82,16 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 		}
 
 		allocator := af.New(obj.Namespace, obj.Name, instances...)
-		wait, err := updater.New[runtime.ResourceManagerTuple]().
+		wait, err := updater.New[scope.ResourceManager]().
 			WithInstances(is...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.ResourceManagerGroup](obj))).
 			WithClient(c).
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
 			WithNewFactory(ResourceManagerNewer(obj, updateRevision, state.FeatureGates())).
 			WithAddHooks(
-				updater.AllocateName[*runtime.ResourceManager](allocator),
+				updater.AllocateName[scope.ResourceManager](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -115,8 +114,8 @@ func needVersionUpgrade(rmg *v1alpha1.ResourceManagerGroup) bool {
 	return rmg.Spec.Template.Spec.Version != rmg.Status.Version && rmg.Status.Version != ""
 }
 
-func ResourceManagerNewer(rmg *v1alpha1.ResourceManagerGroup, rev string, fg features.Gates) updater.NewFactory[*runtime.ResourceManager] {
-	return updater.NewFunc[*runtime.ResourceManager](func() *runtime.ResourceManager {
+func ResourceManagerNewer(rmg *v1alpha1.ResourceManagerGroup, rev string, fg features.Gates) updater.NewFactory[*v1alpha1.ResourceManager] {
+	return updater.NewFunc[*v1alpha1.ResourceManager](func() *v1alpha1.ResourceManager {
 		spec := rmg.Spec.Template.Spec.DeepCopy()
 
 		rm := &v1alpha1.ResourceManager{
@@ -142,6 +141,6 @@ func ResourceManagerNewer(rmg *v1alpha1.ResourceManagerGroup, rev string, fg fea
 			rm.Spec.Subdomain = coreutil.ClusterSubdomain(rmg.Spec.Cluster.Name)
 		}
 
-		return runtime.FromResourceManager(rm)
+		return rm
 	})
 }

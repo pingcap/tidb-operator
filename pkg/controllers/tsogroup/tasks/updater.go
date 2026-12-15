@@ -27,7 +27,6 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -72,8 +71,8 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		is := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, is...)
+		is := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.TSO](topos, updateRevision, is...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
@@ -86,7 +85,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 		allocator := af.New(obj.Namespace, obj.Name, instances...)
 		desired := effectiveReplicas(obj, state.PDMSProtected())
 
-		wait, err := updater.New[runtime.TSOTuple]().
+		wait, err := updater.New[scope.TSO]().
 			WithInstances(is...).
 			WithDesired(int(desired)).
 			WithClient(c).
@@ -96,7 +95,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithRevision(updateRevision).
 			WithNewFactory(TSONewer(obj, updateRevision, state.FeatureGates())).
 			WithAddHooks(
-				updater.AllocateName[*runtime.TSO](allocator),
+				updater.AllocateName[scope.TSO](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -125,8 +124,8 @@ func needVersionUpgrade(tg *v1alpha1.TSOGroup) bool {
 	return tg.Spec.Template.Spec.Version != tg.Status.Version && tg.Status.Version != ""
 }
 
-func TSONewer(tg *v1alpha1.TSOGroup, rev string, fg features.Gates) updater.NewFactory[*runtime.TSO] {
-	return updater.NewFunc[*runtime.TSO](func() *runtime.TSO {
+func TSONewer(tg *v1alpha1.TSOGroup, rev string, fg features.Gates) updater.NewFactory[*v1alpha1.TSO] {
+	return updater.NewFunc[*v1alpha1.TSO](func() *v1alpha1.TSO {
 		spec := tg.Spec.Template.Spec.DeepCopy()
 
 		tso := &v1alpha1.TSO{
@@ -151,6 +150,6 @@ func TSONewer(tg *v1alpha1.TSOGroup, rev string, fg features.Gates) updater.NewF
 			tso.Spec.Subdomain = coreutil.ClusterSubdomain(tg.Spec.Cluster.Name)
 		}
 
-		return runtime.FromTSO(tso)
+		return tso
 	})
 }

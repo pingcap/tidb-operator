@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 )
 
@@ -45,59 +44,12 @@ type (
 	DMWorkerSliceInitializer   = ResourceSliceInitializer[v1alpha1.DMWorker]
 )
 
-type GroupState[G runtime.Group] interface {
-	Group() G
-}
-
-type InstanceState[I runtime.Instance] interface {
-	Instance() I
-}
-
-type JobState[J runtime.Job] interface {
-	Job() J
-}
-
-type InstanceAndPodState[I runtime.Instance] interface {
-	InstanceState[I]
-	PodState
-}
-
-type InstanceSliceState[I runtime.Instance] interface {
-	Slice() []I
-}
-
-type GroupAndInstanceSliceState[
-	G runtime.Group,
-	I runtime.Instance,
-] interface {
-	GroupState[G]
-	InstanceSliceState[I]
-}
-
-type RevisionStateInitializer[G runtime.Group] interface {
+type RevisionStateInitializer[G client.Object] interface {
 	RevisionInitializer() RevisionInitializer[G]
 }
 
 type RevisionState interface {
 	Revision() (update, current string, collisionCount int32)
-}
-
-type GroupAndInstanceSliceAndRevisionState[
-	G runtime.Group,
-	I runtime.Instance,
-] interface {
-	GroupState[G]
-	InstanceSliceState[I]
-	RevisionState
-}
-
-type ClusterAndGroupAndInstanceSliceState[
-	G runtime.Group,
-	I runtime.Instance,
-] interface {
-	ClusterState
-	GroupState[G]
-	InstanceSliceState[I]
 }
 
 type (

@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -42,20 +41,17 @@ type state struct {
 
 type State interface {
 	common.TiCDCSliceStateInitializer
-	common.RevisionStateInitializer[*runtime.TiCDCGroup]
+	common.RevisionStateInitializer[*v1alpha1.TiCDCGroup]
 
 	common.TiCDCGroupState
 	common.ClusterState
 	common.TiCDCSliceState
 	common.RevisionState
 
-	common.GroupState[*runtime.TiCDCGroup]
-
 	common.ContextClusterNewer[*v1alpha1.TiCDCGroup]
 	common.ContextObjectNewer[*v1alpha1.TiCDCGroup]
 	common.ContextSliceNewer[*v1alpha1.TiCDCGroup, *v1alpha1.TiCDC]
 
-	common.InstanceSliceState[*runtime.TiCDC]
 	common.SliceState[*v1alpha1.TiCDC]
 
 	common.StatusUpdater
@@ -88,20 +84,12 @@ func (s *state) TiCDCGroup() *v1alpha1.TiCDCGroup {
 	return s.cdcg
 }
 
-func (s *state) Group() *runtime.TiCDCGroup {
-	return runtime.FromTiCDCGroup(s.cdcg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
 
 func (s *state) TiCDCSlice() []*v1alpha1.TiCDC {
 	return s.cdcs
-}
-
-func (s *state) Slice() []*runtime.TiCDC {
-	return runtime.FromTiCDCSlice(s.cdcs)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiCDC {
@@ -131,8 +119,8 @@ func (s *state) TiCDCSliceInitializer() common.TiCDCSliceInitializer {
 		Initializer()
 }
 
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TiCDCGroup] {
-	return common.NewRevision[*runtime.TiCDCGroup](
+func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.TiCDCGroup] {
+	return common.NewRevision[scope.TiCDCGroup](
 		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
 			s.updateRevision = update
 			s.currentRevision = current
@@ -144,9 +132,7 @@ func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TiCDCG
 		WithCollisionCount(common.Lazy[*int32](func() *int32 {
 			return s.cdcg.Status.CollisionCount
 		})).
-		WithParent(common.Lazy[*runtime.TiCDCGroup](func() *runtime.TiCDCGroup {
-			return s.Group()
-		})).
+		WithParent(common.Lazy[*v1alpha1.TiCDCGroup](s.Object)).
 		WithLabels(s.Labels()).
 		Initializer()
 }

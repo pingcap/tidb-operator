@@ -17,7 +17,6 @@ package tsogroup
 import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tsogroup/tasks"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -33,7 +32,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		common.TaskContextCluster[scope.TSOGroup](state, r.Client),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
-		task.IfBreak(common.CondGroupIsNotProgressing(state)),
+		task.IfBreak(common.CondGroupIsNotProgressing[scope.TSOGroup](state)),
 		task.IfBreak(common.CondFeatureGatesIsNotSynced[scope.TSOGroup](state)),
 
 		// get all tsos
@@ -68,7 +67,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		// register tso client
 		tasks.TaskContextTSOClient(state, r.TSOClientManager),
 
-		common.TaskRevision[runtime.TSOGroupTuple](state, r.Client),
+		common.TaskRevision[scope.TSOGroup](state, r.Client),
 		tasks.TaskService(state, r.Client),
 		tasks.TaskContextPDMSProtection(state, r.Client),
 		tasks.TaskPDMSProtection(state),

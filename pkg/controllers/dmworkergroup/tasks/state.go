@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -42,20 +41,17 @@ type state struct {
 
 type State interface {
 	common.DMWorkerSliceStateInitializer
-	common.RevisionStateInitializer[*runtime.DMWorkerGroup]
+	common.RevisionStateInitializer[*v1alpha1.DMWorkerGroup]
 
 	common.DMWorkerGroupState
 	common.ClusterState
 	common.DMWorkerSliceState
 	common.RevisionState
 
-	common.GroupState[*runtime.DMWorkerGroup]
-
 	common.ContextClusterNewer[*v1alpha1.DMWorkerGroup]
 	common.ContextObjectNewer[*v1alpha1.DMWorkerGroup]
 	common.ContextSliceNewer[*v1alpha1.DMWorkerGroup, *v1alpha1.DMWorker]
 
-	common.InstanceSliceState[*runtime.DMWorker]
 	common.SliceState[*v1alpha1.DMWorker]
 
 	common.StatusUpdater
@@ -88,20 +84,12 @@ func (s *state) DMWorkerGroup() *v1alpha1.DMWorkerGroup {
 	return s.dwg
 }
 
-func (s *state) Group() *runtime.DMWorkerGroup {
-	return runtime.FromDMWorkerGroup(s.dwg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
 
 func (s *state) DMWorkerSlice() []*v1alpha1.DMWorker {
 	return s.dws
-}
-
-func (s *state) Slice() []*runtime.DMWorker {
-	return runtime.FromDMWorkerSlice(s.dws)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.DMWorker {
@@ -131,8 +119,8 @@ func (s *state) DMWorkerSliceInitializer() common.DMWorkerSliceInitializer {
 		Initializer()
 }
 
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.DMWorkerGroup] {
-	return common.NewRevision[*runtime.DMWorkerGroup](
+func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.DMWorkerGroup] {
+	return common.NewRevision[scope.DMWorkerGroup](
 		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
 			s.updateRevision = update
 			s.currentRevision = current
@@ -144,9 +132,7 @@ func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.DMWork
 		WithCollisionCount(common.Lazy[*int32](func() *int32 {
 			return s.dwg.Status.CollisionCount
 		})).
-		WithParent(common.Lazy[*runtime.DMWorkerGroup](func() *runtime.DMWorkerGroup {
-			return runtime.FromDMWorkerGroup(s.dwg)
-		})).
+		WithParent(common.Lazy[*v1alpha1.DMWorkerGroup](s.Object)).
 		WithLabels(s.Labels()).
 		Initializer()
 }

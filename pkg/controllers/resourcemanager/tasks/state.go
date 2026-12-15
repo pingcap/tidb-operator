@@ -20,7 +20,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -49,8 +48,6 @@ type State interface {
 	common.ClusterState
 	common.PodState
 	common.PodStateUpdater
-
-	common.InstanceState[*runtime.ResourceManager]
 
 	common.StatusUpdater
 	common.StatusPersister[*v1alpha1.ResourceManager]
@@ -108,10 +105,6 @@ func (s *state) DeletePod(pod *corev1.Pod) {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.ResourceManager {
-	return runtime.FromResourceManager(s.rm)
 }
 
 func (s *state) IsStatusChanged() bool {

@@ -23,7 +23,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/k8s"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -64,7 +64,7 @@ func TaskFinalizerDel(state State, c client.Client) task.Task {
 			return task.Wait().With("wait for all pd instances being removed, %v still exists", len(state.PDSlice()))
 		}
 
-		wait, err := k8s.DeleteGroupSubresource(ctx, c, runtime.FromPDGroup(state.PDGroup()), &corev1.ServiceList{})
+		wait, err := k8s.DeleteGroupSubresource[scope.PDGroup](ctx, c, state.PDGroup(), &corev1.ServiceList{})
 		if err != nil {
 			return task.Fail().With("cannot delete subresources: %v", err)
 		}

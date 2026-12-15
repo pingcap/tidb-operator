@@ -47,36 +47,6 @@ func TaskFinalizerAdd[
 	})
 }
 
-// Deprecated: prefer TaskFinalizerAdd, remove it
-func TaskGroupFinalizerAdd[
-	GT runtime.GroupTuple[OG, RG],
-	OG client.Object,
-	RG runtime.Group,
-](state GroupState[RG], c client.Client) task.Task {
-	return task.NameTaskFunc("FinalizerAdd", func(ctx context.Context) task.Result {
-		var t GT
-		if err := apicall.EnsureFinalizer(ctx, c, t.To(state.Group())); err != nil {
-			return task.Fail().With("failed to ensure finalizer has been added: %v", err)
-		}
-		return task.Complete().With("finalizer is added")
-	})
-}
-
-// Deprecated: prefer TaskFinalizerAdd, remove it
-func TaskInstanceFinalizerAdd[
-	IT runtime.InstanceTuple[OI, RI],
-	OI client.Object,
-	RI runtime.Instance,
-](state InstanceState[RI], c client.Client) task.Task {
-	return task.NameTaskFunc("FinalizerAdd", func(ctx context.Context) task.Result {
-		var t IT
-		if err := apicall.EnsureFinalizer(ctx, c, t.To(state.Instance())); err != nil {
-			return task.Fail().With("failed to ensure finalizer has been added: %v", err)
-		}
-		return task.Complete().With("finalizer is added")
-	})
-}
-
 const defaultDelWaitTime = 10 * time.Second
 
 type GroupFinalizerDelState[
@@ -118,7 +88,7 @@ func TaskGroupFinalizerDel[
 		}
 
 		obj := state.Object()
-		wait, err := k8s.DeleteGroupSubresource(ctx, c, scope.From[S](obj), &corev1.ServiceList{})
+		wait, err := k8s.DeleteGroupSubresource[S](ctx, c, obj, &corev1.ServiceList{})
 		if err != nil {
 			return task.Fail().With("cannot delete subresources: %v", err)
 		}
@@ -131,28 +101,6 @@ func TaskGroupFinalizerDel[
 		}
 
 		return task.Complete().With("finalizer has been removed")
-	})
-}
-
-func TaskJobFinalizerAdd[
-	J runtime.Job,
-](state JobState[J], c client.Client) task.Task {
-	return task.NameTaskFunc("FinalizerAdd", func(ctx context.Context) task.Result {
-		if err := apicall.EnsureFinalizer(ctx, c, state.Job().Object()); err != nil {
-			return task.Fail().With("failed to ensure finalizer has been added: %v", err)
-		}
-		return task.Complete().With("finalizer is added")
-	})
-}
-
-func TaskJobFinalizerDel[
-	J runtime.Job,
-](state JobState[J], c client.Client) task.Task {
-	return task.NameTaskFunc("FinalizerDel", func(ctx context.Context) task.Result {
-		if err := apicall.RemoveFinalizer(ctx, c, state.Job().Object()); err != nil {
-			return task.Fail().With("failed to ensure finalizer has been removed: %v", err)
-		}
-		return task.Complete().With("finalizer is removed")
 	})
 }
 
@@ -213,7 +161,7 @@ func TaskInstanceFinalizerDel[
 	return task.NameTaskFunc("FinalizerDel", func(ctx context.Context) task.Result {
 		var wait bool
 		for _, res := range l.Subresources() {
-			w, err := k8s.DeleteInstanceSubresource(ctx, c, scope.From[S](state.Object()), res.List(), res.Options()...)
+			w, err := k8s.DeleteInstanceSubresource[S](ctx, c, state.Object(), res.List(), res.Options()...)
 			if err != nil {
 				return task.Fail().With("cannot delete subresources: %v", err)
 			}

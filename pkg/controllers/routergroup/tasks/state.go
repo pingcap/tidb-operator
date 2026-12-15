@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -46,14 +45,11 @@ type State interface {
 	common.ContextSliceNewer[*v1alpha1.RouterGroup, *v1alpha1.Router]
 	common.ObjectState[*v1alpha1.RouterGroup]
 
-	common.RevisionStateInitializer[*runtime.RouterGroup]
+	common.RevisionStateInitializer[*v1alpha1.RouterGroup]
 
 	common.ClusterState
-	common.InstanceSliceState[*runtime.Router]
 	common.SliceState[*v1alpha1.Router]
 	common.RevisionState
-
-	common.GroupState[*runtime.RouterGroup]
 
 	common.StatusUpdater
 	common.StatusPersister[*v1alpha1.RouterGroup]
@@ -103,12 +99,8 @@ func (s *state) SetInstanceSlice(rs []*v1alpha1.Router) {
 	s.rs = rs
 }
 
-func (s *state) Slice() []*runtime.Router {
-	return runtime.FromRouterSlice(s.rs)
-}
-
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.RouterGroup] {
-	return common.NewRevision[*runtime.RouterGroup](
+func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.RouterGroup] {
+	return common.NewRevision[scope.RouterGroup](
 		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
 			s.updateRevision = update
 			s.currentRevision = current
@@ -121,9 +113,7 @@ func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.Router
 		WithCollisionCount(common.Lazy[*int32](func() *int32 {
 			return s.rg.Status.CollisionCount
 		})).
-		WithParent(common.Lazy[*runtime.RouterGroup](func() *runtime.RouterGroup {
-			return s.Group()
-		})).
+		WithParent(common.Lazy[*v1alpha1.RouterGroup](s.Object)).
 		WithLabels(s.Labels()).
 		Initializer()
 }
@@ -141,10 +131,6 @@ func (s *state) Labels() common.LabelsOption {
 			v1alpha1.LabelKeyGroup:     s.rg.Name,
 		}
 	})
-}
-
-func (s *state) Group() *runtime.RouterGroup {
-	return runtime.FromRouterGroup(s.rg)
 }
 
 func (s *state) IsStatusChanged() bool {

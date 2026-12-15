@@ -19,7 +19,6 @@ import (
 
 	"github.com/onsi/ginkgo/v2"
 
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
@@ -63,7 +62,7 @@ var _ = ginkgo.Describe("Scale TiProxy", label.TiProxy, label.P0, label.Scale, f
 		// "scale out + rolling restart" path where spec.maxSurge should be honored.
 		action.MustScaleAndRollingRestart[scope.TiProxyGroup](ctx, f, proxyg, 5)
 
-		f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiProxyGroup(proxyg), *changeTime, waiter.LongTaskTimeout))
+		f.Must(waiter.WaitForPodsRecreated[scope.TiProxyGroup](ctx, f.Client, proxyg, *changeTime, waiter.LongTaskTimeout))
 		f.WaitForTiProxyGroupReady(ctx, proxyg)
 	})
 })

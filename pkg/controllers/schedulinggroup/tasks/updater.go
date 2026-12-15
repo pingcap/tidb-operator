@@ -27,7 +27,6 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -72,8 +71,8 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		is := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, is...)
+		is := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.Scheduling](topos, updateRevision, is...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
@@ -84,9 +83,9 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 		}
 
 		allocator := af.New(obj.Namespace, obj.Name, instances...)
-		wait, err := updater.New[runtime.SchedulingTuple]().
+		wait, err := updater.New[scope.Scheduling]().
 			WithInstances(is...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.SchedulingGroup](obj))).
 			WithClient(c).
 			// TODO(liubo02): recheck it
 			WithMaxSurge(0).
@@ -94,7 +93,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithRevision(updateRevision).
 			WithNewFactory(SchedulingNewer(obj, updateRevision, state.FeatureGates())).
 			WithAddHooks(
-				updater.AllocateName[*runtime.Scheduling](allocator),
+				updater.AllocateName[scope.Scheduling](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -119,8 +118,8 @@ func needVersionUpgrade(sg *v1alpha1.SchedulingGroup) bool {
 	return sg.Spec.Template.Spec.Version != sg.Status.Version && sg.Status.Version != ""
 }
 
-func SchedulingNewer(sg *v1alpha1.SchedulingGroup, rev string, fg features.Gates) updater.NewFactory[*runtime.Scheduling] {
-	return updater.NewFunc[*runtime.Scheduling](func() *runtime.Scheduling {
+func SchedulingNewer(sg *v1alpha1.SchedulingGroup, rev string, fg features.Gates) updater.NewFactory[*v1alpha1.Scheduling] {
+	return updater.NewFunc[*v1alpha1.Scheduling](func() *v1alpha1.Scheduling {
 		spec := sg.Spec.Template.Spec.DeepCopy()
 
 		scheduling := &v1alpha1.Scheduling{
@@ -145,6 +144,6 @@ func SchedulingNewer(sg *v1alpha1.SchedulingGroup, rev string, fg features.Gates
 			scheduling.Spec.Subdomain = coreutil.ClusterSubdomain(sg.Spec.Cluster.Name)
 		}
 
-		return runtime.FromScheduling(scheduling)
+		return scheduling
 	})
 }

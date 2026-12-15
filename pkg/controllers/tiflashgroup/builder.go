@@ -17,7 +17,6 @@ package tiflashgroup
 import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tiflashgroup/tasks"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -33,7 +32,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		common.TaskContextCluster[scope.TiFlashGroup](state, r.Client),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
-		task.IfBreak(common.CondGroupIsNotProgressing(state)),
+		task.IfBreak(common.CondGroupIsNotProgressing[scope.TiFlashGroup](state)),
 		task.IfBreak(common.CondFeatureGatesIsNotSynced[scope.TiFlashGroup](state)),
 
 		// get all tiflashes
@@ -56,7 +55,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 			common.TaskStatusPersister[scope.TiFlashGroup](state, r.Client),
 		),
 
-		common.TaskRevision[runtime.TiFlashGroupTuple](state, r.Client),
+		common.TaskRevision[scope.TiFlashGroup](state, r.Client),
 		tasks.TaskService(state, r.Client),
 		tasks.TaskUpdater(state, r.Client, r.AllocateFactory),
 		common.TaskGroupStatusSelector[scope.TiFlashGroup](state),

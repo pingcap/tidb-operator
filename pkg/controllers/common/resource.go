@@ -15,7 +15,7 @@
 package common
 
 import (
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/client"
 )
 
 type Setter[T any] interface {
@@ -52,7 +52,7 @@ type CollisionCountOption interface {
 	CollisionCount() *int32
 }
 
-type ParentOption[G runtime.Group] interface {
+type ParentOption[G client.Object] interface {
 	Parent() G
 }
 

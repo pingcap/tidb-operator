@@ -23,7 +23,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
@@ -175,17 +174,18 @@ func TestCondGroupIsNotProgressing(t *testing.T) {
 		{name: "paused", progressing: ptr.To(false), want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for name, group := range map[string]runtime.Group{
-				"PDGroup":       runtime.FromPDGroup(&v1alpha1.PDGroup{Spec: v1alpha1.PDGroupSpec{Progressing: tc.progressing}}),
-				"DMGroup":       runtime.FromDMGroup(&v1alpha1.DMGroup{Spec: v1alpha1.DMGroupSpec{Progressing: tc.progressing}}),
-				"DMWorkerGroup": runtime.FromDMWorkerGroup(&v1alpha1.DMWorkerGroup{Spec: v1alpha1.DMWorkerGroupSpec{Progressing: tc.progressing}}),
-			} {
-				t.Run(name, func(t *testing.T) {
-					state := FakeGroupState(group)
-					cond := CondGroupIsNotProgressing(state)
-					assert.Equal(t, tc.want, cond.Satisfy())
-				})
-			}
+			t.Run("PDGroup", func(t *testing.T) {
+				state := newFakeObjectState(&v1alpha1.PDGroup{Spec: v1alpha1.PDGroupSpec{Progressing: tc.progressing}})
+				assert.Equal(t, tc.want, CondGroupIsNotProgressing[scope.PDGroup](state).Satisfy())
+			})
+			t.Run("DMGroup", func(t *testing.T) {
+				state := newFakeObjectState(&v1alpha1.DMGroup{Spec: v1alpha1.DMGroupSpec{Progressing: tc.progressing}})
+				assert.Equal(t, tc.want, CondGroupIsNotProgressing[scope.DMGroup](state).Satisfy())
+			})
+			t.Run("DMWorkerGroup", func(t *testing.T) {
+				state := newFakeObjectState(&v1alpha1.DMWorkerGroup{Spec: v1alpha1.DMWorkerGroupSpec{Progressing: tc.progressing}})
+				assert.Equal(t, tc.want, CondGroupIsNotProgressing[scope.DMWorkerGroup](state).Satisfy())
+			})
 		})
 	}
 }

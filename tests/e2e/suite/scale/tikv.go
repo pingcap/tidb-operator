@@ -19,7 +19,6 @@ import (
 
 	"github.com/onsi/ginkgo/v2"
 
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
@@ -166,7 +165,7 @@ var _ = ginkgo.Describe("Scale TiKV", label.TiKV, label.MultipleAZ, label.P0, la
 
 		action.MustScaleAndRollingRestart[scope.TiKVGroup](ctx, f, kvg, 6)
 
-		f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiKVGroup(kvg), *changeTime, waiter.LongTaskTimeout))
+		f.Must(waiter.WaitForPodsRecreated[scope.TiKVGroup](ctx, f.Client, kvg, *changeTime, waiter.LongTaskTimeout))
 		f.WaitForTiKVGroupReady(ctx, kvg)
 
 		framework.MustEvenlySpread[scope.TiKVGroup](ctx, f, kvg)

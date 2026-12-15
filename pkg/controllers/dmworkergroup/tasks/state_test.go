@@ -24,7 +24,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -42,7 +41,7 @@ func TestState(t *testing.T) {
 		common.TaskContextObject[scope.DMWorkerGroup](s, fc),
 		common.TaskContextCluster[scope.DMWorkerGroup](s, fc),
 		common.TaskContextSlice[scope.DMWorkerGroup](s, fc),
-		common.TaskRevision[runtime.DMWorkerGroupTuple](s, fc),
+		common.TaskRevision[scope.DMWorkerGroup](s, fc),
 	))
 
 	assert.Equal(t, task.SComplete, res.Status())

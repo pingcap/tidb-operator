@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -45,14 +44,11 @@ type State interface {
 	common.ContextSliceNewer[*v1alpha1.SchedulingGroup, *v1alpha1.Scheduling]
 	common.ObjectState[*v1alpha1.SchedulingGroup]
 
-	common.RevisionStateInitializer[*runtime.SchedulingGroup]
+	common.RevisionStateInitializer[*v1alpha1.SchedulingGroup]
 
 	common.ClusterState
-	common.InstanceSliceState[*runtime.Scheduling]
 	common.SliceState[*v1alpha1.Scheduling]
 	common.RevisionState
-
-	common.GroupState[*runtime.SchedulingGroup]
 
 	common.StatusUpdater
 	common.StatusPersister[*v1alpha1.SchedulingGroup]
@@ -84,20 +80,12 @@ func (s *state) SchedulingGroup() *v1alpha1.SchedulingGroup { // Added Schedulin
 	return s.sg
 }
 
-func (s *state) Group() *runtime.SchedulingGroup {
-	return runtime.FromSchedulingGroup(s.sg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
 
 func (s *state) SchedulingSlice() []*v1alpha1.Scheduling {
 	return s.schedulings
-}
-
-func (s *state) Slice() []*runtime.Scheduling {
-	return runtime.FromSchedulingSlice(s.schedulings)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.Scheduling {
@@ -120,8 +108,8 @@ func (s *state) SetStatusChanged() {
 	s.statusChanged = true
 }
 
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.SchedulingGroup] {
-	return common.NewRevision[*runtime.SchedulingGroup](
+func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.SchedulingGroup] {
+	return common.NewRevision[scope.SchedulingGroup](
 		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
 			s.updateRevision = update
 			s.currentRevision = current
@@ -133,9 +121,7 @@ func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.Schedu
 		WithCollisionCount(common.Lazy[*int32](func() *int32 {
 			return s.sg.Status.CollisionCount
 		})).
-		WithParent(common.Lazy[*runtime.SchedulingGroup](func() *runtime.SchedulingGroup {
-			return s.Group()
-		})).
+		WithParent(common.Lazy[*v1alpha1.SchedulingGroup](s.Object)).
 		WithLabels(s.Labels()).
 		Initializer()
 }

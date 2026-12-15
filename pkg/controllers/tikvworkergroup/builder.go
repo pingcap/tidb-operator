@@ -17,7 +17,6 @@ package tikvworkergroup
 import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tikvworkergroup/tasks"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -33,7 +32,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		common.TaskContextCluster[scope.TiKVWorkerGroup](state, r.Client),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
-		task.IfBreak(common.CondGroupIsNotProgressing(state)),
+		task.IfBreak(common.CondGroupIsNotProgressing[scope.TiKVWorkerGroup](state)),
 		task.IfBreak(common.CondFeatureGatesIsNotSynced[scope.TiKVWorkerGroup](state)),
 
 		// get all tikv workers
@@ -56,7 +55,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 			common.TaskStatusPersister[scope.TiKVWorkerGroup](state, r.Client),
 		),
 
-		common.TaskRevision[runtime.TiKVWorkerGroupTuple](state, r.Client),
+		common.TaskRevision[scope.TiKVWorkerGroup](state, r.Client),
 		tasks.TaskService(state, r.Client),
 		tasks.TaskUpdater(state, r.Client, r.AllocateFactory),
 		common.TaskGroupStatusSelector[scope.TiKVWorkerGroup](state),

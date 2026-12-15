@@ -21,7 +21,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/utils/waiter"
 )
@@ -38,5 +37,5 @@ func (f *Framework) WaitForSchedulingGroupReady(ctx context.Context, sg *v1alpha
 		waiter.LongTaskTimeout,
 	))
 	f.Must(waiter.WaitForSchedulingsHealthy(ctx, f.Client, sg, waiter.LongTaskTimeout))
-	f.Must(waiter.WaitForPodsReady(ctx, f.Client, runtime.FromSchedulingGroup(sg), waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsReady[scope.SchedulingGroup](ctx, f.Client, sg, waiter.LongTaskTimeout))
 }

@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -45,14 +44,11 @@ type State interface {
 	common.ContextSliceNewer[*v1alpha1.ResourceManagerGroup, *v1alpha1.ResourceManager]
 	common.ObjectState[*v1alpha1.ResourceManagerGroup]
 
-	common.RevisionStateInitializer[*runtime.ResourceManagerGroup]
+	common.RevisionStateInitializer[*v1alpha1.ResourceManagerGroup]
 
 	common.ClusterState
-	common.InstanceSliceState[*runtime.ResourceManager]
 	common.SliceState[*v1alpha1.ResourceManager]
 	common.RevisionState
-
-	common.GroupState[*runtime.ResourceManagerGroup]
 
 	common.StatusUpdater
 	common.StatusPersister[*v1alpha1.ResourceManagerGroup]
@@ -82,10 +78,6 @@ func (s *state) ResourceManagerGroup() *v1alpha1.ResourceManagerGroup {
 	return s.rmg
 }
 
-func (s *state) Group() *runtime.ResourceManagerGroup {
-	return runtime.FromResourceManagerGroup(s.rmg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
@@ -106,12 +98,8 @@ func (s *state) SetInstanceSlice(rms []*v1alpha1.ResourceManager) {
 	s.rms = rms
 }
 
-func (s *state) Slice() []*runtime.ResourceManager {
-	return runtime.FromResourceManagerSlice(s.rms)
-}
-
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.ResourceManagerGroup] {
-	return common.NewRevision[*runtime.ResourceManagerGroup](
+func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.ResourceManagerGroup] {
+	return common.NewRevision[scope.ResourceManagerGroup](
 		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
 			s.updateRevision = update
 			s.currentRevision = current
@@ -124,9 +112,7 @@ func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.Resour
 		WithCollisionCount(common.Lazy[*int32](func() *int32 {
 			return s.rmg.Status.CollisionCount
 		})).
-		WithParent(common.Lazy[*runtime.ResourceManagerGroup](func() *runtime.ResourceManagerGroup {
-			return s.Group()
-		})).
+		WithParent(common.Lazy[*v1alpha1.ResourceManagerGroup](s.Object)).
 		WithLabels(s.Labels()).
 		Initializer()
 }

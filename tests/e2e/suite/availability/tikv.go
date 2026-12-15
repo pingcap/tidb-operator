@@ -20,7 +20,6 @@ import (
 	"github.com/onsi/ginkgo/v2"
 
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
@@ -68,7 +67,7 @@ var _ = ginkgo.Describe("TiKV Availability Test", label.TiKV, label.KindAvail, l
 
 			action.MustRollingRestart[scope.TiKVGroup](ctx, f, kvg)
 
-			f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiKVGroup(kvg), *changeTime, waiter.LongTaskTimeout))
+			f.Must(waiter.WaitForPodsRecreated[scope.TiKVGroup](ctx, f.Client, kvg, *changeTime, waiter.LongTaskTimeout))
 			f.WaitForTiKVGroupReady(ctx, kvg)
 		})
 	},
@@ -112,7 +111,7 @@ var _ = ginkgo.Describe("TiKV Availability Test", label.TiKV, label.KindAvail, l
 
 			action.MustRollingRestart[scope.TiKVGroup](ctx, f, kvg)
 
-			f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiKVGroup(kvg), *changeTime, waiter.LongTaskTimeout))
+			f.Must(waiter.WaitForPodsRecreated[scope.TiKVGroup](ctx, f.Client, kvg, *changeTime, waiter.LongTaskTimeout))
 			f.WaitForTiKVGroupReady(ctx, kvg)
 		})
 	},

@@ -19,7 +19,6 @@ import (
 
 	"github.com/onsi/ginkgo/v2"
 
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
@@ -73,7 +72,7 @@ var _ = ginkgo.Describe("Topology", label.TiDB, label.MultipleAZ, label.P0, func
 
 		action.MustRollingRestart[scope.TiDBGroup](ctx, f, dbg)
 
-		f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiDBGroup(dbg), *changeTime, waiter.LongTaskTimeout))
+		f.Must(waiter.WaitForPodsRecreated[scope.TiDBGroup](ctx, f.Client, dbg, *changeTime, waiter.LongTaskTimeout))
 		f.WaitForTiDBGroupReady(ctx, dbg)
 		framework.MustEvenlySpread[scope.TiDBGroup](ctx, f, dbg)
 	})
@@ -109,7 +108,7 @@ var _ = ginkgo.Describe("Topology", label.TiDB, label.MultipleAZ, label.P0, func
 
 		action.MustRollingRestart[scope.TiDBGroup](ctx, f, dbg)
 
-		f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiDBGroup(dbg), *changeTime, waiter.LongTaskTimeout))
+		f.Must(waiter.WaitForPodsRecreated[scope.TiDBGroup](ctx, f.Client, dbg, *changeTime, waiter.LongTaskTimeout))
 		f.WaitForTiDBGroupReady(ctx, dbg)
 
 		framework.MustEvenlySpread[scope.TiDBGroup](ctx, f, dbg)
@@ -127,7 +126,7 @@ var _ = ginkgo.Describe("Topology", label.TiDB, label.MultipleAZ, label.P0, func
 
 		action.MustScaleAndRollingRestart[scope.TiDBGroup](ctx, f, dbg, 3)
 
-		f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiDBGroup(dbg), *changeTime, waiter.LongTaskTimeout))
+		f.Must(waiter.WaitForPodsRecreated[scope.TiDBGroup](ctx, f.Client, dbg, *changeTime, waiter.LongTaskTimeout))
 		f.WaitForTiDBGroupReady(ctx, dbg)
 
 		framework.MustEvenlySpread[scope.TiDBGroup](ctx, f, dbg)

@@ -20,7 +20,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -51,8 +50,6 @@ type State interface {
 
 	common.PodState
 	common.PodStateUpdater
-
-	common.InstanceState[*runtime.DM]
 
 	common.ContextClusterNewer[*v1alpha1.DM]
 	common.ContextObjectNewer[*v1alpha1.DM]
@@ -102,10 +99,6 @@ func (s *state) Pod() *corev1.Pod {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.DM {
-	return runtime.FromDM(s.dm)
 }
 
 func (s *state) SetPod(pod *corev1.Pod) {

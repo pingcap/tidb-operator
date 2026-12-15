@@ -17,7 +17,6 @@ package resourcemanagergroup
 import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/resourcemanagergroup/tasks"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -29,7 +28,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 
 		common.TaskContextCluster[scope.ResourceManagerGroup](state, r.Client),
 		task.IfBreak(common.CondClusterIsPaused(state)),
-		task.IfBreak(common.CondGroupIsNotProgressing(state)),
+		task.IfBreak(common.CondGroupIsNotProgressing[scope.ResourceManagerGroup](state)),
 
 		common.TaskContextSlice[scope.ResourceManagerGroup](state, r.Client),
 		task.IfBreak(common.CondObjectIsDeleting[scope.ResourceManagerGroup](state),
@@ -55,7 +54,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 
 		tasks.TaskContextRMClient(state, r.RMClientManager),
 
-		common.TaskRevision[runtime.ResourceManagerGroupTuple](state, r.Client),
+		common.TaskRevision[scope.ResourceManagerGroup](state, r.Client),
 		tasks.TaskService(state, r.Client),
 		tasks.TaskUpdater(state, r.Client, r.AllocateFactory),
 		common.TaskGroupStatusSelector[scope.ResourceManagerGroup](state),

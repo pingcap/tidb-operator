@@ -35,26 +35,6 @@ type (
 	TiDB v1alpha1.TiDB
 )
 
-type TiDBTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.TiDB, *TiDB] = TiDBTuple{}
-
-func (TiDBTuple) From(t *v1alpha1.TiDB) *TiDB {
-	return FromTiDB(t)
-}
-
-func (TiDBTuple) FromSlice(t []*v1alpha1.TiDB) []*TiDB {
-	return FromTiDBSlice(t)
-}
-
-func (TiDBTuple) To(t *TiDB) *v1alpha1.TiDB {
-	return ToTiDB(t)
-}
-
-func (TiDBTuple) ToSlice(t []*TiDB) []*v1alpha1.TiDB {
-	return ToTiDBSlice(t)
-}
-
 func FromTiDB(in *v1alpha1.TiDB) *TiDB {
 	return (*TiDB)(in)
 }
@@ -242,26 +222,6 @@ func (in *TiDB) SupportsOffline() bool {
 type (
 	TiDBGroup v1alpha1.TiDBGroup
 )
-
-type TiDBGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.TiDBGroup, *TiDBGroup] = TiDBGroupTuple{}
-
-func (TiDBGroupTuple) From(t *v1alpha1.TiDBGroup) *TiDBGroup {
-	return FromTiDBGroup(t)
-}
-
-func (TiDBGroupTuple) FromSlice(t []*v1alpha1.TiDBGroup) []*TiDBGroup {
-	return FromTiDBGroupSlice(t)
-}
-
-func (TiDBGroupTuple) To(t *TiDBGroup) *v1alpha1.TiDBGroup {
-	return ToTiDBGroup(t)
-}
-
-func (TiDBGroupTuple) ToSlice(t []*TiDBGroup) []*v1alpha1.TiDBGroup {
-	return ToTiDBGroupSlice(t)
-}
 
 func FromTiDBGroup(g *v1alpha1.TiDBGroup) *TiDBGroup {
 	return (*TiDBGroup)(g)

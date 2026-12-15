@@ -21,7 +21,6 @@ import (
 	"github.com/onsi/ginkgo/v2"
 
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
@@ -75,7 +74,7 @@ var _ = ginkgo.Describe("Scale PD", label.PD, label.Scale, func() {
 
 				action.MustScaleAndRollingRestart[scope.PDGroup](ctx, f, pdg, int32(to))
 
-				f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromPDGroup(pdg), changeTime, waiter.LongTaskTimeout))
+				f.Must(waiter.WaitForPodsRecreated[scope.PDGroup](ctx, f.Client, pdg, changeTime, waiter.LongTaskTimeout))
 				f.WaitForPDGroupReady(ctx, pdg)
 			},
 			ginkgo.Entry("3 to 5", 3, 5),
@@ -108,7 +107,7 @@ var _ = ginkgo.Describe("Scale PD", label.PD, label.Scale, func() {
 
 				action.MustScaleAndRollingRestart[scope.ResourceManagerGroup](ctx, f, rmg, int32(to))
 
-				f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromResourceManagerGroup(rmg), changeTime, waiter.LongTaskTimeout))
+				f.Must(waiter.WaitForPodsRecreated[scope.ResourceManagerGroup](ctx, f.Client, rmg, changeTime, waiter.LongTaskTimeout))
 				f.WaitForResourceManagerGroupReady(ctx, rmg)
 			},
 			ginkgo.Entry("3 to 5", 3, 5),

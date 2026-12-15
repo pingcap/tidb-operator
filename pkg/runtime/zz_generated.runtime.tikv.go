@@ -35,26 +35,6 @@ type (
 	TiKV v1alpha1.TiKV
 )
 
-type TiKVTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.TiKV, *TiKV] = TiKVTuple{}
-
-func (TiKVTuple) From(t *v1alpha1.TiKV) *TiKV {
-	return FromTiKV(t)
-}
-
-func (TiKVTuple) FromSlice(t []*v1alpha1.TiKV) []*TiKV {
-	return FromTiKVSlice(t)
-}
-
-func (TiKVTuple) To(t *TiKV) *v1alpha1.TiKV {
-	return ToTiKV(t)
-}
-
-func (TiKVTuple) ToSlice(t []*TiKV) []*v1alpha1.TiKV {
-	return ToTiKVSlice(t)
-}
-
 func FromTiKV(in *v1alpha1.TiKV) *TiKV {
 	return (*TiKV)(in)
 }
@@ -242,26 +222,6 @@ func (in *TiKV) SupportsOffline() bool {
 type (
 	TiKVGroup v1alpha1.TiKVGroup
 )
-
-type TiKVGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.TiKVGroup, *TiKVGroup] = TiKVGroupTuple{}
-
-func (TiKVGroupTuple) From(t *v1alpha1.TiKVGroup) *TiKVGroup {
-	return FromTiKVGroup(t)
-}
-
-func (TiKVGroupTuple) FromSlice(t []*v1alpha1.TiKVGroup) []*TiKVGroup {
-	return FromTiKVGroupSlice(t)
-}
-
-func (TiKVGroupTuple) To(t *TiKVGroup) *v1alpha1.TiKVGroup {
-	return ToTiKVGroup(t)
-}
-
-func (TiKVGroupTuple) ToSlice(t []*TiKVGroup) []*v1alpha1.TiKVGroup {
-	return ToTiKVGroupSlice(t)
-}
 
 func FromTiKVGroup(g *v1alpha1.TiKVGroup) *TiKVGroup {
 	return (*TiKVGroup)(g)

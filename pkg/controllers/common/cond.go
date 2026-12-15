@@ -40,9 +40,13 @@ func CondClusterIsPaused(ctx ClusterState) task.Condition {
 }
 
 // CondGroupIsNotProgressing reports whether group reconciliation is paused.
-func CondGroupIsNotProgressing[G runtime.Group](state GroupState[G]) task.Condition {
+func CondGroupIsNotProgressing[
+	S scope.Group[F, T],
+	F client.Object,
+	T runtime.Group,
+](state ObjectState[F]) task.Condition {
 	return task.CondFunc(func() bool {
-		return !state.Group().Progressing()
+		return !scope.From[S](state.Object()).Progressing()
 	})
 }
 

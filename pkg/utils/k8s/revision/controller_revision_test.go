@@ -28,7 +28,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/scheme"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/third_party/kubernetes/pkg/controller/history"
@@ -195,7 +195,7 @@ func TestTruncateHistory(t *testing.T) {
 				Revisions: tt.revisions,
 			}
 			ctx := context.TODO()
-			err := TruncateHistory(ctx, cli, runtime.FromTiDBSlice(tt.instances), tt.revisions, tt.current.Name, tt.update.Name, tt.limit)
+			err := TruncateHistory[scope.TiDB](ctx, cli, tt.instances, tt.revisions, tt.current.Name, tt.update.Name, tt.limit)
 			require.NoError(t, err)
 
 			remainingRevisions, err := cli.ListControllerRevisions(ctx, nil, labels.Everything())

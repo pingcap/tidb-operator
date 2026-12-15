@@ -21,7 +21,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/utils/waiter"
@@ -46,5 +45,5 @@ func (f *Framework) WaitForDMGroupReady(ctx context.Context, dmg *v1alpha1.DMGro
 		waiter.LongTaskTimeout,
 	))
 	f.Must(waiter.WaitForDMGroupsHealthy(ctx, f.Client, dmg, waiter.LongTaskTimeout))
-	f.Must(waiter.WaitForPodsReady(ctx, f.Client, runtime.FromDMGroup(dmg), waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsReady[scope.DMGroup](ctx, f.Client, dmg, waiter.LongTaskTimeout))
 }

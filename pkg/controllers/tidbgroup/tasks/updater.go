@@ -29,7 +29,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -74,13 +73,13 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		dbs := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, dbs...)
+		dbs := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.TiDB](topos, updateRevision, dbs...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
 
-		needUpdate, needRestart := precheckInstances(dbg, runtime.ToTiDBSlice(dbs), updateRevision)
+		needUpdate, needRestart := precheckInstances(dbg, dbs, updateRevision)
 		if !needUpdate {
 			return task.Complete().With("all instances are synced")
 		}
@@ -102,16 +101,16 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		allocator := af.New(dbg.Namespace, dbg.Name, instances...)
 
-		wait, err := updater.New[runtime.TiDBTuple]().
+		wait, err := updater.New[scope.TiDB]().
 			WithInstances(dbs...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.TiDBGroup](dbg))).
 			WithClient(c).
 			WithMaxSurge(maxSurge).
 			WithMaxUnavailable(maxUnavailable).
 			WithRevision(updateRevision).
 			WithNewFactory(newFactory(m, dbg, updateRevision, state.FeatureGates())).
 			WithAddHooks(
-				updater.AllocateName[*runtime.TiDB](allocator),
+				updater.AllocateName[scope.TiDB](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -167,7 +166,7 @@ type factory struct {
 	count int
 }
 
-func (f *factory) New() *runtime.TiDB {
+func (f *factory) New() *v1alpha1.TiDB {
 	dbg := f.dbg
 
 	tidb := &v1alpha1.TiDB{
@@ -179,10 +178,10 @@ func (f *factory) New() *runtime.TiDB {
 
 	tidb = f.updateTiDB(tidb)
 
-	return runtime.FromTiDB(tidb)
+	return tidb
 }
 
-func (f *factory) Adopt() (*runtime.TiDB, updater.UnlockFunc, bool) {
+func (f *factory) Adopt() (*v1alpha1.TiDB, updater.UnlockFunc, bool) {
 	standby, unlock := f.m.Adopt(f.dbg, f.count)
 	if standby == nil {
 		return nil, updater.UnlockFunc(unlock), false
@@ -202,7 +201,7 @@ func (f *factory) Adopt() (*runtime.TiDB, updater.UnlockFunc, bool) {
 
 	tidb = f.updateTiDB(tidb)
 
-	return runtime.FromTiDB(tidb), updater.UnlockFunc(unlock), true
+	return tidb, updater.UnlockFunc(unlock), true
 }
 
 func (f *factory) updateTiDB(tidb *v1alpha1.TiDB) *v1alpha1.TiDB {
@@ -227,7 +226,7 @@ func (f *factory) updateTiDB(tidb *v1alpha1.TiDB) *v1alpha1.TiDB {
 	return tidb
 }
 
-func newFactory(m adoption.Manager, dbg *v1alpha1.TiDBGroup, rev string, fg features.Gates) updater.NewFactory[*runtime.TiDB] {
+func newFactory(m adoption.Manager, dbg *v1alpha1.TiDBGroup, rev string, fg features.Gates) updater.NewFactory[*v1alpha1.TiDB] {
 	return &factory{
 		dbg: dbg,
 		rev: rev,

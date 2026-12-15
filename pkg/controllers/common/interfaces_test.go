@@ -21,7 +21,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 )
 
@@ -66,66 +65,6 @@ func (f *fakePodState) IsPodTerminating() bool {
 	return false
 }
 
-type fakeGroupState[RG runtime.Group] struct {
-	g RG
-}
-
-func (f *fakeGroupState[RG]) Group() RG {
-	return f.g
-}
-
-func FakeGroupState[RG runtime.Group](g RG) GroupState[RG] {
-	return &fakeGroupState[RG]{
-		g: g,
-	}
-}
-
-type fakeInstanceState[RI runtime.Instance] struct {
-	instance RI
-}
-
-func (f *fakeInstanceState[RI]) Instance() RI {
-	return f.instance
-}
-
-func FakeInstanceState[RI runtime.Instance](instance RI) InstanceState[RI] {
-	return &fakeInstanceState[RI]{
-		instance: instance,
-	}
-}
-
-type fakeInstanceSliceState[RI runtime.Instance] struct {
-	slice []RI
-}
-
-func (f *fakeInstanceSliceState[RI]) Slice() []RI {
-	return f.slice
-}
-
-func FakeInstanceSliceState[RI runtime.Instance](in []RI) InstanceSliceState[RI] {
-	return &fakeInstanceSliceState[RI]{
-		slice: in,
-	}
-}
-
-type fakeGroupAndInstanceSliceState[
-	RG runtime.Group,
-	RI runtime.Instance,
-] struct {
-	GroupState[RG]
-	InstanceSliceState[RI]
-}
-
-func FakeGroupAndInstanceSliceState[
-	RG runtime.Group,
-	RI runtime.Instance,
-](g RG, s ...RI) GroupAndInstanceSliceState[RG, RI] {
-	return &fakeGroupAndInstanceSliceState[RG, RI]{
-		GroupState:         FakeGroupState(g),
-		InstanceSliceState: FakeInstanceSliceState(s),
-	}
-}
-
 type fakeRevisionState struct {
 	updateRevision  string
 	currentRevision string
@@ -147,32 +86,6 @@ func FakeRevisionState(update, current string, collisionCount int32) RevisionSta
 		updateRevision:  update,
 		currentRevision: current,
 		collisionCount:  collisionCount,
-	}
-}
-
-type fakeGroupAndInstanceSliceAndRevisionState[
-	RG runtime.Group,
-	RI runtime.Instance,
-] struct {
-	GroupState[RG]
-	InstanceSliceState[RI]
-	RevisionState
-}
-
-func FakeGroupAndInstanceSliceAndRevisionState[
-	RG runtime.Group,
-	RI runtime.Instance,
-](
-	update string,
-	current string,
-	collisionCount int32,
-	g RG,
-	s ...RI,
-) GroupAndInstanceSliceAndRevisionState[RG, RI] {
-	return &fakeGroupAndInstanceSliceAndRevisionState[RG, RI]{
-		GroupState:         FakeGroupState(g),
-		InstanceSliceState: FakeInstanceSliceState(s),
-		RevisionState:      FakeRevisionState(update, current, collisionCount),
 	}
 }
 

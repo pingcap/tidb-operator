@@ -21,7 +21,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/utils/waiter"
 )
@@ -37,5 +36,5 @@ func (f *Framework) WaitForResourceManagerGroupReady(ctx context.Context, rmg *v
 		waiter.LongTaskTimeout,
 	))
 	f.Must(waiter.WaitForResourceManagersHealthy(ctx, f.Client, rmg, waiter.LongTaskTimeout))
-	f.Must(waiter.WaitForPodsReady(ctx, f.Client, runtime.FromResourceManagerGroup(rmg), waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsReady[scope.ResourceManagerGroup](ctx, f.Client, rmg, waiter.LongTaskTimeout))
 }

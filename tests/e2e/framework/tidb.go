@@ -44,7 +44,7 @@ func (f *Framework) WaitForTiDBGroupReady(ctx context.Context, dbg *v1alpha1.TiD
 		waiter.LongTaskTimeout,
 	))
 	f.Must(waiter.WaitForTiDBsHealthy(ctx, f.Client, dbg, waiter.LongTaskTimeout))
-	f.Must(waiter.WaitForPodsReady(ctx, f.Client, runtime.FromTiDBGroup(dbg), waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsReady[scope.TiDBGroup](ctx, f.Client, dbg, waiter.LongTaskTimeout))
 }
 
 func MustEvenlySpread[

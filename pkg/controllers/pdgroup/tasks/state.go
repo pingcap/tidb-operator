@@ -19,7 +19,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -46,20 +45,17 @@ type state struct {
 
 type State interface {
 	common.PDSliceStateInitializer
-	common.RevisionStateInitializer[*runtime.PDGroup]
+	common.RevisionStateInitializer[*v1alpha1.PDGroup]
 
 	common.PDGroupState
 	common.ClusterState
 	common.PDSliceState
 	common.RevisionState
 
-	common.GroupState[*runtime.PDGroup]
-
 	common.ContextClusterNewer[*v1alpha1.PDGroup]
 	common.ContextObjectNewer[*v1alpha1.PDGroup]
 	common.ContextSliceNewer[*v1alpha1.PDGroup, *v1alpha1.PD]
 
-	common.InstanceSliceState[*runtime.PD]
 	common.SliceState[*v1alpha1.PD]
 
 	common.StatusUpdater
@@ -101,10 +97,6 @@ func (s *state) PDGroup() *v1alpha1.PDGroup {
 	return s.pdg
 }
 
-func (s *state) Group() *runtime.PDGroup {
-	return runtime.FromPDGroup(s.pdg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
@@ -119,10 +111,6 @@ func (s *state) PDGroups() []*v1alpha1.PDGroup {
 
 func (s *state) TSOGroups() []*v1alpha1.TSOGroup {
 	return s.tsoGroups
-}
-
-func (s *state) Slice() []*runtime.PD {
-	return runtime.FromPDSlice(s.pds)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.PD {
@@ -168,8 +156,8 @@ func (s *state) PDSliceInitializer() common.PDSliceInitializer {
 		Initializer()
 }
 
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.PDGroup] {
-	return common.NewRevision[*runtime.PDGroup](
+func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.PDGroup] {
+	return common.NewRevision[scope.PDGroup](
 		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
 			s.updateRevision = update
 			s.currentRevision = current
@@ -181,11 +169,11 @@ func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.PDGrou
 		WithCollisionCount(common.Lazy[*int32](func() *int32 {
 			return s.pdg.Status.CollisionCount
 		})).
-		WithParent(common.Lazy[*runtime.PDGroup](func() *runtime.PDGroup {
+		WithParent(common.Lazy[*v1alpha1.PDGroup](func() *v1alpha1.PDGroup {
 			pdg := s.pdg.DeepCopy()
 			// always ignore bootstrapped field in spec
 			pdg.Spec.Bootstrapped = false
-			return runtime.FromPDGroup(pdg)
+			return pdg
 		})).
 		WithLabels(s.Labels()).
 		Initializer()

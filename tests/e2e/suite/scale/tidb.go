@@ -25,7 +25,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
@@ -128,7 +127,7 @@ var _ = ginkgo.Describe("Scale TiDB", label.TiDB, label.P0, label.Scale, func() 
 		// "scale out + rolling restart" path where spec.maxSurge should be honored.
 		action.MustScaleAndRollingRestart[scope.TiDBGroup](ctx, f, dbg, 5)
 
-		f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiDBGroup(dbg), *changeTime, waiter.LongTaskTimeout))
+		f.Must(waiter.WaitForPodsRecreated[scope.TiDBGroup](ctx, f.Client, dbg, *changeTime, waiter.LongTaskTimeout))
 		f.WaitForTiDBGroupReady(ctx, dbg)
 	})
 })
