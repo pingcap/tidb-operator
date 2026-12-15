@@ -102,9 +102,7 @@ func TestFetchOldVersion(t *testing.T) {
 	if err := lintHistory(repo, checkout); err != nil {
 		t.Fatal(err)
 	}
-	assertFetch("", first)
-	assertFetch("main", second)
-	t.Setenv("PULL_BASE_SHA", "")
+	// The shared fetch used by feature-log lint still defaults to main.
 	assertFetch("", second)
 	assertFetch(first, first)
 	assertFetch("v-test", first)
@@ -113,4 +111,11 @@ func TestFetchOldVersion(t *testing.T) {
 			t.Fatalf("failed fetch returned usable checkout: %q, %v", output, err)
 		}
 	}
+
+	// Only E2E defaults to the base selected by Prow.
+	script = filepath.Join(filepath.Dir(script), "e2e.sh")
+	assertFetch("", first)
+	assertFetch("main", second)
+	t.Setenv("PULL_BASE_SHA", "")
+	assertFetch("", second)
 }

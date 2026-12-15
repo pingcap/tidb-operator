@@ -22,6 +22,8 @@ ROOT=$(
     pwd -P
 )
 
+# Pin the upgrade baseline before vars.sh makes V_REPO_REF readonly.
+V_REPO_REF=${V_REPO_REF:-${PULL_BASE_SHA:-}}
 source $ROOT/hack/lib/vars.sh
 source $ROOT/hack/lib/kind.sh
 source $ROOT/hack/lib/image.sh
