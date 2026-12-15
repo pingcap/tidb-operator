@@ -36,7 +36,7 @@ import (
 func TestTaskFinalizerAdd(t *testing.T) {
 	cases := []struct {
 		desc          string
-		state         ObjectState[*v1alpha1.PD]
+		state         ScopedObjectState[scope.PD, *v1alpha1.PD]
 		unexpectedErr bool
 
 		expectedStatus task.Status
@@ -44,7 +44,7 @@ func TestTaskFinalizerAdd(t *testing.T) {
 	}{
 		{
 			desc: "no finalizer",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj[v1alpha1.PD]("aaa"),
 			),
 			expectedStatus: task.SComplete,
@@ -52,7 +52,7 @@ func TestTaskFinalizerAdd(t *testing.T) {
 		},
 		{
 			desc: "no finalizer and cannot call api",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj[v1alpha1.PD]("aaa"),
 			),
 			unexpectedErr:  true,
@@ -60,7 +60,7 @@ func TestTaskFinalizerAdd(t *testing.T) {
 		},
 		{
 			desc: "has another finalizer",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", func(obj *v1alpha1.PD) *v1alpha1.PD {
 					obj.SetFinalizers(append(obj.GetFinalizers(), "xxxx"))
 					return obj
@@ -74,7 +74,7 @@ func TestTaskFinalizerAdd(t *testing.T) {
 		},
 		{
 			desc: "already has the finalizer",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", fake.AddFinalizer[v1alpha1.PD]()),
 			),
 			expectedStatus: task.SComplete,
@@ -82,7 +82,7 @@ func TestTaskFinalizerAdd(t *testing.T) {
 		},
 		{
 			desc: "already has the finalizer and cannot call api",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", fake.AddFinalizer[v1alpha1.PD]()),
 			),
 			unexpectedErr:  true,
@@ -101,7 +101,7 @@ func TestTaskFinalizerAdd(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			res, done := task.RunTask(ctx, TaskFinalizerAdd[scope.PD](c.state, fc))
+			res, done := task.RunTask(ctx, TaskFinalizerAdd(c.state, fc))
 			assert.Equal(tt, c.expectedStatus, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)
 
@@ -117,37 +117,29 @@ func TestTaskFinalizerAdd(t *testing.T) {
 	}
 }
 
-type fakeGroupFinalizerDelState[
-	G client.Object,
-	I client.Object,
-] struct {
-	g  G
-	is []I
+type fakeGroupFinalizerDelState struct {
+	WithScope[scope.PDGroup]
+	g         *v1alpha1.PDGroup
+	instances []*v1alpha1.PD
 }
 
-func (s *fakeGroupFinalizerDelState[G, I]) Object() G {
+func (s *fakeGroupFinalizerDelState) Object() *v1alpha1.PDGroup {
 	return s.g
 }
 
-func (s *fakeGroupFinalizerDelState[G, I]) InstanceSlice() []I {
-	return s.is
+func (s *fakeGroupFinalizerDelState) InstanceSlice() []*v1alpha1.PD {
+	return s.instances
 }
 
-func newFakeGroupFinalizerDelState[
-	I client.Object,
-	G client.Object,
-](g G, is ...I) *fakeGroupFinalizerDelState[G, I] {
-	return &fakeGroupFinalizerDelState[G, I]{
-		g:  g,
-		is: is,
-	}
+func newFakeGroupFinalizerDelState(g *v1alpha1.PDGroup, instances ...*v1alpha1.PD) *fakeGroupFinalizerDelState {
+	return &fakeGroupFinalizerDelState{g: g, instances: instances}
 }
 
 func TestTaskGroupFinalizerDel(t *testing.T) {
 	now := metav1.Now()
 	cases := []struct {
 		desc          string
-		state         GroupFinalizerDelState[*v1alpha1.PDGroup, *v1alpha1.PD]
+		state         GroupFinalizerDelState[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD]
 		subresources  []client.Object
 		unexpectedErr bool
 
@@ -156,7 +148,7 @@ func TestTaskGroupFinalizerDel(t *testing.T) {
 	}{
 		{
 			desc: "no instances and no sub resources and no finalizer",
-			state: newFakeGroupFinalizerDelState[*v1alpha1.PD](
+			state: newFakeGroupFinalizerDelState(
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PDGroup](&now)),
 			),
 			expectedStatus: task.SComplete,
@@ -164,7 +156,7 @@ func TestTaskGroupFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "no instances and no sub resources",
-			state: newFakeGroupFinalizerDelState[*v1alpha1.PD](
+			state: newFakeGroupFinalizerDelState(
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PDGroup](&now), fake.AddFinalizer[v1alpha1.PDGroup]()),
 			),
 			expectedStatus: task.SComplete,
@@ -175,7 +167,7 @@ func TestTaskGroupFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "no instances and no sub resources but call api failed",
-			state: newFakeGroupFinalizerDelState[*v1alpha1.PD](
+			state: newFakeGroupFinalizerDelState(
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PDGroup](&now), fake.AddFinalizer[v1alpha1.PDGroup]()),
 			),
 			unexpectedErr: true,
@@ -184,7 +176,7 @@ func TestTaskGroupFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "no instances but has sub resources",
-			state: newFakeGroupFinalizerDelState[*v1alpha1.PD](
+			state: newFakeGroupFinalizerDelState(
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PDGroup](&now), fake.AddFinalizer[v1alpha1.PDGroup]()),
 			),
 			subresources: []client.Object{
@@ -201,7 +193,7 @@ func TestTaskGroupFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "no instances but has sub resources and call api failed",
-			state: newFakeGroupFinalizerDelState[*v1alpha1.PD](
+			state: newFakeGroupFinalizerDelState(
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PDGroup](&now), fake.AddFinalizer[v1alpha1.PDGroup]()),
 			),
 			subresources: []client.Object{
@@ -270,7 +262,7 @@ func TestTaskGroupFinalizerDel(t *testing.T) {
 			}
 			ctx := tt.Context()
 
-			res, done := task.RunTask(ctx, TaskGroupFinalizerDel[scope.PDGroup](c.state, fc))
+			res, done := task.RunTask(ctx, TaskGroupFinalizerDel(c.state, fc))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 
@@ -290,7 +282,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 	now := metav1.Now()
 	cases := []struct {
 		desc          string
-		state         ObjectState[*v1alpha1.PD]
+		state         ScopedObjectState[scope.PD, *v1alpha1.PD]
 		subresources  []client.Object
 		lister        SubresourceLister
 		unexpectedErr bool
@@ -300,7 +292,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 	}{
 		{
 			desc: "no subresources and no finalizer",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PD](&now)),
 			),
 			lister: NewSubresourceLister(
@@ -312,7 +304,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "no subresources but has finalizer",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PD](&now), fake.AddFinalizer[v1alpha1.PD]()),
 			),
 			lister: NewSubresourceLister(
@@ -327,7 +319,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "no subresources but call api failed",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PD](&now), fake.AddFinalizer[v1alpha1.PD]()),
 			),
 			lister: NewSubresourceLister(
@@ -339,7 +331,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "has pod subresource",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PD](&now), fake.AddFinalizer[v1alpha1.PD]()),
 			),
 			subresources: []client.Object{
@@ -359,7 +351,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "has configmap subresource",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PD](&now), fake.AddFinalizer[v1alpha1.PD]()),
 			),
 			subresources: []client.Object{
@@ -379,7 +371,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "has pvc subresource",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PD](&now), fake.AddFinalizer[v1alpha1.PD]()),
 			),
 			subresources: []client.Object{
@@ -398,7 +390,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "has multiple subresources",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PD](&now), fake.AddFinalizer[v1alpha1.PD]()),
 			),
 			subresources: []client.Object{
@@ -427,7 +419,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "has subresources and API call fails",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PD](&now), fake.AddFinalizer[v1alpha1.PD]()),
 			),
 			subresources: []client.Object{
@@ -446,7 +438,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 		},
 		{
 			desc: "empty lister",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("aaa", fake.DeleteTimestamp[v1alpha1.PD](&now), fake.AddFinalizer[v1alpha1.PD]()),
 			),
 			lister:         NewSubresourceLister(),
@@ -477,7 +469,7 @@ func TestTaskInstanceFinalizerDel(t *testing.T) {
 			}
 			ctx := tt.Context()
 
-			res, done := task.RunTask(ctx, TaskInstanceFinalizerDel[scope.PD](c.state, fc, c.lister))
+			res, done := task.RunTask(ctx, TaskInstanceFinalizerDel(c.state, fc, c.lister))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 

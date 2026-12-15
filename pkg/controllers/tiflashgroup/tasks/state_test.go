@@ -24,7 +24,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -95,14 +94,14 @@ func TestState(t *testing.T) {
 
 			s := NewState(c.key)
 			expected := c.expected.(*state)
-			expected.IFeatureGates = stateutil.NewFeatureGates[scope.TiFlashGroup](expected)
+			expected.IFeatureGates = stateutil.NewFeatureGates(expected)
 
 			ctx := context.Background()
 			res, done := task.RunTask(ctx, task.Block(
-				common.TaskContextObject[scope.TiFlashGroup](s, fc),
-				common.TaskContextCluster[scope.TiFlashGroup](s, fc),
-				common.TaskContextSlice[scope.TiFlashGroup](s, fc),
-				common.TaskRevision[scope.TiFlashGroup](s, fc),
+				common.TaskContextObject(s, fc),
+				common.TaskContextCluster(s, fc),
+				common.TaskContextSlice(s, fc),
+				common.TaskRevision(s, fc),
 			))
 			assert.Equal(tt, task.SComplete.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)

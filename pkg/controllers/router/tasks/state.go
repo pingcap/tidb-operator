@@ -25,6 +25,8 @@ import (
 )
 
 type state struct {
+	common.WithScope[scope.Router]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -41,25 +43,13 @@ type state struct {
 }
 
 type State interface {
-	common.ContextObjectNewer[*v1alpha1.Router]
-	common.ContextClusterNewer[*v1alpha1.Router]
-	common.ObjectState[*v1alpha1.Router]
-
-	common.ClusterState
-	common.PodState
-	common.PodStateUpdater
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.Router]
-
-	common.HealthyState
-
+	common.InstanceState[scope.Router, *v1alpha1.Router]
 	stateutil.IFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
 	s := &state{key: key}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.Router](s)
+	s.IFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

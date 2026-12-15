@@ -33,7 +33,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	pdapi "github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
@@ -557,7 +556,7 @@ func TestTaskPod(t *testing.T) {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
 			}
 			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](s)
+			s.IFeatureGates = stateutil.NewFeatureGates(s)
 
 			ctrl := gomock.NewController(tt)
 			if c.pdClientReady {

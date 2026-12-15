@@ -24,37 +24,38 @@ import (
 
 	v1alpha1 "github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	client "github.com/pingcap/tidb-operator/v2/pkg/client"
+	scope "github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	v1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	gomock "go.uber.org/mock/gomock"
 	v10 "k8s.io/api/core/v1"
 )
 
 // MockStatusPersister is a mock of StatusPersister interface.
-type MockStatusPersister[T client.Object] struct {
+type MockStatusPersister[S scope.Scheme, T client.Object] struct {
 	ctrl     *gomock.Controller
-	recorder *MockStatusPersisterMockRecorder[T]
+	recorder *MockStatusPersisterMockRecorder[S, T]
 	isgomock struct{}
 }
 
 // MockStatusPersisterMockRecorder is the mock recorder for MockStatusPersister.
-type MockStatusPersisterMockRecorder[T client.Object] struct {
-	mock *MockStatusPersister[T]
+type MockStatusPersisterMockRecorder[S scope.Scheme, T client.Object] struct {
+	mock *MockStatusPersister[S, T]
 }
 
 // NewMockStatusPersister creates a new mock instance.
-func NewMockStatusPersister[T client.Object](ctrl *gomock.Controller) *MockStatusPersister[T] {
-	mock := &MockStatusPersister[T]{ctrl: ctrl}
-	mock.recorder = &MockStatusPersisterMockRecorder[T]{mock}
+func NewMockStatusPersister[S scope.Scheme, T client.Object](ctrl *gomock.Controller) *MockStatusPersister[S, T] {
+	mock := &MockStatusPersister[S, T]{ctrl: ctrl}
+	mock.recorder = &MockStatusPersisterMockRecorder[S, T]{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockStatusPersister[T]) EXPECT() *MockStatusPersisterMockRecorder[T] {
+func (m *MockStatusPersister[S, T]) EXPECT() *MockStatusPersisterMockRecorder[S, T] {
 	return m.recorder
 }
 
 // IsStatusChanged mocks base method.
-func (m *MockStatusPersister[T]) IsStatusChanged() bool {
+func (m *MockStatusPersister[S, T]) IsStatusChanged() bool {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IsStatusChanged")
 	ret0, _ := ret[0].(bool)
@@ -62,13 +63,13 @@ func (m *MockStatusPersister[T]) IsStatusChanged() bool {
 }
 
 // IsStatusChanged indicates an expected call of IsStatusChanged.
-func (mr *MockStatusPersisterMockRecorder[T]) IsStatusChanged() *gomock.Call {
+func (mr *MockStatusPersisterMockRecorder[S, T]) IsStatusChanged() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsStatusChanged", reflect.TypeOf((*MockStatusPersister[T])(nil).IsStatusChanged))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsStatusChanged", reflect.TypeOf((*MockStatusPersister[S, T])(nil).IsStatusChanged))
 }
 
 // Object mocks base method.
-func (m *MockStatusPersister[T]) Object() T {
+func (m *MockStatusPersister[S, T]) Object() T {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Object")
 	ret0, _ := ret[0].(T)
@@ -76,37 +77,51 @@ func (m *MockStatusPersister[T]) Object() T {
 }
 
 // Object indicates an expected call of Object.
-func (mr *MockStatusPersisterMockRecorder[T]) Object() *gomock.Call {
+func (mr *MockStatusPersisterMockRecorder[S, T]) Object() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockStatusPersister[T])(nil).Object))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockStatusPersister[S, T])(nil).Object))
+}
+
+// Scope mocks base method.
+func (m *MockStatusPersister[S, T]) Scope() S {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scope")
+	ret0, _ := ret[0].(S)
+	return ret0
+}
+
+// Scope indicates an expected call of Scope.
+func (mr *MockStatusPersisterMockRecorder[S, T]) Scope() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scope", reflect.TypeOf((*MockStatusPersister[S, T])(nil).Scope))
 }
 
 // MockInstanceCondSuspendedUpdater is a mock of InstanceCondSuspendedUpdater interface.
-type MockInstanceCondSuspendedUpdater[T client.Object] struct {
+type MockInstanceCondSuspendedUpdater[S scope.Scheme, T client.Object] struct {
 	ctrl     *gomock.Controller
-	recorder *MockInstanceCondSuspendedUpdaterMockRecorder[T]
+	recorder *MockInstanceCondSuspendedUpdaterMockRecorder[S, T]
 	isgomock struct{}
 }
 
 // MockInstanceCondSuspendedUpdaterMockRecorder is the mock recorder for MockInstanceCondSuspendedUpdater.
-type MockInstanceCondSuspendedUpdaterMockRecorder[T client.Object] struct {
-	mock *MockInstanceCondSuspendedUpdater[T]
+type MockInstanceCondSuspendedUpdaterMockRecorder[S scope.Scheme, T client.Object] struct {
+	mock *MockInstanceCondSuspendedUpdater[S, T]
 }
 
 // NewMockInstanceCondSuspendedUpdater creates a new mock instance.
-func NewMockInstanceCondSuspendedUpdater[T client.Object](ctrl *gomock.Controller) *MockInstanceCondSuspendedUpdater[T] {
-	mock := &MockInstanceCondSuspendedUpdater[T]{ctrl: ctrl}
-	mock.recorder = &MockInstanceCondSuspendedUpdaterMockRecorder[T]{mock}
+func NewMockInstanceCondSuspendedUpdater[S scope.Scheme, T client.Object](ctrl *gomock.Controller) *MockInstanceCondSuspendedUpdater[S, T] {
+	mock := &MockInstanceCondSuspendedUpdater[S, T]{ctrl: ctrl}
+	mock.recorder = &MockInstanceCondSuspendedUpdaterMockRecorder[S, T]{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockInstanceCondSuspendedUpdater[T]) EXPECT() *MockInstanceCondSuspendedUpdaterMockRecorder[T] {
+func (m *MockInstanceCondSuspendedUpdater[S, T]) EXPECT() *MockInstanceCondSuspendedUpdaterMockRecorder[S, T] {
 	return m.recorder
 }
 
 // Cluster mocks base method.
-func (m *MockInstanceCondSuspendedUpdater[T]) Cluster() *v1alpha1.Cluster {
+func (m *MockInstanceCondSuspendedUpdater[S, T]) Cluster() *v1alpha1.Cluster {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Cluster")
 	ret0, _ := ret[0].(*v1alpha1.Cluster)
@@ -114,13 +129,13 @@ func (m *MockInstanceCondSuspendedUpdater[T]) Cluster() *v1alpha1.Cluster {
 }
 
 // Cluster indicates an expected call of Cluster.
-func (mr *MockInstanceCondSuspendedUpdaterMockRecorder[T]) Cluster() *gomock.Call {
+func (mr *MockInstanceCondSuspendedUpdaterMockRecorder[S, T]) Cluster() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cluster", reflect.TypeOf((*MockInstanceCondSuspendedUpdater[T])(nil).Cluster))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cluster", reflect.TypeOf((*MockInstanceCondSuspendedUpdater[S, T])(nil).Cluster))
 }
 
 // IsPodTerminating mocks base method.
-func (m *MockInstanceCondSuspendedUpdater[T]) IsPodTerminating() bool {
+func (m *MockInstanceCondSuspendedUpdater[S, T]) IsPodTerminating() bool {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IsPodTerminating")
 	ret0, _ := ret[0].(bool)
@@ -128,13 +143,13 @@ func (m *MockInstanceCondSuspendedUpdater[T]) IsPodTerminating() bool {
 }
 
 // IsPodTerminating indicates an expected call of IsPodTerminating.
-func (mr *MockInstanceCondSuspendedUpdaterMockRecorder[T]) IsPodTerminating() *gomock.Call {
+func (mr *MockInstanceCondSuspendedUpdaterMockRecorder[S, T]) IsPodTerminating() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsPodTerminating", reflect.TypeOf((*MockInstanceCondSuspendedUpdater[T])(nil).IsPodTerminating))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsPodTerminating", reflect.TypeOf((*MockInstanceCondSuspendedUpdater[S, T])(nil).IsPodTerminating))
 }
 
 // Object mocks base method.
-func (m *MockInstanceCondSuspendedUpdater[T]) Object() T {
+func (m *MockInstanceCondSuspendedUpdater[S, T]) Object() T {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Object")
 	ret0, _ := ret[0].(T)
@@ -142,13 +157,13 @@ func (m *MockInstanceCondSuspendedUpdater[T]) Object() T {
 }
 
 // Object indicates an expected call of Object.
-func (mr *MockInstanceCondSuspendedUpdaterMockRecorder[T]) Object() *gomock.Call {
+func (mr *MockInstanceCondSuspendedUpdaterMockRecorder[S, T]) Object() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockInstanceCondSuspendedUpdater[T])(nil).Object))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockInstanceCondSuspendedUpdater[S, T])(nil).Object))
 }
 
 // Pod mocks base method.
-func (m *MockInstanceCondSuspendedUpdater[T]) Pod() *v10.Pod {
+func (m *MockInstanceCondSuspendedUpdater[S, T]) Pod() *v10.Pod {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Pod")
 	ret0, _ := ret[0].(*v10.Pod)
@@ -156,49 +171,63 @@ func (m *MockInstanceCondSuspendedUpdater[T]) Pod() *v10.Pod {
 }
 
 // Pod indicates an expected call of Pod.
-func (mr *MockInstanceCondSuspendedUpdaterMockRecorder[T]) Pod() *gomock.Call {
+func (mr *MockInstanceCondSuspendedUpdaterMockRecorder[S, T]) Pod() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Pod", reflect.TypeOf((*MockInstanceCondSuspendedUpdater[T])(nil).Pod))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Pod", reflect.TypeOf((*MockInstanceCondSuspendedUpdater[S, T])(nil).Pod))
+}
+
+// Scope mocks base method.
+func (m *MockInstanceCondSuspendedUpdater[S, T]) Scope() S {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scope")
+	ret0, _ := ret[0].(S)
+	return ret0
+}
+
+// Scope indicates an expected call of Scope.
+func (mr *MockInstanceCondSuspendedUpdaterMockRecorder[S, T]) Scope() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scope", reflect.TypeOf((*MockInstanceCondSuspendedUpdater[S, T])(nil).Scope))
 }
 
 // SetStatusChanged mocks base method.
-func (m *MockInstanceCondSuspendedUpdater[T]) SetStatusChanged() {
+func (m *MockInstanceCondSuspendedUpdater[S, T]) SetStatusChanged() {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "SetStatusChanged")
 }
 
 // SetStatusChanged indicates an expected call of SetStatusChanged.
-func (mr *MockInstanceCondSuspendedUpdaterMockRecorder[T]) SetStatusChanged() *gomock.Call {
+func (mr *MockInstanceCondSuspendedUpdaterMockRecorder[S, T]) SetStatusChanged() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockInstanceCondSuspendedUpdater[T])(nil).SetStatusChanged))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockInstanceCondSuspendedUpdater[S, T])(nil).SetStatusChanged))
 }
 
 // MockInstanceCondReadyUpdater is a mock of InstanceCondReadyUpdater interface.
-type MockInstanceCondReadyUpdater[T client.Object] struct {
+type MockInstanceCondReadyUpdater[S scope.Scheme, T client.Object] struct {
 	ctrl     *gomock.Controller
-	recorder *MockInstanceCondReadyUpdaterMockRecorder[T]
+	recorder *MockInstanceCondReadyUpdaterMockRecorder[S, T]
 	isgomock struct{}
 }
 
 // MockInstanceCondReadyUpdaterMockRecorder is the mock recorder for MockInstanceCondReadyUpdater.
-type MockInstanceCondReadyUpdaterMockRecorder[T client.Object] struct {
-	mock *MockInstanceCondReadyUpdater[T]
+type MockInstanceCondReadyUpdaterMockRecorder[S scope.Scheme, T client.Object] struct {
+	mock *MockInstanceCondReadyUpdater[S, T]
 }
 
 // NewMockInstanceCondReadyUpdater creates a new mock instance.
-func NewMockInstanceCondReadyUpdater[T client.Object](ctrl *gomock.Controller) *MockInstanceCondReadyUpdater[T] {
-	mock := &MockInstanceCondReadyUpdater[T]{ctrl: ctrl}
-	mock.recorder = &MockInstanceCondReadyUpdaterMockRecorder[T]{mock}
+func NewMockInstanceCondReadyUpdater[S scope.Scheme, T client.Object](ctrl *gomock.Controller) *MockInstanceCondReadyUpdater[S, T] {
+	mock := &MockInstanceCondReadyUpdater[S, T]{ctrl: ctrl}
+	mock.recorder = &MockInstanceCondReadyUpdaterMockRecorder[S, T]{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockInstanceCondReadyUpdater[T]) EXPECT() *MockInstanceCondReadyUpdaterMockRecorder[T] {
+func (m *MockInstanceCondReadyUpdater[S, T]) EXPECT() *MockInstanceCondReadyUpdaterMockRecorder[S, T] {
 	return m.recorder
 }
 
 // IsHealthy mocks base method.
-func (m *MockInstanceCondReadyUpdater[T]) IsHealthy() bool {
+func (m *MockInstanceCondReadyUpdater[S, T]) IsHealthy() bool {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IsHealthy")
 	ret0, _ := ret[0].(bool)
@@ -206,13 +235,13 @@ func (m *MockInstanceCondReadyUpdater[T]) IsHealthy() bool {
 }
 
 // IsHealthy indicates an expected call of IsHealthy.
-func (mr *MockInstanceCondReadyUpdaterMockRecorder[T]) IsHealthy() *gomock.Call {
+func (mr *MockInstanceCondReadyUpdaterMockRecorder[S, T]) IsHealthy() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsHealthy", reflect.TypeOf((*MockInstanceCondReadyUpdater[T])(nil).IsHealthy))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsHealthy", reflect.TypeOf((*MockInstanceCondReadyUpdater[S, T])(nil).IsHealthy))
 }
 
 // IsPodTerminating mocks base method.
-func (m *MockInstanceCondReadyUpdater[T]) IsPodTerminating() bool {
+func (m *MockInstanceCondReadyUpdater[S, T]) IsPodTerminating() bool {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IsPodTerminating")
 	ret0, _ := ret[0].(bool)
@@ -220,13 +249,13 @@ func (m *MockInstanceCondReadyUpdater[T]) IsPodTerminating() bool {
 }
 
 // IsPodTerminating indicates an expected call of IsPodTerminating.
-func (mr *MockInstanceCondReadyUpdaterMockRecorder[T]) IsPodTerminating() *gomock.Call {
+func (mr *MockInstanceCondReadyUpdaterMockRecorder[S, T]) IsPodTerminating() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsPodTerminating", reflect.TypeOf((*MockInstanceCondReadyUpdater[T])(nil).IsPodTerminating))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsPodTerminating", reflect.TypeOf((*MockInstanceCondReadyUpdater[S, T])(nil).IsPodTerminating))
 }
 
 // Object mocks base method.
-func (m *MockInstanceCondReadyUpdater[T]) Object() T {
+func (m *MockInstanceCondReadyUpdater[S, T]) Object() T {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Object")
 	ret0, _ := ret[0].(T)
@@ -234,13 +263,13 @@ func (m *MockInstanceCondReadyUpdater[T]) Object() T {
 }
 
 // Object indicates an expected call of Object.
-func (mr *MockInstanceCondReadyUpdaterMockRecorder[T]) Object() *gomock.Call {
+func (mr *MockInstanceCondReadyUpdaterMockRecorder[S, T]) Object() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockInstanceCondReadyUpdater[T])(nil).Object))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockInstanceCondReadyUpdater[S, T])(nil).Object))
 }
 
 // Pod mocks base method.
-func (m *MockInstanceCondReadyUpdater[T]) Pod() *v10.Pod {
+func (m *MockInstanceCondReadyUpdater[S, T]) Pod() *v10.Pod {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Pod")
 	ret0, _ := ret[0].(*v10.Pod)
@@ -248,49 +277,63 @@ func (m *MockInstanceCondReadyUpdater[T]) Pod() *v10.Pod {
 }
 
 // Pod indicates an expected call of Pod.
-func (mr *MockInstanceCondReadyUpdaterMockRecorder[T]) Pod() *gomock.Call {
+func (mr *MockInstanceCondReadyUpdaterMockRecorder[S, T]) Pod() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Pod", reflect.TypeOf((*MockInstanceCondReadyUpdater[T])(nil).Pod))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Pod", reflect.TypeOf((*MockInstanceCondReadyUpdater[S, T])(nil).Pod))
+}
+
+// Scope mocks base method.
+func (m *MockInstanceCondReadyUpdater[S, T]) Scope() S {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scope")
+	ret0, _ := ret[0].(S)
+	return ret0
+}
+
+// Scope indicates an expected call of Scope.
+func (mr *MockInstanceCondReadyUpdaterMockRecorder[S, T]) Scope() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scope", reflect.TypeOf((*MockInstanceCondReadyUpdater[S, T])(nil).Scope))
 }
 
 // SetStatusChanged mocks base method.
-func (m *MockInstanceCondReadyUpdater[T]) SetStatusChanged() {
+func (m *MockInstanceCondReadyUpdater[S, T]) SetStatusChanged() {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "SetStatusChanged")
 }
 
 // SetStatusChanged indicates an expected call of SetStatusChanged.
-func (mr *MockInstanceCondReadyUpdaterMockRecorder[T]) SetStatusChanged() *gomock.Call {
+func (mr *MockInstanceCondReadyUpdaterMockRecorder[S, T]) SetStatusChanged() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockInstanceCondReadyUpdater[T])(nil).SetStatusChanged))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockInstanceCondReadyUpdater[S, T])(nil).SetStatusChanged))
 }
 
 // MockInstanceCondSyncedUpdater is a mock of InstanceCondSyncedUpdater interface.
-type MockInstanceCondSyncedUpdater[T client.Object] struct {
+type MockInstanceCondSyncedUpdater[S scope.Scheme, T client.Object] struct {
 	ctrl     *gomock.Controller
-	recorder *MockInstanceCondSyncedUpdaterMockRecorder[T]
+	recorder *MockInstanceCondSyncedUpdaterMockRecorder[S, T]
 	isgomock struct{}
 }
 
 // MockInstanceCondSyncedUpdaterMockRecorder is the mock recorder for MockInstanceCondSyncedUpdater.
-type MockInstanceCondSyncedUpdaterMockRecorder[T client.Object] struct {
-	mock *MockInstanceCondSyncedUpdater[T]
+type MockInstanceCondSyncedUpdaterMockRecorder[S scope.Scheme, T client.Object] struct {
+	mock *MockInstanceCondSyncedUpdater[S, T]
 }
 
 // NewMockInstanceCondSyncedUpdater creates a new mock instance.
-func NewMockInstanceCondSyncedUpdater[T client.Object](ctrl *gomock.Controller) *MockInstanceCondSyncedUpdater[T] {
-	mock := &MockInstanceCondSyncedUpdater[T]{ctrl: ctrl}
-	mock.recorder = &MockInstanceCondSyncedUpdaterMockRecorder[T]{mock}
+func NewMockInstanceCondSyncedUpdater[S scope.Scheme, T client.Object](ctrl *gomock.Controller) *MockInstanceCondSyncedUpdater[S, T] {
+	mock := &MockInstanceCondSyncedUpdater[S, T]{ctrl: ctrl}
+	mock.recorder = &MockInstanceCondSyncedUpdaterMockRecorder[S, T]{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockInstanceCondSyncedUpdater[T]) EXPECT() *MockInstanceCondSyncedUpdaterMockRecorder[T] {
+func (m *MockInstanceCondSyncedUpdater[S, T]) EXPECT() *MockInstanceCondSyncedUpdaterMockRecorder[S, T] {
 	return m.recorder
 }
 
 // Cluster mocks base method.
-func (m *MockInstanceCondSyncedUpdater[T]) Cluster() *v1alpha1.Cluster {
+func (m *MockInstanceCondSyncedUpdater[S, T]) Cluster() *v1alpha1.Cluster {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Cluster")
 	ret0, _ := ret[0].(*v1alpha1.Cluster)
@@ -298,13 +341,13 @@ func (m *MockInstanceCondSyncedUpdater[T]) Cluster() *v1alpha1.Cluster {
 }
 
 // Cluster indicates an expected call of Cluster.
-func (mr *MockInstanceCondSyncedUpdaterMockRecorder[T]) Cluster() *gomock.Call {
+func (mr *MockInstanceCondSyncedUpdaterMockRecorder[S, T]) Cluster() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cluster", reflect.TypeOf((*MockInstanceCondSyncedUpdater[T])(nil).Cluster))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cluster", reflect.TypeOf((*MockInstanceCondSyncedUpdater[S, T])(nil).Cluster))
 }
 
 // IsPodTerminating mocks base method.
-func (m *MockInstanceCondSyncedUpdater[T]) IsPodTerminating() bool {
+func (m *MockInstanceCondSyncedUpdater[S, T]) IsPodTerminating() bool {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IsPodTerminating")
 	ret0, _ := ret[0].(bool)
@@ -312,13 +355,13 @@ func (m *MockInstanceCondSyncedUpdater[T]) IsPodTerminating() bool {
 }
 
 // IsPodTerminating indicates an expected call of IsPodTerminating.
-func (mr *MockInstanceCondSyncedUpdaterMockRecorder[T]) IsPodTerminating() *gomock.Call {
+func (mr *MockInstanceCondSyncedUpdaterMockRecorder[S, T]) IsPodTerminating() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsPodTerminating", reflect.TypeOf((*MockInstanceCondSyncedUpdater[T])(nil).IsPodTerminating))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsPodTerminating", reflect.TypeOf((*MockInstanceCondSyncedUpdater[S, T])(nil).IsPodTerminating))
 }
 
 // Object mocks base method.
-func (m *MockInstanceCondSyncedUpdater[T]) Object() T {
+func (m *MockInstanceCondSyncedUpdater[S, T]) Object() T {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Object")
 	ret0, _ := ret[0].(T)
@@ -326,13 +369,13 @@ func (m *MockInstanceCondSyncedUpdater[T]) Object() T {
 }
 
 // Object indicates an expected call of Object.
-func (mr *MockInstanceCondSyncedUpdaterMockRecorder[T]) Object() *gomock.Call {
+func (mr *MockInstanceCondSyncedUpdaterMockRecorder[S, T]) Object() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockInstanceCondSyncedUpdater[T])(nil).Object))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockInstanceCondSyncedUpdater[S, T])(nil).Object))
 }
 
 // Pod mocks base method.
-func (m *MockInstanceCondSyncedUpdater[T]) Pod() *v10.Pod {
+func (m *MockInstanceCondSyncedUpdater[S, T]) Pod() *v10.Pod {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Pod")
 	ret0, _ := ret[0].(*v10.Pod)
@@ -340,49 +383,63 @@ func (m *MockInstanceCondSyncedUpdater[T]) Pod() *v10.Pod {
 }
 
 // Pod indicates an expected call of Pod.
-func (mr *MockInstanceCondSyncedUpdaterMockRecorder[T]) Pod() *gomock.Call {
+func (mr *MockInstanceCondSyncedUpdaterMockRecorder[S, T]) Pod() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Pod", reflect.TypeOf((*MockInstanceCondSyncedUpdater[T])(nil).Pod))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Pod", reflect.TypeOf((*MockInstanceCondSyncedUpdater[S, T])(nil).Pod))
+}
+
+// Scope mocks base method.
+func (m *MockInstanceCondSyncedUpdater[S, T]) Scope() S {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scope")
+	ret0, _ := ret[0].(S)
+	return ret0
+}
+
+// Scope indicates an expected call of Scope.
+func (mr *MockInstanceCondSyncedUpdaterMockRecorder[S, T]) Scope() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scope", reflect.TypeOf((*MockInstanceCondSyncedUpdater[S, T])(nil).Scope))
 }
 
 // SetStatusChanged mocks base method.
-func (m *MockInstanceCondSyncedUpdater[T]) SetStatusChanged() {
+func (m *MockInstanceCondSyncedUpdater[S, T]) SetStatusChanged() {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "SetStatusChanged")
 }
 
 // SetStatusChanged indicates an expected call of SetStatusChanged.
-func (mr *MockInstanceCondSyncedUpdaterMockRecorder[T]) SetStatusChanged() *gomock.Call {
+func (mr *MockInstanceCondSyncedUpdaterMockRecorder[S, T]) SetStatusChanged() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockInstanceCondSyncedUpdater[T])(nil).SetStatusChanged))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockInstanceCondSyncedUpdater[S, T])(nil).SetStatusChanged))
 }
 
 // MockInstanceCondOfflineUpdater is a mock of InstanceCondOfflineUpdater interface.
-type MockInstanceCondOfflineUpdater[T client.Object] struct {
+type MockInstanceCondOfflineUpdater[S scope.Scheme, T client.Object] struct {
 	ctrl     *gomock.Controller
-	recorder *MockInstanceCondOfflineUpdaterMockRecorder[T]
+	recorder *MockInstanceCondOfflineUpdaterMockRecorder[S, T]
 	isgomock struct{}
 }
 
 // MockInstanceCondOfflineUpdaterMockRecorder is the mock recorder for MockInstanceCondOfflineUpdater.
-type MockInstanceCondOfflineUpdaterMockRecorder[T client.Object] struct {
-	mock *MockInstanceCondOfflineUpdater[T]
+type MockInstanceCondOfflineUpdaterMockRecorder[S scope.Scheme, T client.Object] struct {
+	mock *MockInstanceCondOfflineUpdater[S, T]
 }
 
 // NewMockInstanceCondOfflineUpdater creates a new mock instance.
-func NewMockInstanceCondOfflineUpdater[T client.Object](ctrl *gomock.Controller) *MockInstanceCondOfflineUpdater[T] {
-	mock := &MockInstanceCondOfflineUpdater[T]{ctrl: ctrl}
-	mock.recorder = &MockInstanceCondOfflineUpdaterMockRecorder[T]{mock}
+func NewMockInstanceCondOfflineUpdater[S scope.Scheme, T client.Object](ctrl *gomock.Controller) *MockInstanceCondOfflineUpdater[S, T] {
+	mock := &MockInstanceCondOfflineUpdater[S, T]{ctrl: ctrl}
+	mock.recorder = &MockInstanceCondOfflineUpdaterMockRecorder[S, T]{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockInstanceCondOfflineUpdater[T]) EXPECT() *MockInstanceCondOfflineUpdaterMockRecorder[T] {
+func (m *MockInstanceCondOfflineUpdater[S, T]) EXPECT() *MockInstanceCondOfflineUpdaterMockRecorder[S, T] {
 	return m.recorder
 }
 
 // GetLeaderCount mocks base method.
-func (m *MockInstanceCondOfflineUpdater[T]) GetLeaderCount() int {
+func (m *MockInstanceCondOfflineUpdater[S, T]) GetLeaderCount() int {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetLeaderCount")
 	ret0, _ := ret[0].(int)
@@ -390,13 +447,13 @@ func (m *MockInstanceCondOfflineUpdater[T]) GetLeaderCount() int {
 }
 
 // GetLeaderCount indicates an expected call of GetLeaderCount.
-func (mr *MockInstanceCondOfflineUpdaterMockRecorder[T]) GetLeaderCount() *gomock.Call {
+func (mr *MockInstanceCondOfflineUpdaterMockRecorder[S, T]) GetLeaderCount() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLeaderCount", reflect.TypeOf((*MockInstanceCondOfflineUpdater[T])(nil).GetLeaderCount))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLeaderCount", reflect.TypeOf((*MockInstanceCondOfflineUpdater[S, T])(nil).GetLeaderCount))
 }
 
 // GetRegionCount mocks base method.
-func (m *MockInstanceCondOfflineUpdater[T]) GetRegionCount() int {
+func (m *MockInstanceCondOfflineUpdater[S, T]) GetRegionCount() int {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetRegionCount")
 	ret0, _ := ret[0].(int)
@@ -404,13 +461,13 @@ func (m *MockInstanceCondOfflineUpdater[T]) GetRegionCount() int {
 }
 
 // GetRegionCount indicates an expected call of GetRegionCount.
-func (mr *MockInstanceCondOfflineUpdaterMockRecorder[T]) GetRegionCount() *gomock.Call {
+func (mr *MockInstanceCondOfflineUpdaterMockRecorder[S, T]) GetRegionCount() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetRegionCount", reflect.TypeOf((*MockInstanceCondOfflineUpdater[T])(nil).GetRegionCount))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetRegionCount", reflect.TypeOf((*MockInstanceCondOfflineUpdater[S, T])(nil).GetRegionCount))
 }
 
 // GetStoreState mocks base method.
-func (m *MockInstanceCondOfflineUpdater[T]) GetStoreState() v1.NodeState {
+func (m *MockInstanceCondOfflineUpdater[S, T]) GetStoreState() v1.NodeState {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetStoreState")
 	ret0, _ := ret[0].(v1.NodeState)
@@ -418,13 +475,13 @@ func (m *MockInstanceCondOfflineUpdater[T]) GetStoreState() v1.NodeState {
 }
 
 // GetStoreState indicates an expected call of GetStoreState.
-func (mr *MockInstanceCondOfflineUpdaterMockRecorder[T]) GetStoreState() *gomock.Call {
+func (mr *MockInstanceCondOfflineUpdaterMockRecorder[S, T]) GetStoreState() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetStoreState", reflect.TypeOf((*MockInstanceCondOfflineUpdater[T])(nil).GetStoreState))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetStoreState", reflect.TypeOf((*MockInstanceCondOfflineUpdater[S, T])(nil).GetStoreState))
 }
 
 // IsStoreBusy mocks base method.
-func (m *MockInstanceCondOfflineUpdater[T]) IsStoreBusy() bool {
+func (m *MockInstanceCondOfflineUpdater[S, T]) IsStoreBusy() bool {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IsStoreBusy")
 	ret0, _ := ret[0].(bool)
@@ -432,13 +489,13 @@ func (m *MockInstanceCondOfflineUpdater[T]) IsStoreBusy() bool {
 }
 
 // IsStoreBusy indicates an expected call of IsStoreBusy.
-func (mr *MockInstanceCondOfflineUpdaterMockRecorder[T]) IsStoreBusy() *gomock.Call {
+func (mr *MockInstanceCondOfflineUpdaterMockRecorder[S, T]) IsStoreBusy() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsStoreBusy", reflect.TypeOf((*MockInstanceCondOfflineUpdater[T])(nil).IsStoreBusy))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsStoreBusy", reflect.TypeOf((*MockInstanceCondOfflineUpdater[S, T])(nil).IsStoreBusy))
 }
 
 // IsStoreUp mocks base method.
-func (m *MockInstanceCondOfflineUpdater[T]) IsStoreUp() bool {
+func (m *MockInstanceCondOfflineUpdater[S, T]) IsStoreUp() bool {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IsStoreUp")
 	ret0, _ := ret[0].(bool)
@@ -446,13 +503,13 @@ func (m *MockInstanceCondOfflineUpdater[T]) IsStoreUp() bool {
 }
 
 // IsStoreUp indicates an expected call of IsStoreUp.
-func (mr *MockInstanceCondOfflineUpdaterMockRecorder[T]) IsStoreUp() *gomock.Call {
+func (mr *MockInstanceCondOfflineUpdaterMockRecorder[S, T]) IsStoreUp() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsStoreUp", reflect.TypeOf((*MockInstanceCondOfflineUpdater[T])(nil).IsStoreUp))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsStoreUp", reflect.TypeOf((*MockInstanceCondOfflineUpdater[S, T])(nil).IsStoreUp))
 }
 
 // Object mocks base method.
-func (m *MockInstanceCondOfflineUpdater[T]) Object() T {
+func (m *MockInstanceCondOfflineUpdater[S, T]) Object() T {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Object")
 	ret0, _ := ret[0].(T)
@@ -460,49 +517,63 @@ func (m *MockInstanceCondOfflineUpdater[T]) Object() T {
 }
 
 // Object indicates an expected call of Object.
-func (mr *MockInstanceCondOfflineUpdaterMockRecorder[T]) Object() *gomock.Call {
+func (mr *MockInstanceCondOfflineUpdaterMockRecorder[S, T]) Object() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockInstanceCondOfflineUpdater[T])(nil).Object))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockInstanceCondOfflineUpdater[S, T])(nil).Object))
+}
+
+// Scope mocks base method.
+func (m *MockInstanceCondOfflineUpdater[S, T]) Scope() S {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scope")
+	ret0, _ := ret[0].(S)
+	return ret0
+}
+
+// Scope indicates an expected call of Scope.
+func (mr *MockInstanceCondOfflineUpdaterMockRecorder[S, T]) Scope() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scope", reflect.TypeOf((*MockInstanceCondOfflineUpdater[S, T])(nil).Scope))
 }
 
 // SetStatusChanged mocks base method.
-func (m *MockInstanceCondOfflineUpdater[T]) SetStatusChanged() {
+func (m *MockInstanceCondOfflineUpdater[S, T]) SetStatusChanged() {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "SetStatusChanged")
 }
 
 // SetStatusChanged indicates an expected call of SetStatusChanged.
-func (mr *MockInstanceCondOfflineUpdaterMockRecorder[T]) SetStatusChanged() *gomock.Call {
+func (mr *MockInstanceCondOfflineUpdaterMockRecorder[S, T]) SetStatusChanged() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockInstanceCondOfflineUpdater[T])(nil).SetStatusChanged))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockInstanceCondOfflineUpdater[S, T])(nil).SetStatusChanged))
 }
 
 // MockGroupCondSuspendedUpdater is a mock of GroupCondSuspendedUpdater interface.
-type MockGroupCondSuspendedUpdater[G client.Object, I client.Object] struct {
+type MockGroupCondSuspendedUpdater[S scope.Scheme, G client.Object, I client.Object] struct {
 	ctrl     *gomock.Controller
-	recorder *MockGroupCondSuspendedUpdaterMockRecorder[G, I]
+	recorder *MockGroupCondSuspendedUpdaterMockRecorder[S, G, I]
 	isgomock struct{}
 }
 
 // MockGroupCondSuspendedUpdaterMockRecorder is the mock recorder for MockGroupCondSuspendedUpdater.
-type MockGroupCondSuspendedUpdaterMockRecorder[G client.Object, I client.Object] struct {
-	mock *MockGroupCondSuspendedUpdater[G, I]
+type MockGroupCondSuspendedUpdaterMockRecorder[S scope.Scheme, G client.Object, I client.Object] struct {
+	mock *MockGroupCondSuspendedUpdater[S, G, I]
 }
 
 // NewMockGroupCondSuspendedUpdater creates a new mock instance.
-func NewMockGroupCondSuspendedUpdater[G client.Object, I client.Object](ctrl *gomock.Controller) *MockGroupCondSuspendedUpdater[G, I] {
-	mock := &MockGroupCondSuspendedUpdater[G, I]{ctrl: ctrl}
-	mock.recorder = &MockGroupCondSuspendedUpdaterMockRecorder[G, I]{mock}
+func NewMockGroupCondSuspendedUpdater[S scope.Scheme, G client.Object, I client.Object](ctrl *gomock.Controller) *MockGroupCondSuspendedUpdater[S, G, I] {
+	mock := &MockGroupCondSuspendedUpdater[S, G, I]{ctrl: ctrl}
+	mock.recorder = &MockGroupCondSuspendedUpdaterMockRecorder[S, G, I]{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockGroupCondSuspendedUpdater[G, I]) EXPECT() *MockGroupCondSuspendedUpdaterMockRecorder[G, I] {
+func (m *MockGroupCondSuspendedUpdater[S, G, I]) EXPECT() *MockGroupCondSuspendedUpdaterMockRecorder[S, G, I] {
 	return m.recorder
 }
 
 // Cluster mocks base method.
-func (m *MockGroupCondSuspendedUpdater[G, I]) Cluster() *v1alpha1.Cluster {
+func (m *MockGroupCondSuspendedUpdater[S, G, I]) Cluster() *v1alpha1.Cluster {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Cluster")
 	ret0, _ := ret[0].(*v1alpha1.Cluster)
@@ -510,13 +581,13 @@ func (m *MockGroupCondSuspendedUpdater[G, I]) Cluster() *v1alpha1.Cluster {
 }
 
 // Cluster indicates an expected call of Cluster.
-func (mr *MockGroupCondSuspendedUpdaterMockRecorder[G, I]) Cluster() *gomock.Call {
+func (mr *MockGroupCondSuspendedUpdaterMockRecorder[S, G, I]) Cluster() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cluster", reflect.TypeOf((*MockGroupCondSuspendedUpdater[G, I])(nil).Cluster))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cluster", reflect.TypeOf((*MockGroupCondSuspendedUpdater[S, G, I])(nil).Cluster))
 }
 
 // InstanceSlice mocks base method.
-func (m *MockGroupCondSuspendedUpdater[G, I]) InstanceSlice() []I {
+func (m *MockGroupCondSuspendedUpdater[S, G, I]) InstanceSlice() []I {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "InstanceSlice")
 	ret0, _ := ret[0].([]I)
@@ -524,13 +595,13 @@ func (m *MockGroupCondSuspendedUpdater[G, I]) InstanceSlice() []I {
 }
 
 // InstanceSlice indicates an expected call of InstanceSlice.
-func (mr *MockGroupCondSuspendedUpdaterMockRecorder[G, I]) InstanceSlice() *gomock.Call {
+func (mr *MockGroupCondSuspendedUpdaterMockRecorder[S, G, I]) InstanceSlice() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InstanceSlice", reflect.TypeOf((*MockGroupCondSuspendedUpdater[G, I])(nil).InstanceSlice))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InstanceSlice", reflect.TypeOf((*MockGroupCondSuspendedUpdater[S, G, I])(nil).InstanceSlice))
 }
 
 // Object mocks base method.
-func (m *MockGroupCondSuspendedUpdater[G, I]) Object() G {
+func (m *MockGroupCondSuspendedUpdater[S, G, I]) Object() G {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Object")
 	ret0, _ := ret[0].(G)
@@ -538,49 +609,63 @@ func (m *MockGroupCondSuspendedUpdater[G, I]) Object() G {
 }
 
 // Object indicates an expected call of Object.
-func (mr *MockGroupCondSuspendedUpdaterMockRecorder[G, I]) Object() *gomock.Call {
+func (mr *MockGroupCondSuspendedUpdaterMockRecorder[S, G, I]) Object() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockGroupCondSuspendedUpdater[G, I])(nil).Object))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockGroupCondSuspendedUpdater[S, G, I])(nil).Object))
+}
+
+// Scope mocks base method.
+func (m *MockGroupCondSuspendedUpdater[S, G, I]) Scope() S {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scope")
+	ret0, _ := ret[0].(S)
+	return ret0
+}
+
+// Scope indicates an expected call of Scope.
+func (mr *MockGroupCondSuspendedUpdaterMockRecorder[S, G, I]) Scope() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scope", reflect.TypeOf((*MockGroupCondSuspendedUpdater[S, G, I])(nil).Scope))
 }
 
 // SetStatusChanged mocks base method.
-func (m *MockGroupCondSuspendedUpdater[G, I]) SetStatusChanged() {
+func (m *MockGroupCondSuspendedUpdater[S, G, I]) SetStatusChanged() {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "SetStatusChanged")
 }
 
 // SetStatusChanged indicates an expected call of SetStatusChanged.
-func (mr *MockGroupCondSuspendedUpdaterMockRecorder[G, I]) SetStatusChanged() *gomock.Call {
+func (mr *MockGroupCondSuspendedUpdaterMockRecorder[S, G, I]) SetStatusChanged() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockGroupCondSuspendedUpdater[G, I])(nil).SetStatusChanged))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockGroupCondSuspendedUpdater[S, G, I])(nil).SetStatusChanged))
 }
 
 // MockGroupCondReadyUpdater is a mock of GroupCondReadyUpdater interface.
-type MockGroupCondReadyUpdater[G client.Object, I client.Object] struct {
+type MockGroupCondReadyUpdater[S scope.Scheme, G client.Object, I client.Object] struct {
 	ctrl     *gomock.Controller
-	recorder *MockGroupCondReadyUpdaterMockRecorder[G, I]
+	recorder *MockGroupCondReadyUpdaterMockRecorder[S, G, I]
 	isgomock struct{}
 }
 
 // MockGroupCondReadyUpdaterMockRecorder is the mock recorder for MockGroupCondReadyUpdater.
-type MockGroupCondReadyUpdaterMockRecorder[G client.Object, I client.Object] struct {
-	mock *MockGroupCondReadyUpdater[G, I]
+type MockGroupCondReadyUpdaterMockRecorder[S scope.Scheme, G client.Object, I client.Object] struct {
+	mock *MockGroupCondReadyUpdater[S, G, I]
 }
 
 // NewMockGroupCondReadyUpdater creates a new mock instance.
-func NewMockGroupCondReadyUpdater[G client.Object, I client.Object](ctrl *gomock.Controller) *MockGroupCondReadyUpdater[G, I] {
-	mock := &MockGroupCondReadyUpdater[G, I]{ctrl: ctrl}
-	mock.recorder = &MockGroupCondReadyUpdaterMockRecorder[G, I]{mock}
+func NewMockGroupCondReadyUpdater[S scope.Scheme, G client.Object, I client.Object](ctrl *gomock.Controller) *MockGroupCondReadyUpdater[S, G, I] {
+	mock := &MockGroupCondReadyUpdater[S, G, I]{ctrl: ctrl}
+	mock.recorder = &MockGroupCondReadyUpdaterMockRecorder[S, G, I]{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockGroupCondReadyUpdater[G, I]) EXPECT() *MockGroupCondReadyUpdaterMockRecorder[G, I] {
+func (m *MockGroupCondReadyUpdater[S, G, I]) EXPECT() *MockGroupCondReadyUpdaterMockRecorder[S, G, I] {
 	return m.recorder
 }
 
 // InstanceSlice mocks base method.
-func (m *MockGroupCondReadyUpdater[G, I]) InstanceSlice() []I {
+func (m *MockGroupCondReadyUpdater[S, G, I]) InstanceSlice() []I {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "InstanceSlice")
 	ret0, _ := ret[0].([]I)
@@ -588,13 +673,13 @@ func (m *MockGroupCondReadyUpdater[G, I]) InstanceSlice() []I {
 }
 
 // InstanceSlice indicates an expected call of InstanceSlice.
-func (mr *MockGroupCondReadyUpdaterMockRecorder[G, I]) InstanceSlice() *gomock.Call {
+func (mr *MockGroupCondReadyUpdaterMockRecorder[S, G, I]) InstanceSlice() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InstanceSlice", reflect.TypeOf((*MockGroupCondReadyUpdater[G, I])(nil).InstanceSlice))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InstanceSlice", reflect.TypeOf((*MockGroupCondReadyUpdater[S, G, I])(nil).InstanceSlice))
 }
 
 // Object mocks base method.
-func (m *MockGroupCondReadyUpdater[G, I]) Object() G {
+func (m *MockGroupCondReadyUpdater[S, G, I]) Object() G {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Object")
 	ret0, _ := ret[0].(G)
@@ -602,49 +687,63 @@ func (m *MockGroupCondReadyUpdater[G, I]) Object() G {
 }
 
 // Object indicates an expected call of Object.
-func (mr *MockGroupCondReadyUpdaterMockRecorder[G, I]) Object() *gomock.Call {
+func (mr *MockGroupCondReadyUpdaterMockRecorder[S, G, I]) Object() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockGroupCondReadyUpdater[G, I])(nil).Object))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockGroupCondReadyUpdater[S, G, I])(nil).Object))
+}
+
+// Scope mocks base method.
+func (m *MockGroupCondReadyUpdater[S, G, I]) Scope() S {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scope")
+	ret0, _ := ret[0].(S)
+	return ret0
+}
+
+// Scope indicates an expected call of Scope.
+func (mr *MockGroupCondReadyUpdaterMockRecorder[S, G, I]) Scope() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scope", reflect.TypeOf((*MockGroupCondReadyUpdater[S, G, I])(nil).Scope))
 }
 
 // SetStatusChanged mocks base method.
-func (m *MockGroupCondReadyUpdater[G, I]) SetStatusChanged() {
+func (m *MockGroupCondReadyUpdater[S, G, I]) SetStatusChanged() {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "SetStatusChanged")
 }
 
 // SetStatusChanged indicates an expected call of SetStatusChanged.
-func (mr *MockGroupCondReadyUpdaterMockRecorder[G, I]) SetStatusChanged() *gomock.Call {
+func (mr *MockGroupCondReadyUpdaterMockRecorder[S, G, I]) SetStatusChanged() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockGroupCondReadyUpdater[G, I])(nil).SetStatusChanged))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockGroupCondReadyUpdater[S, G, I])(nil).SetStatusChanged))
 }
 
 // MockGroupCondSyncedUpdater is a mock of GroupCondSyncedUpdater interface.
-type MockGroupCondSyncedUpdater[G client.Object, I client.Object] struct {
+type MockGroupCondSyncedUpdater[S scope.Scheme, G client.Object, I client.Object] struct {
 	ctrl     *gomock.Controller
-	recorder *MockGroupCondSyncedUpdaterMockRecorder[G, I]
+	recorder *MockGroupCondSyncedUpdaterMockRecorder[S, G, I]
 	isgomock struct{}
 }
 
 // MockGroupCondSyncedUpdaterMockRecorder is the mock recorder for MockGroupCondSyncedUpdater.
-type MockGroupCondSyncedUpdaterMockRecorder[G client.Object, I client.Object] struct {
-	mock *MockGroupCondSyncedUpdater[G, I]
+type MockGroupCondSyncedUpdaterMockRecorder[S scope.Scheme, G client.Object, I client.Object] struct {
+	mock *MockGroupCondSyncedUpdater[S, G, I]
 }
 
 // NewMockGroupCondSyncedUpdater creates a new mock instance.
-func NewMockGroupCondSyncedUpdater[G client.Object, I client.Object](ctrl *gomock.Controller) *MockGroupCondSyncedUpdater[G, I] {
-	mock := &MockGroupCondSyncedUpdater[G, I]{ctrl: ctrl}
-	mock.recorder = &MockGroupCondSyncedUpdaterMockRecorder[G, I]{mock}
+func NewMockGroupCondSyncedUpdater[S scope.Scheme, G client.Object, I client.Object](ctrl *gomock.Controller) *MockGroupCondSyncedUpdater[S, G, I] {
+	mock := &MockGroupCondSyncedUpdater[S, G, I]{ctrl: ctrl}
+	mock.recorder = &MockGroupCondSyncedUpdaterMockRecorder[S, G, I]{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockGroupCondSyncedUpdater[G, I]) EXPECT() *MockGroupCondSyncedUpdaterMockRecorder[G, I] {
+func (m *MockGroupCondSyncedUpdater[S, G, I]) EXPECT() *MockGroupCondSyncedUpdaterMockRecorder[S, G, I] {
 	return m.recorder
 }
 
 // InstanceSlice mocks base method.
-func (m *MockGroupCondSyncedUpdater[G, I]) InstanceSlice() []I {
+func (m *MockGroupCondSyncedUpdater[S, G, I]) InstanceSlice() []I {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "InstanceSlice")
 	ret0, _ := ret[0].([]I)
@@ -652,13 +751,13 @@ func (m *MockGroupCondSyncedUpdater[G, I]) InstanceSlice() []I {
 }
 
 // InstanceSlice indicates an expected call of InstanceSlice.
-func (mr *MockGroupCondSyncedUpdaterMockRecorder[G, I]) InstanceSlice() *gomock.Call {
+func (mr *MockGroupCondSyncedUpdaterMockRecorder[S, G, I]) InstanceSlice() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InstanceSlice", reflect.TypeOf((*MockGroupCondSyncedUpdater[G, I])(nil).InstanceSlice))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InstanceSlice", reflect.TypeOf((*MockGroupCondSyncedUpdater[S, G, I])(nil).InstanceSlice))
 }
 
 // Object mocks base method.
-func (m *MockGroupCondSyncedUpdater[G, I]) Object() G {
+func (m *MockGroupCondSyncedUpdater[S, G, I]) Object() G {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Object")
 	ret0, _ := ret[0].(G)
@@ -666,13 +765,13 @@ func (m *MockGroupCondSyncedUpdater[G, I]) Object() G {
 }
 
 // Object indicates an expected call of Object.
-func (mr *MockGroupCondSyncedUpdaterMockRecorder[G, I]) Object() *gomock.Call {
+func (mr *MockGroupCondSyncedUpdaterMockRecorder[S, G, I]) Object() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockGroupCondSyncedUpdater[G, I])(nil).Object))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockGroupCondSyncedUpdater[S, G, I])(nil).Object))
 }
 
 // Revision mocks base method.
-func (m *MockGroupCondSyncedUpdater[G, I]) Revision() (string, string, int32) {
+func (m *MockGroupCondSyncedUpdater[S, G, I]) Revision() (string, string, int32) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Revision")
 	ret0, _ := ret[0].(string)
@@ -682,49 +781,63 @@ func (m *MockGroupCondSyncedUpdater[G, I]) Revision() (string, string, int32) {
 }
 
 // Revision indicates an expected call of Revision.
-func (mr *MockGroupCondSyncedUpdaterMockRecorder[G, I]) Revision() *gomock.Call {
+func (mr *MockGroupCondSyncedUpdaterMockRecorder[S, G, I]) Revision() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Revision", reflect.TypeOf((*MockGroupCondSyncedUpdater[G, I])(nil).Revision))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Revision", reflect.TypeOf((*MockGroupCondSyncedUpdater[S, G, I])(nil).Revision))
+}
+
+// Scope mocks base method.
+func (m *MockGroupCondSyncedUpdater[S, G, I]) Scope() S {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scope")
+	ret0, _ := ret[0].(S)
+	return ret0
+}
+
+// Scope indicates an expected call of Scope.
+func (mr *MockGroupCondSyncedUpdaterMockRecorder[S, G, I]) Scope() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scope", reflect.TypeOf((*MockGroupCondSyncedUpdater[S, G, I])(nil).Scope))
 }
 
 // SetStatusChanged mocks base method.
-func (m *MockGroupCondSyncedUpdater[G, I]) SetStatusChanged() {
+func (m *MockGroupCondSyncedUpdater[S, G, I]) SetStatusChanged() {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "SetStatusChanged")
 }
 
 // SetStatusChanged indicates an expected call of SetStatusChanged.
-func (mr *MockGroupCondSyncedUpdaterMockRecorder[G, I]) SetStatusChanged() *gomock.Call {
+func (mr *MockGroupCondSyncedUpdaterMockRecorder[S, G, I]) SetStatusChanged() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockGroupCondSyncedUpdater[G, I])(nil).SetStatusChanged))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockGroupCondSyncedUpdater[S, G, I])(nil).SetStatusChanged))
 }
 
 // MockGroupStatusSelectorUpdater is a mock of GroupStatusSelectorUpdater interface.
-type MockGroupStatusSelectorUpdater[G client.Object] struct {
+type MockGroupStatusSelectorUpdater[S scope.Scheme, G client.Object] struct {
 	ctrl     *gomock.Controller
-	recorder *MockGroupStatusSelectorUpdaterMockRecorder[G]
+	recorder *MockGroupStatusSelectorUpdaterMockRecorder[S, G]
 	isgomock struct{}
 }
 
 // MockGroupStatusSelectorUpdaterMockRecorder is the mock recorder for MockGroupStatusSelectorUpdater.
-type MockGroupStatusSelectorUpdaterMockRecorder[G client.Object] struct {
-	mock *MockGroupStatusSelectorUpdater[G]
+type MockGroupStatusSelectorUpdaterMockRecorder[S scope.Scheme, G client.Object] struct {
+	mock *MockGroupStatusSelectorUpdater[S, G]
 }
 
 // NewMockGroupStatusSelectorUpdater creates a new mock instance.
-func NewMockGroupStatusSelectorUpdater[G client.Object](ctrl *gomock.Controller) *MockGroupStatusSelectorUpdater[G] {
-	mock := &MockGroupStatusSelectorUpdater[G]{ctrl: ctrl}
-	mock.recorder = &MockGroupStatusSelectorUpdaterMockRecorder[G]{mock}
+func NewMockGroupStatusSelectorUpdater[S scope.Scheme, G client.Object](ctrl *gomock.Controller) *MockGroupStatusSelectorUpdater[S, G] {
+	mock := &MockGroupStatusSelectorUpdater[S, G]{ctrl: ctrl}
+	mock.recorder = &MockGroupStatusSelectorUpdaterMockRecorder[S, G]{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockGroupStatusSelectorUpdater[G]) EXPECT() *MockGroupStatusSelectorUpdaterMockRecorder[G] {
+func (m *MockGroupStatusSelectorUpdater[S, G]) EXPECT() *MockGroupStatusSelectorUpdaterMockRecorder[S, G] {
 	return m.recorder
 }
 
 // Object mocks base method.
-func (m *MockGroupStatusSelectorUpdater[G]) Object() G {
+func (m *MockGroupStatusSelectorUpdater[S, G]) Object() G {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Object")
 	ret0, _ := ret[0].(G)
@@ -732,49 +845,63 @@ func (m *MockGroupStatusSelectorUpdater[G]) Object() G {
 }
 
 // Object indicates an expected call of Object.
-func (mr *MockGroupStatusSelectorUpdaterMockRecorder[G]) Object() *gomock.Call {
+func (mr *MockGroupStatusSelectorUpdaterMockRecorder[S, G]) Object() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockGroupStatusSelectorUpdater[G])(nil).Object))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockGroupStatusSelectorUpdater[S, G])(nil).Object))
+}
+
+// Scope mocks base method.
+func (m *MockGroupStatusSelectorUpdater[S, G]) Scope() S {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scope")
+	ret0, _ := ret[0].(S)
+	return ret0
+}
+
+// Scope indicates an expected call of Scope.
+func (mr *MockGroupStatusSelectorUpdaterMockRecorder[S, G]) Scope() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scope", reflect.TypeOf((*MockGroupStatusSelectorUpdater[S, G])(nil).Scope))
 }
 
 // SetStatusChanged mocks base method.
-func (m *MockGroupStatusSelectorUpdater[G]) SetStatusChanged() {
+func (m *MockGroupStatusSelectorUpdater[S, G]) SetStatusChanged() {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "SetStatusChanged")
 }
 
 // SetStatusChanged indicates an expected call of SetStatusChanged.
-func (mr *MockGroupStatusSelectorUpdaterMockRecorder[G]) SetStatusChanged() *gomock.Call {
+func (mr *MockGroupStatusSelectorUpdaterMockRecorder[S, G]) SetStatusChanged() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockGroupStatusSelectorUpdater[G])(nil).SetStatusChanged))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockGroupStatusSelectorUpdater[S, G])(nil).SetStatusChanged))
 }
 
 // MockStatusRevisionAndReplicasUpdater is a mock of StatusRevisionAndReplicasUpdater interface.
-type MockStatusRevisionAndReplicasUpdater[G client.Object, I client.Object] struct {
+type MockStatusRevisionAndReplicasUpdater[S scope.Scheme, G client.Object, I client.Object] struct {
 	ctrl     *gomock.Controller
-	recorder *MockStatusRevisionAndReplicasUpdaterMockRecorder[G, I]
+	recorder *MockStatusRevisionAndReplicasUpdaterMockRecorder[S, G, I]
 	isgomock struct{}
 }
 
 // MockStatusRevisionAndReplicasUpdaterMockRecorder is the mock recorder for MockStatusRevisionAndReplicasUpdater.
-type MockStatusRevisionAndReplicasUpdaterMockRecorder[G client.Object, I client.Object] struct {
-	mock *MockStatusRevisionAndReplicasUpdater[G, I]
+type MockStatusRevisionAndReplicasUpdaterMockRecorder[S scope.Scheme, G client.Object, I client.Object] struct {
+	mock *MockStatusRevisionAndReplicasUpdater[S, G, I]
 }
 
 // NewMockStatusRevisionAndReplicasUpdater creates a new mock instance.
-func NewMockStatusRevisionAndReplicasUpdater[G client.Object, I client.Object](ctrl *gomock.Controller) *MockStatusRevisionAndReplicasUpdater[G, I] {
-	mock := &MockStatusRevisionAndReplicasUpdater[G, I]{ctrl: ctrl}
-	mock.recorder = &MockStatusRevisionAndReplicasUpdaterMockRecorder[G, I]{mock}
+func NewMockStatusRevisionAndReplicasUpdater[S scope.Scheme, G client.Object, I client.Object](ctrl *gomock.Controller) *MockStatusRevisionAndReplicasUpdater[S, G, I] {
+	mock := &MockStatusRevisionAndReplicasUpdater[S, G, I]{ctrl: ctrl}
+	mock.recorder = &MockStatusRevisionAndReplicasUpdaterMockRecorder[S, G, I]{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockStatusRevisionAndReplicasUpdater[G, I]) EXPECT() *MockStatusRevisionAndReplicasUpdaterMockRecorder[G, I] {
+func (m *MockStatusRevisionAndReplicasUpdater[S, G, I]) EXPECT() *MockStatusRevisionAndReplicasUpdaterMockRecorder[S, G, I] {
 	return m.recorder
 }
 
 // InstanceSlice mocks base method.
-func (m *MockStatusRevisionAndReplicasUpdater[G, I]) InstanceSlice() []I {
+func (m *MockStatusRevisionAndReplicasUpdater[S, G, I]) InstanceSlice() []I {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "InstanceSlice")
 	ret0, _ := ret[0].([]I)
@@ -782,13 +909,13 @@ func (m *MockStatusRevisionAndReplicasUpdater[G, I]) InstanceSlice() []I {
 }
 
 // InstanceSlice indicates an expected call of InstanceSlice.
-func (mr *MockStatusRevisionAndReplicasUpdaterMockRecorder[G, I]) InstanceSlice() *gomock.Call {
+func (mr *MockStatusRevisionAndReplicasUpdaterMockRecorder[S, G, I]) InstanceSlice() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InstanceSlice", reflect.TypeOf((*MockStatusRevisionAndReplicasUpdater[G, I])(nil).InstanceSlice))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InstanceSlice", reflect.TypeOf((*MockStatusRevisionAndReplicasUpdater[S, G, I])(nil).InstanceSlice))
 }
 
 // Object mocks base method.
-func (m *MockStatusRevisionAndReplicasUpdater[G, I]) Object() G {
+func (m *MockStatusRevisionAndReplicasUpdater[S, G, I]) Object() G {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Object")
 	ret0, _ := ret[0].(G)
@@ -796,13 +923,13 @@ func (m *MockStatusRevisionAndReplicasUpdater[G, I]) Object() G {
 }
 
 // Object indicates an expected call of Object.
-func (mr *MockStatusRevisionAndReplicasUpdaterMockRecorder[G, I]) Object() *gomock.Call {
+func (mr *MockStatusRevisionAndReplicasUpdaterMockRecorder[S, G, I]) Object() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockStatusRevisionAndReplicasUpdater[G, I])(nil).Object))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Object", reflect.TypeOf((*MockStatusRevisionAndReplicasUpdater[S, G, I])(nil).Object))
 }
 
 // Revision mocks base method.
-func (m *MockStatusRevisionAndReplicasUpdater[G, I]) Revision() (string, string, int32) {
+func (m *MockStatusRevisionAndReplicasUpdater[S, G, I]) Revision() (string, string, int32) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Revision")
 	ret0, _ := ret[0].(string)
@@ -812,19 +939,33 @@ func (m *MockStatusRevisionAndReplicasUpdater[G, I]) Revision() (string, string,
 }
 
 // Revision indicates an expected call of Revision.
-func (mr *MockStatusRevisionAndReplicasUpdaterMockRecorder[G, I]) Revision() *gomock.Call {
+func (mr *MockStatusRevisionAndReplicasUpdaterMockRecorder[S, G, I]) Revision() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Revision", reflect.TypeOf((*MockStatusRevisionAndReplicasUpdater[G, I])(nil).Revision))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Revision", reflect.TypeOf((*MockStatusRevisionAndReplicasUpdater[S, G, I])(nil).Revision))
+}
+
+// Scope mocks base method.
+func (m *MockStatusRevisionAndReplicasUpdater[S, G, I]) Scope() S {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scope")
+	ret0, _ := ret[0].(S)
+	return ret0
+}
+
+// Scope indicates an expected call of Scope.
+func (mr *MockStatusRevisionAndReplicasUpdaterMockRecorder[S, G, I]) Scope() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scope", reflect.TypeOf((*MockStatusRevisionAndReplicasUpdater[S, G, I])(nil).Scope))
 }
 
 // SetStatusChanged mocks base method.
-func (m *MockStatusRevisionAndReplicasUpdater[G, I]) SetStatusChanged() {
+func (m *MockStatusRevisionAndReplicasUpdater[S, G, I]) SetStatusChanged() {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "SetStatusChanged")
 }
 
 // SetStatusChanged indicates an expected call of SetStatusChanged.
-func (mr *MockStatusRevisionAndReplicasUpdaterMockRecorder[G, I]) SetStatusChanged() *gomock.Call {
+func (mr *MockStatusRevisionAndReplicasUpdaterMockRecorder[S, G, I]) SetStatusChanged() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockStatusRevisionAndReplicasUpdater[G, I])(nil).SetStatusChanged))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetStatusChanged", reflect.TypeOf((*MockStatusRevisionAndReplicasUpdater[S, G, I])(nil).SetStatusChanged))
 }

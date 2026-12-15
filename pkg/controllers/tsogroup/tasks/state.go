@@ -24,6 +24,8 @@ import (
 )
 
 type state struct {
+	common.WithScope[scope.TSOGroup]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -45,19 +47,7 @@ type state struct {
 }
 
 type State interface {
-	common.ContextObjectNewer[*v1alpha1.TSOGroup]
-	common.ContextClusterNewer[*v1alpha1.TSOGroup]
-	common.ContextSliceNewer[*v1alpha1.TSOGroup, *v1alpha1.TSO]
-
-	common.RevisionStateInitializer[*v1alpha1.TSOGroup]
-
-	common.ClusterState
-	common.SliceState[*v1alpha1.TSO]
-	common.RevisionState
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.TSOGroup]
-
+	common.GroupState[scope.TSOGroup, *v1alpha1.TSOGroup, *v1alpha1.TSO]
 	stateutil.IFeatureGates
 
 	SetPDMSProtected(bool)
@@ -72,7 +62,7 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TSOGroup](s)
+	s.IFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

@@ -119,12 +119,12 @@ func TestTaskStatusPersister(t *testing.T) {
 			c.obj.Status.IsLeader = true
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockStatusPersister[*v1alpha1.PD](ctrl)
+			state := NewMockStatusPersister[scope.PD, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().IsStatusChanged().Return(c.statusChanged)
 
 			ctx := context.Background()
-			res, done := task.RunTask(ctx, TaskStatusPersister[scope.PD](state, fc))
+			res, done := task.RunTask(ctx, TaskStatusPersister(state, fc))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 			if c.unexpectedErr {
@@ -268,7 +268,7 @@ func TestTaskInstanceConditionSuspended(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockInstanceCondSuspendedUpdater[*v1alpha1.PD](ctrl)
+			state := NewMockInstanceCondSuspendedUpdater[scope.PD, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Cluster().Return(c.cluster)
 			state.EXPECT().Pod().Return(c.pod)
@@ -277,7 +277,7 @@ func TestTaskInstanceConditionSuspended(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			res, done := task.RunTask(ctx, TaskInstanceConditionSuspended[scope.PD](state))
+			res, done := task.RunTask(ctx, TaskInstanceConditionSuspended(state))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 			// ignore time
@@ -467,7 +467,7 @@ func TestTaskInstanceConditionReady(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockInstanceCondReadyUpdater[*v1alpha1.PD](ctrl)
+			state := NewMockInstanceCondReadyUpdater[scope.PD, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Pod().Return(c.pod)
 			switch {
@@ -486,7 +486,7 @@ func TestTaskInstanceConditionReady(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			res, done := task.RunTask(ctx, TaskInstanceConditionReady[scope.PD](state))
+			res, done := task.RunTask(ctx, TaskInstanceConditionReady(state))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 			// ignore time
@@ -768,7 +768,7 @@ func TestTaskInstanceConditionSynced(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockInstanceCondSyncedUpdater[*v1alpha1.PD](ctrl)
+			state := NewMockInstanceCondSyncedUpdater[scope.PD, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Pod().Return(c.pod)
 			state.EXPECT().Cluster().Return(c.cluster)
@@ -787,7 +787,7 @@ func TestTaskInstanceConditionSynced(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			res, done := task.RunTask(ctx, TaskInstanceConditionSynced[scope.PD](state))
+			res, done := task.RunTask(ctx, TaskInstanceConditionSynced(state))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 			// ignore time
@@ -1034,7 +1034,7 @@ func TestTaskGroupConditionSuspended(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockGroupCondSuspendedUpdater[*v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
+			state := NewMockGroupCondSuspendedUpdater[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Cluster().Return(c.cluster)
 			state.EXPECT().InstanceSlice().Return(c.instances)
@@ -1043,7 +1043,7 @@ func TestTaskGroupConditionSuspended(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			res, done := task.RunTask(ctx, TaskGroupConditionSuspended[scope.PDGroup](state))
+			res, done := task.RunTask(ctx, TaskGroupConditionSuspended(state))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 			// ignore time
@@ -1257,7 +1257,7 @@ func TestTaskGroupConditionReady(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockGroupCondReadyUpdater[*v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
+			state := NewMockGroupCondReadyUpdater[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().InstanceSlice().Return(c.instances)
 			if c.expectedStatusChanged {
@@ -1265,7 +1265,7 @@ func TestTaskGroupConditionReady(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			res, done := task.RunTask(ctx, TaskGroupConditionReady[scope.PDGroup](state))
+			res, done := task.RunTask(ctx, TaskGroupConditionReady(state))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 			// ignore time
@@ -1514,7 +1514,7 @@ func TestTaskGroupConditionSynced(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockGroupCondSyncedUpdater[*v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
+			state := NewMockGroupCondSyncedUpdater[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Revision().Return(newRevision, oldRevision, int32(0))
 			state.EXPECT().InstanceSlice().Return(c.instances)
@@ -1523,7 +1523,7 @@ func TestTaskGroupConditionSynced(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			res, done := task.RunTask(ctx, TaskGroupConditionSynced[scope.PDGroup](state))
+			res, done := task.RunTask(ctx, TaskGroupConditionSynced(state))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 			// ignore time
@@ -1721,7 +1721,7 @@ func TestTaskStatusRevisionAndReplicas(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockStatusRevisionAndReplicasUpdater[*v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
+			state := NewMockStatusRevisionAndReplicasUpdater[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Revision().Return(newRevision, oldRevision, int32(0))
 			state.EXPECT().InstanceSlice().Return(c.instances)
@@ -1730,7 +1730,7 @@ func TestTaskStatusRevisionAndReplicas(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			res, done := task.RunTask(ctx, TaskStatusRevisionAndReplicas[scope.PDGroup](state))
+			res, done := task.RunTask(ctx, TaskStatusRevisionAndReplicas(state))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 			// ignore time
@@ -1806,14 +1806,14 @@ func TestTaskGroupStatusSelector(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockGroupStatusSelectorUpdater[*v1alpha1.PDGroup](ctrl)
+			state := NewMockGroupStatusSelectorUpdater[scope.PDGroup, *v1alpha1.PDGroup](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			if c.expectedStatusChanged {
 				state.EXPECT().SetStatusChanged()
 			}
 
 			ctx := context.Background()
-			res, done := task.RunTask(ctx, TaskGroupStatusSelector[scope.PDGroup](state))
+			res, done := task.RunTask(ctx, TaskGroupStatusSelector(state))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 			assert.Equal(tt, c.expectedObj.Status, c.obj.Status, c.desc)

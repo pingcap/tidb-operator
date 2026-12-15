@@ -89,7 +89,7 @@ func TestTaskContextObject(t *testing.T) {
 				fc.WithError("*", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			res, done := task.RunTask(context.Background(), TaskContextObject[scope.PD](c.state, fc))
+			res, done := task.RunTask(context.Background(), TaskContextObject(c.state, fc))
 			assert.Equal(tt, c.expectedResult, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)
 			assert.Equal(tt, c.expectedObj, c.state.obj, c.desc)
@@ -102,7 +102,7 @@ func TestTaskContextCluster(t *testing.T) {
 	const name = "bbb-abc"
 	cases := []struct {
 		desc          string
-		state         *fakeObjectState[*v1alpha1.PD]
+		state         *fakeObjectState[scope.PD, *v1alpha1.PD]
 		objs          []client.Object
 		unexpectedErr bool
 
@@ -111,7 +111,7 @@ func TestTaskContextCluster(t *testing.T) {
 	}{
 		{
 			desc: "success",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				obj.Namespace = ns
 				obj.Spec.Cluster.Name = name
 				return obj
@@ -124,14 +124,14 @@ func TestTaskContextCluster(t *testing.T) {
 		},
 		{
 			desc:           "legacy invalid instance can reach deletion tasks",
-			state:          newFakeObjectState(fake.FakeObj("invalid", func(obj *v1alpha1.PD) *v1alpha1.PD { obj.Namespace = ns; obj.Spec.Cluster.Name = name; return obj })),
+			state:          newFakeObjectState[scope.PD](fake.FakeObj("invalid", func(obj *v1alpha1.PD) *v1alpha1.PD { obj.Namespace = ns; obj.Spec.Cluster.Name = name; return obj })),
 			objs:           []client.Object{fake.FakeObj(name, fake.SetNamespace[v1alpha1.Cluster](ns))},
 			expectedResult: task.SComplete,
 			expectedObj:    fake.FakeObj(name, fake.SetNamespace[v1alpha1.Cluster](ns)),
 		},
 		{
 			desc: "not found",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				obj.Namespace = ns
 				obj.Spec.Cluster.Name = name
 				return obj
@@ -140,7 +140,7 @@ func TestTaskContextCluster(t *testing.T) {
 		},
 		{
 			desc: "has unexpected error",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				obj.Namespace = ns
 				obj.Spec.Cluster.Name = name
 				return obj
@@ -163,7 +163,7 @@ func TestTaskContextCluster(t *testing.T) {
 			if c.unexpectedErr {
 				fc.WithError("*", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
-			res, done := task.RunTask(context.Background(), TaskContextCluster[scope.PD](c.state, fc))
+			res, done := task.RunTask(context.Background(), TaskContextCluster(c.state, fc))
 			assert.Equal(tt, c.expectedResult, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)
 			assert.Equal(tt, c.expectedObj, c.state.cluster, c.desc)
@@ -177,8 +177,8 @@ func TestTaskContextClusterAllowsGroupName(t *testing.T) {
 	group.Spec.Cluster.Name = "cluster"
 	cluster := &v1alpha1.Cluster{}
 	cluster.Name, cluster.Namespace = "cluster", "test"
-	state := newFakeObjectState(group)
-	result, _ := task.RunTask(context.Background(), TaskContextCluster[scope.PDGroup](state, client.NewFakeClient(cluster)))
+	state := newFakeObjectState[scope.PDGroup](group)
+	result, _ := task.RunTask(context.Background(), TaskContextCluster(state, client.NewFakeClient(cluster)))
 	assert.Equal(t, task.SComplete, result.Status())
 	assert.Equal(t, cluster.Name, state.cluster.Name)
 }
@@ -186,7 +186,7 @@ func TestTaskContextClusterAllowsGroupName(t *testing.T) {
 func TestTaskValidateInstanceName(t *testing.T) {
 	for _, name := range []string{"invalid", "-suffix", "prefix-", "valid-name"} {
 		t.Run(name, func(t *testing.T) {
-			state := newFakeObjectState(fake.FakeObj[v1alpha1.PD](name))
+			state := newFakeObjectState[scope.PD](fake.FakeObj[v1alpha1.PD](name))
 			result, _ := task.RunTask(t.Context(), TaskValidateInstanceName(state))
 			expected := task.SFail
 			if name == "valid-name" {
@@ -201,7 +201,7 @@ func TestTaskContextPod(t *testing.T) {
 	const name = "bbb-abc"
 	cases := []struct {
 		desc          string
-		state         *fakeObjectState[*v1alpha1.PD]
+		state         *fakeObjectState[scope.PD, *v1alpha1.PD]
 		objs          []client.Object
 		unexpectedErr bool
 
@@ -210,12 +210,12 @@ func TestTaskContextPod(t *testing.T) {
 	}{
 		{
 			desc:           "invalid instance name without pod",
-			state:          newFakeObjectState(fake.FakeObj[v1alpha1.PD]("invalid")),
+			state:          newFakeObjectState[scope.PD](fake.FakeObj[v1alpha1.PD]("invalid")),
 			expectedResult: task.SComplete,
 		},
 		{
 			desc: "success",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				return obj
 			})),
 			objs: []client.Object{
@@ -226,7 +226,7 @@ func TestTaskContextPod(t *testing.T) {
 		},
 		{
 			desc: "not found",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				return obj
 			})),
 			objs:           []client.Object{},
@@ -234,7 +234,7 @@ func TestTaskContextPod(t *testing.T) {
 		},
 		{
 			desc: "has unexpected error",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				return obj
 			})),
 			objs: []client.Object{
@@ -256,7 +256,7 @@ func TestTaskContextPod(t *testing.T) {
 				fc.WithError("*", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			res, done := task.RunTask(context.Background(), TaskContextPod[scope.PD](c.state, fc))
+			res, done := task.RunTask(context.Background(), TaskContextPod(c.state, fc))
 			assert.Equal(tt, c.expectedResult, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)
 			assert.Equal(tt, c.expectedObj, c.state.pod, c.desc)
@@ -576,7 +576,7 @@ func TestTaskServerLabels(t *testing.T) {
 				return nil
 			}
 
-			res, done := task.RunTask(context.Background(), TaskServerLabels[scope.TiDB](c.state, fc, nil, setLabelsFunc))
+			res, done := task.RunTask(context.Background(), TaskServerLabels(c.state, fc, nil, setLabelsFunc))
 			assert.Equal(tt, c.expectedResult, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)
 			if c.pdUnavailable {
@@ -593,7 +593,7 @@ func TestTaskServerLabels(t *testing.T) {
 }
 
 type peerSliceState struct {
-	*fakeObjectState[*v1alpha1.PD]
+	*fakeObjectState[scope.PD, *v1alpha1.PD]
 	peers []*v1alpha1.PD
 }
 
@@ -611,8 +611,8 @@ func TestTaskContextPeerSlicePreservesAllPeers(t *testing.T) {
 				v1alpha1.LabelKeyCluster:   "cluster",
 				v1alpha1.LabelKeyComponent: "pd",
 			}
-			state := &peerSliceState{fakeObjectState: newFakeObjectState(current)}
-			result, _ := task.RunTask(t.Context(), TaskContextPeerSlice[scope.PD](state, client.NewFakeClient(peer)))
+			state := &peerSliceState{fakeObjectState: newFakeObjectState[scope.PD](current)}
+			result, _ := task.RunTask(t.Context(), TaskContextPeerSlice(state, client.NewFakeClient(peer)))
 			assert.Equal(t, task.SComplete, result.Status())
 			assert.Len(t, state.peers, 1)
 			assert.Equal(t, peerName, state.peers[0].Name)

@@ -29,6 +29,7 @@ import (
 )
 
 type fakeRevisionStateInitializer struct {
+	WithScope[scope.PDGroup]
 	fakeRevisionState
 
 	currentRevision CurrentRevisionOption
@@ -183,7 +184,7 @@ func TestTaskRevision(t *testing.T) {
 
 			fc := client.NewFakeClient(c.objs...)
 
-			res, done := task.RunTask(context.Background(), TaskRevision[scope.PDGroup](c.state, fc))
+			res, done := task.RunTask(context.Background(), TaskRevision(c.state, fc))
 			assert.Equal(tt, c.expectedResult.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 			update, current, collisionCount := c.state.Revision()
@@ -200,7 +201,7 @@ func TestTaskRevision(t *testing.T) {
 			})
 
 			// rerun Revision task and make sure that status is unchanged
-			res2, _ := task.RunTask(context.Background(), TaskRevision[scope.PDGroup](c.state, fc))
+			res2, _ := task.RunTask(context.Background(), TaskRevision(c.state, fc))
 			assert.Equal(tt, c.expectedResult.String(), res2.Status().String(), c.desc)
 			update, current, collisionCount = c.state.Revision()
 			assert.Equal(tt, c.expectedUpdateRevision, update, c.desc)

@@ -25,6 +25,8 @@ import (
 )
 
 type state struct {
+	common.WithScope[scope.TSO]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -41,21 +43,9 @@ type state struct {
 }
 
 type State interface {
-	common.ContextObjectNewer[*v1alpha1.TSO]
-	common.ContextClusterNewer[*v1alpha1.TSO]
-	common.ContextSliceNewer[*v1alpha1.TSO, *v1alpha1.TSO]
-
-	common.ClusterState
-
-	common.PodState
-	common.PodStateUpdater
-
+	common.InstanceState[scope.TSO, *v1alpha1.TSO]
+	common.ContextSliceNewer[scope.TSO, *v1alpha1.TSO, *v1alpha1.TSO]
 	common.SliceState[*v1alpha1.TSO]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.TSO]
-
-	common.HealthyState
 	stateutil.IFeatureGates
 }
 
@@ -63,7 +53,7 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TSO](s)
+	s.IFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

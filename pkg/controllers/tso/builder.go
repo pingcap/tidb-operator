@@ -24,62 +24,62 @@ import (
 func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.TaskReporter) task.TaskRunner {
 	runner := task.NewTaskRunner(reporter,
 		// get tso
-		common.TaskContextObject[scope.TSO](state, r.Client),
-		common.TaskTrack[scope.TSO](state, r.Tracker),
+		common.TaskContextObject(state, r.Client),
+		common.TaskTrack(state, r.Tracker),
 		// refresh the abnormal_instance gauge, or clear it if the CR is gone
-		common.TaskObserveInstance[scope.TSO](state),
+		common.TaskObserveInstance(state),
 		// if it's gone just return
-		task.IfBreak(common.CondObjectHasBeenDeleted[scope.TSO](state)),
+		task.IfBreak(common.CondObjectHasBeenDeleted(state)),
 
 		// get cluster
-		common.TaskContextCluster[scope.TSO](state, r.Client),
+		common.TaskContextCluster(state, r.Client),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
 		// if the cluster is deleting, del all subresources and remove the finalizer directly
 		task.IfBreak(common.CondClusterIsDeleting(state),
-			common.TaskInstanceFinalizerDel[scope.TSO](state, r.Client, common.DefaultInstanceSubresourceLister),
+			common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),
 		),
 		// return if cluster's status is not updated
 		task.IfBreak(common.CondClusterPDAddrIsNotRegistered(state)),
 
 		// get info from pd
 		// tasks.TaskContextInfoFromPD(state, r.PDClientManager),
-		task.IfBreak(common.CondObjectIsDeleting[scope.TSO](state),
-			common.TaskInstanceFinalizerDel[scope.TSO](state, r.Client, common.DefaultInstanceSubresourceLister),
+		task.IfBreak(common.CondObjectIsDeleting(state),
+			common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),
 			// TODO(liubo02): if the finalizer has been removed, no need to update status
-			common.TaskInstanceConditionSynced[scope.TSO](state),
-			common.TaskInstanceConditionReady[scope.TSO](state),
-			common.TaskInstanceConditionRunning[scope.TSO](state),
-			common.TaskStatusPersister[scope.TSO](state, r.Client),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			common.TaskStatusPersister(state, r.Client),
 		),
-		common.TaskFinalizerAdd[scope.TSO](state, r.Client),
+		common.TaskFinalizerAdd(state, r.Client),
 
 		// get pod
 		common.TaskValidateInstanceName(state),
-		common.TaskContextPod[scope.TSO](state, r.Client),
-		common.TaskInstanceConditionVolumeCapacityExceedsRequest[scope.TSO](state, r.Client),
-		common.TaskInstanceConditionSuspended[scope.TSO](state),
+		common.TaskContextPod(state, r.Client),
+		common.TaskInstanceConditionVolumeCapacityExceedsRequest(state, r.Client),
+		common.TaskInstanceConditionSuspended(state),
 
 		task.IfBreak(
 			common.CondClusterIsSuspending(state),
-			common.TaskInstanceConditionSynced[scope.TSO](state),
-			common.TaskInstanceConditionReady[scope.TSO](state),
-			common.TaskInstanceConditionRunning[scope.TSO](state),
-			common.TaskStatusPersister[scope.TSO](state, r.Client),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			common.TaskStatusPersister(state, r.Client),
 			common.TaskSuspendPod(state, r.Client),
 		),
 
 		// get peers
-		common.TaskContextPeerSlice[scope.TSO](state, r.Client),
+		common.TaskContextPeerSlice(state, r.Client),
 		// init client
 		tasks.TaskContextClient(state, r.PDClientManager, r.TSOClientManager),
 
 		tasks.TaskConfigMap(state, r.Client),
-		common.TaskPVC[scope.TSO](state, r.Client, r.VolumeModifierFactory, common.DefaultPVCNewer[scope.TSO]()),
+		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, common.DefaultPVCNewer[scope.TSO]()),
 		tasks.TaskPod(state, r.Client, r.EventRecorder),
-		common.TaskInstanceConditionSynced[scope.TSO](state),
-		common.TaskInstanceConditionReady[scope.TSO](state),
-		common.TaskInstanceConditionRunning[scope.TSO](state),
+		common.TaskInstanceConditionSynced(state),
+		common.TaskInstanceConditionReady(state),
+		common.TaskInstanceConditionRunning(state),
 		tasks.TaskStatus(state, r.Client),
 	)
 

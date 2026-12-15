@@ -24,6 +24,8 @@ import (
 )
 
 type state struct {
+	common.WithScope[scope.TiDBGroup]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -40,23 +42,10 @@ type state struct {
 }
 
 type State interface {
+	common.GroupState[scope.TiDBGroup, *v1alpha1.TiDBGroup, *v1alpha1.TiDB]
 	common.TiDBSliceStateInitializer
-	common.RevisionStateInitializer[*v1alpha1.TiDBGroup]
-
 	common.TiDBGroupState
-	common.ClusterState
 	common.TiDBSliceState
-	common.RevisionState
-
-	common.ContextClusterNewer[*v1alpha1.TiDBGroup]
-	common.ContextObjectNewer[*v1alpha1.TiDBGroup]
-	common.ContextSliceNewer[*v1alpha1.TiDBGroup, *v1alpha1.TiDB]
-
-	common.SliceState[*v1alpha1.TiDB]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.TiDBGroup]
-
 	stateutil.IFeatureGates
 }
 
@@ -64,7 +53,7 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TiDBGroup](s)
+	s.IFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

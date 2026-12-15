@@ -39,7 +39,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	tikvapi "github.com/pingcap/tidb-operator/v2/pkg/tikvapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
@@ -228,7 +227,7 @@ func TestTaskConfigMap(t *testing.T) {
 			}
 
 			if s, ok := c.state.State.(*state); ok && s.IFeatureGates == nil {
-				s.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](s)
+				s.IFeatureGates = stateutil.NewFeatureGates(s)
 			}
 
 			res, done := task.RunTask(ctx, TaskConfigMap(c.state, fc, nil, nil))
@@ -251,7 +250,7 @@ func TestTaskConfigMap(t *testing.T) {
 func renderedConfigSHA256(t *testing.T, cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV) string {
 	t.Helper()
 	st := &state{cluster: cluster, tikv: tikv}
-	st.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st)
+	st.IFeatureGates = stateutil.NewFeatureGates(st)
 	cfg := tikvcfg.Config{}
 	decoder, encoder := toml.Codec[tikvcfg.Config]()
 	require.NoError(t, decoder.Decode([]byte(tikv.Spec.Config), &cfg))
@@ -711,7 +710,7 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 				tikv:    tc.tikv.DeepCopy(),
 				pod:     tc.pod.DeepCopy(),
 			}
-			st.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st)
+			st.IFeatureGates = stateutil.NewFeatureGates(st)
 			rtx := &ReconcileContext{
 				State: st,
 			}
@@ -802,7 +801,7 @@ func TestConfigReloadAfterRollbackAndContainerRestart(t *testing.T) {
 	pod.UID = "first"
 	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: v1alpha1.ContainerNameTiKV, ContainerID: "container-1"}}
 	st := &state{key: client.ObjectKeyFromObject(kv), cluster: cluster, tikv: kv, pod: pod}
-	st.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st)
+	st.IFeatureGates = stateutil.NewFeatureGates(st)
 
 	shaA := renderedConfigSHA256(t, cluster, kv)
 	mounted, running := shaA, shaA
@@ -884,7 +883,7 @@ func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 		tikv:    tikv.DeepCopy(),
 		pod:     pod.DeepCopy(),
 	}
-	st1.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st1)
+	st1.IFeatureGates = stateutil.NewFeatureGates(st1)
 	rtx1 := &ReconcileContext{State: st1}
 	res1, _ := task.RunTask(context.Background(), TaskConfigMap(rtx1, fc, kvcm, cache, rec))
 	assert.Equal(t, task.SRetry, res1.Status())
@@ -903,7 +902,7 @@ func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 		tikv:    rtx1.TiKV().DeepCopy(),
 		pod:     pod.DeepCopy(),
 	}
-	st2.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st2)
+	st2.IFeatureGates = stateutil.NewFeatureGates(st2)
 	rtx2 := &ReconcileContext{State: st2}
 	res2, _ := task.RunTask(context.Background(), TaskConfigMap(rtx2, fc, kvcm, cache, rec))
 	assert.Equal(t, task.SRetry, res2.Status())

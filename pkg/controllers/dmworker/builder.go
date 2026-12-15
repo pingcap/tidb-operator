@@ -17,47 +17,46 @@ package dmworker
 import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/dmworker/tasks"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
 func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.TaskReporter) task.TaskRunner {
 	runner := task.NewTaskRunner(reporter,
 		// get DMWorker instance
-		common.TaskContextObject[scope.DMWorker](state, r.Client),
-		common.TaskTrack[scope.DMWorker](state, r.Tracker),
-		common.TaskObserveInstance[scope.DMWorker](state),
+		common.TaskContextObject(state, r.Client),
+		common.TaskTrack(state, r.Tracker),
+		common.TaskObserveInstance(state),
 		// if it's deleted just return
-		task.IfBreak(common.CondObjectHasBeenDeleted[scope.DMWorker](state)),
+		task.IfBreak(common.CondObjectHasBeenDeleted(state)),
 
 		// get cluster info
-		common.TaskContextCluster[scope.DMWorker](state, r.Client),
+		common.TaskContextCluster(state, r.Client),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
 		// if the cluster is deleting, del all subresources and remove the finalizer directly
 		task.IfBreak(common.CondClusterIsDeleting(state),
-			common.TaskInstanceFinalizerDel[scope.DMWorker](state, r.Client, common.DefaultInstanceSubresourceLister),
+			common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),
 		),
 
-		task.IfBreak(common.CondObjectIsDeleting[scope.DMWorker](state),
-			common.TaskInstanceFinalizerDel[scope.DMWorker](state, r.Client, common.DefaultInstanceSubresourceLister),
-			common.TaskInstanceConditionSynced[scope.DMWorker](state),
-			common.TaskInstanceConditionReady[scope.DMWorker](state),
-			common.TaskInstanceConditionRunning[scope.DMWorker](state),
-			common.TaskStatusPersister[scope.DMWorker](state, r.Client),
+		task.IfBreak(common.CondObjectIsDeleting(state),
+			common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			common.TaskStatusPersister(state, r.Client),
 		),
-		common.TaskFinalizerAdd[scope.DMWorker](state, r.Client),
+		common.TaskFinalizerAdd(state, r.Client),
 
 		// get pod and check whether the cluster is suspending
 		common.TaskValidateInstanceName(state),
-		common.TaskContextPod[scope.DMWorker](state, r.Client),
-		common.TaskInstanceConditionVolumeCapacityExceedsRequest[scope.DMWorker](state, r.Client),
-		common.TaskInstanceConditionSuspended[scope.DMWorker](state),
+		common.TaskContextPod(state, r.Client),
+		common.TaskInstanceConditionVolumeCapacityExceedsRequest(state, r.Client),
+		common.TaskInstanceConditionSuspended(state),
 		task.IfBreak(common.CondClusterIsSuspending(state),
-			common.TaskInstanceConditionSynced[scope.DMWorker](state),
-			common.TaskInstanceConditionReady[scope.DMWorker](state),
-			common.TaskInstanceConditionRunning[scope.DMWorker](state),
-			common.TaskStatusPersister[scope.DMWorker](state, r.Client),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			common.TaskStatusPersister(state, r.Client),
 			common.TaskSuspendPod(state, r.Client),
 		),
 
@@ -66,11 +65,11 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 
 		// normal process
 		tasks.TaskConfigMap(state, r.Client),
-		common.TaskPVC[scope.DMWorker](state, r.Client, r.VolumeModifierFactory, tasks.PVCNewer()),
+		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, tasks.PVCNewer()),
 		tasks.TaskPod(state, r.Client, r.EventRecorder),
-		common.TaskInstanceConditionSynced[scope.DMWorker](state),
-		common.TaskInstanceConditionReady[scope.DMWorker](state),
-		common.TaskInstanceConditionRunning[scope.DMWorker](state),
+		common.TaskInstanceConditionSynced(state),
+		common.TaskInstanceConditionReady(state),
+		common.TaskInstanceConditionRunning(state),
 		tasks.TaskStatus(state, r.Client),
 	)
 

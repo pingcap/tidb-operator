@@ -65,12 +65,7 @@ type ContextObjectNewer[
 	SetObject(f F)
 }
 
-func TaskContextObject[
-	S scope.Object[F, T],
-	F Object[O],
-	T runtime.Object,
-	O any,
-](state ContextObjectNewer[F], c client.Client) task.Task {
+func TaskContextObject[F Object[O], O any](state ContextObjectNewer[F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextObject", func(ctx context.Context) task.Result {
 		key := state.Key()
 		var obj F = new(O)
@@ -91,10 +86,11 @@ func TaskContextObject[
 }
 
 type ContextSliceNewer[
+	S scope.Scheme,
 	GF client.Object,
 	IF client.Object,
 ] interface {
-	ObjectState[GF]
+	ScopedObjectState[S, GF]
 	SetInstanceSlice(f []IF)
 }
 
@@ -106,7 +102,7 @@ func TaskContextSlice[
 	GT runtime.Group,
 	IL client.ObjectList,
 	I client.Object,
-](state ContextSliceNewer[GF, I], c client.Client) task.Task {
+](state ContextSliceNewer[S, GF, I], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextSlice", func(ctx context.Context) task.Result {
 		g := state.Object()
 		objs, err := apicall.ListInstances[S](ctx, c, g)
@@ -125,7 +121,7 @@ func TaskContextPeerSlice[
 	F client.Object,
 	T runtime.Instance,
 	L client.ObjectList,
-](state ContextSliceNewer[F, F], c client.Client) task.Task {
+](state ContextSliceNewer[S, F, F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextPeerSlice", func(ctx context.Context) task.Result {
 		in := state.Object()
 		objs, err := apicall.ListPeerInstances[S](ctx, c, in)
@@ -139,9 +135,10 @@ func TaskContextPeerSlice[
 }
 
 type ContextClusterNewer[
+	S scope.Scheme,
 	F client.Object,
 ] interface {
-	ObjectState[F]
+	ScopedObjectState[S, F]
 	SetCluster(c *v1alpha1.Cluster)
 }
 
@@ -149,7 +146,7 @@ func TaskContextCluster[
 	S scope.Object[F, T],
 	F client.Object,
 	T runtime.Object,
-](state ContextClusterNewer[F], c client.Client) task.Task {
+](state ContextClusterNewer[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextCluster", func(ctx context.Context) task.Result {
 		cluster, err := apicall.GetCluster[S](ctx, c, state.Object())
 		if err != nil {
@@ -161,9 +158,10 @@ func TaskContextCluster[
 }
 
 type ContextPodNewer[
+	S scope.Scheme,
 	F client.Object,
 ] interface {
-	ObjectState[F]
+	ScopedObjectState[S, F]
 	SetPod(pod *corev1.Pod)
 }
 
@@ -181,7 +179,7 @@ func TaskContextPod[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state ContextPodNewer[F], c client.Client) task.Task {
+](state ContextPodNewer[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextPod", func(ctx context.Context) task.Result {
 		pod, err := apicall.GetPod[S](ctx, c, state.Object())
 		if err != nil {
@@ -196,9 +194,9 @@ func TaskContextPod[
 	})
 }
 
-type ServerLabelsUpdater[T client.Object] interface {
+type ServerLabelsUpdater[S scope.Scheme, T client.Object] interface {
 	PodState
-	ObjectState[T]
+	ScopedObjectState[S, T]
 	HealthyState
 
 	stateutil.IPDClient
@@ -209,7 +207,7 @@ func TaskServerLabels[
 	F client.Object,
 	T runtime.Instance,
 ](
-	state ServerLabelsUpdater[F],
+	state ServerLabelsUpdater[S, F],
 	c client.Client,
 	m pdm.PDClientManager,
 	setLabelsFunc func(context.Context, map[string]string) error,
@@ -281,9 +279,9 @@ func getPDConfig(ctx context.Context, pdClient pdapi.PDClient) (*pdapi.PDConfigF
 	return pdCfg, nil
 }
 
-type TrackState[F client.Object] interface {
+type TrackState[S scope.Scheme, F client.Object] interface {
 	Key() types.NamespacedName
-	ObjectState[F]
+	ScopedObjectState[S, F]
 }
 
 func TaskTrack[
@@ -291,7 +289,7 @@ func TaskTrack[
 	F Object[P],
 	T runtime.Instance,
 	P any,
-](state TrackState[F], t tracker.Tracker) task.Task {
+](state TrackState[S, F], t tracker.Tracker) task.Task {
 	return task.NameTaskFunc("Track", func(context.Context) task.Result {
 		obj := state.Object()
 		if obj == nil {
@@ -313,7 +311,7 @@ func TaskDeleteOfflinedStore[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state ObjectState[F], c client.Client) task.Task {
+](state ScopedObjectState[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("DeleteOfflinedStore", func(ctx context.Context) task.Result {
 		obj := state.Object()
 		if !obj.GetDeletionTimestamp().IsZero() {

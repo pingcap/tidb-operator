@@ -27,7 +27,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -111,7 +110,7 @@ func TestTaskUpdater(t *testing.T) {
 			t.Parallel()
 
 			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates[scope.DMGroup](s)
+			s.IFeatureGates = stateutil.NewFeatureGates(s)
 			objs := []client.Object{c.state.DMGroup(), c.state.Cluster()}
 			fc := client.NewFakeClient(objs...)
 			for _, dm := range c.state.DMSlice() {

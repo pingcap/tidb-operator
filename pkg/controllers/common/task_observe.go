@@ -40,7 +40,7 @@ func TaskObserveInstance[
 	F Object[P],
 	T runtime.Instance,
 	P any,
-](state TrackState[F]) task.Task {
+](state TrackState[S, F]) task.Task {
 	return task.NameTaskFunc("ObserveInstance", func(context.Context) task.Result {
 		obj := state.Object()
 		if obj == nil {

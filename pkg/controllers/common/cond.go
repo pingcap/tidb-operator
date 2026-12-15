@@ -44,7 +44,7 @@ func CondGroupIsNotProgressing[
 	S scope.Group[F, T],
 	F client.Object,
 	T runtime.Group,
-](state ObjectState[F]) task.Condition {
+](state ScopedObjectState[S, F]) task.Condition {
 	return task.CondFunc(func() bool {
 		return !scope.From[S](state.Object()).Progressing()
 	})
@@ -62,32 +62,23 @@ func CondClusterPDAddrIsNotRegistered(ctx ClusterState) task.Condition {
 	})
 }
 
-func CondObjectHasBeenDeleted[
-	S scope.Object[F, T],
-	F Object[O],
-	T runtime.Object,
-	O any,
-](state ObjectState[F]) task.Condition {
+func CondObjectHasBeenDeleted[F Object[O], O any](state ObjectState[F]) task.Condition {
 	return task.CondFunc(func() bool {
 		return state.Object() == nil
 	})
 }
 
-func CondObjectIsDeleting[
-	S scope.Object[F, T],
-	F Object[O],
-	T runtime.Object,
-	O any,
-](state ObjectState[F]) task.Condition {
+func CondObjectIsDeleting[F client.Object](state ObjectState[F]) task.Condition {
 	return task.CondFunc(func() bool {
 		return !state.Object().GetDeletionTimestamp().IsZero()
 	})
 }
 
 type ContextFeatureGates[
+	S scope.Scheme,
 	F client.Object,
 ] interface {
-	ObjectState[F]
+	ScopedObjectState[S, F]
 	ClusterState
 }
 
@@ -96,7 +87,7 @@ func CondFeatureGatesIsNotSynced[
 	S scope.Group[F, T],
 	F client.Object,
 	T runtime.Group,
-](state ContextFeatureGates[F]) task.Condition {
+](state ContextFeatureGates[S, F]) task.Condition {
 	return task.CondFunc(func() bool {
 		obj := state.Object()
 		cluster := state.Cluster()
@@ -108,7 +99,7 @@ func CondObjectIsNotDeletingButOfflined[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state ObjectState[F]) task.Condition {
+](state ScopedObjectState[S, F]) task.Condition {
 	return task.CondFunc(func() bool {
 		if !state.Object().GetDeletionTimestamp().IsZero() {
 			return false

@@ -116,7 +116,7 @@ func TaskRevision[
 	S scope.Group[F, T],
 	F client.Object,
 	T runtime.Group,
-](state RevisionStateInitializer[F], c client.Client) task.Task {
+](state RevisionStateInitializer[S, F], c client.Client) task.Task {
 	w := state.RevisionInitializer()
 	return task.NameTaskFunc("ContextRevision", func(ctx context.Context) task.Result {
 		parent := w.Parent()

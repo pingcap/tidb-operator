@@ -28,7 +28,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -259,7 +258,7 @@ func TestTaskUpdater(t *testing.T) {
 			tt.Parallel()
 
 			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates[scope.TiFlashGroup](s)
+			s.IFeatureGates = stateutil.NewFeatureGates(s)
 
 			ctx := context.Background()
 			c.objs = append(c.objs, c.state.TiFlashGroup(), c.state.Cluster())

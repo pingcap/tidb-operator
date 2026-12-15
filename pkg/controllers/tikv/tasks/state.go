@@ -36,6 +36,8 @@ const (
 )
 
 type state struct {
+	common.WithScope[scope.TiKV]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -59,25 +61,11 @@ type state struct {
 }
 
 type State interface {
+	common.InstanceState[scope.TiKV, *v1alpha1.TiKV]
 	common.TiKVState
-	common.ClusterState
-	common.ObjectState[*v1alpha1.TiKV]
-
-	common.PodState
-	common.PodStateUpdater
-
-	common.ContextClusterNewer[*v1alpha1.TiKV]
-	common.ContextObjectNewer[*v1alpha1.TiKV]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.TiKV]
-
 	common.StoreState
 	common.StoreStateUpdater
-
-	common.HealthyState
 	common.HealthyStateUpdater
-
 	stateutil.IFeatureGates
 	stateutil.IPDClient
 }
@@ -86,7 +74,7 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](s)
+	s.IFeatureGates = stateutil.NewFeatureGates(s)
 	s.IPDClient = stateutil.NewPDClientState(s)
 	return s
 }

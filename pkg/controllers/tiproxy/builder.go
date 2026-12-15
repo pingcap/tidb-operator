@@ -19,29 +19,28 @@ import (
 
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tiproxy/tasks"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
 func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.TaskReporter) task.TaskRunner {
 	runner := task.NewTaskRunner(reporter,
 		// get tiproxy
-		common.TaskContextObject[scope.TiProxy](state, r.Client),
-		common.TaskTrack[scope.TiProxy](state, r.Tracker),
+		common.TaskContextObject(state, r.Client),
+		common.TaskTrack(state, r.Tracker),
 		// refresh the abnormal_instance gauge, or clear it if the CR is gone
-		common.TaskObserveInstance[scope.TiProxy](state),
+		common.TaskObserveInstance(state),
 		// if it's deleted just return
-		task.IfBreak(common.CondObjectHasBeenDeleted[scope.TiProxy](state)),
+		task.IfBreak(common.CondObjectHasBeenDeleted(state)),
 
 		// get cluster info, FinalizerDel will use it
-		common.TaskContextCluster[scope.TiProxy](state, r.Client),
+		common.TaskContextCluster(state, r.Client),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
 		// if the cluster is deleting, del all subresources and remove the finalizer directly
 		task.IfBreak(common.CondClusterIsDeleting(state),
-			common.TaskInstanceFinalizerDel[scope.TiProxy](state, r.Client, common.DefaultInstanceSubresourceLister),
+			common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),
 		),
-		common.TaskContextPod[scope.TiProxy](state, r.Client),
+		common.TaskContextPod(state, r.Client),
 		// return if cluster's status is not updated
 		task.IfBreak(common.CondClusterPDAddrIsNotRegistered(state)),
 
@@ -52,38 +51,38 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		task.IfBreak(tasks.CondObjectIsOfflineForGracefulScaleIn(state),
 			tasks.TaskContextInfoFromTiProxy(state, r.Client),
 			tasks.TaskOfflineScaleInDrain(state, r.Client),
-			common.TaskInstanceConditionSynced[scope.TiProxy](state),
-			common.TaskInstanceConditionReady[scope.TiProxy](state),
-			common.TaskInstanceConditionRunning[scope.TiProxy](state),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
 			// Drain may keep the pod deliberately unhealthy. Persist status here instead
 			// of tasks.TaskStatus, which would Retry on not-ready and fight drain requeue.
-			common.TaskStatusPersister[scope.TiProxy](state, r.Client),
+			common.TaskStatusPersister(state, r.Client),
 		),
 
-		task.IfBreak(common.CondObjectIsDeleting[scope.TiProxy](state),
+		task.IfBreak(common.CondObjectIsDeleting(state),
 			tasks.TaskDrainPodForDelete(state, r.Client),
 			task.If(task.CondFunc(func() bool { return state.Pod() == nil }),
-				common.TaskInstanceFinalizerDel[scope.TiProxy](state, r.Client, common.DefaultInstanceSubresourceLister),
+				common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),
 			),
 			// TODO(liubo02): if the finalizer has been removed, no need to update status
-			common.TaskInstanceConditionSynced[scope.TiProxy](state),
-			common.TaskInstanceConditionReady[scope.TiProxy](state),
-			common.TaskInstanceConditionRunning[scope.TiProxy](state),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
 			// See offline drain branch: avoid TaskStatus not-ready Retry during graceful delete.
-			common.TaskStatusPersister[scope.TiProxy](state, r.Client),
+			common.TaskStatusPersister(state, r.Client),
 		),
 		common.TaskValidateInstanceName(state),
 		tasks.TaskClearHPAScaleInAnnotation(state, r.Client),
-		common.TaskFinalizerAdd[scope.TiProxy](state, r.Client),
-		common.TaskInstanceConditionVolumeCapacityExceedsRequest[scope.TiProxy](state, r.Client),
-		common.TaskInstanceConditionSuspended[scope.TiProxy](state),
+		common.TaskFinalizerAdd(state, r.Client),
+		common.TaskInstanceConditionVolumeCapacityExceedsRequest(state, r.Client),
+		common.TaskInstanceConditionSuspended(state),
 
 		// check whether the cluster is suspending
 		task.IfBreak(common.CondClusterIsSuspending(state),
-			common.TaskInstanceConditionSynced[scope.TiProxy](state),
-			common.TaskInstanceConditionReady[scope.TiProxy](state),
-			common.TaskInstanceConditionRunning[scope.TiProxy](state),
-			common.TaskStatusPersister[scope.TiProxy](state, r.Client),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			common.TaskStatusPersister(state, r.Client),
 			common.TaskSuspendPod(state, r.Client),
 		),
 
@@ -94,15 +93,15 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		),
 		tasks.TaskContextInfoFromTiProxy(state, r.Client),
 		tasks.TaskConfigMap(state, r.Client),
-		common.TaskPVC[scope.TiProxy](state, r.Client, r.VolumeModifierFactory, tasks.PVCNewer()),
+		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, tasks.PVCNewer()),
 		tasks.TaskPod(state, r.Client, r.EventRecorder),
 		// Custom labels are available from the startup config, while Node labels can only be added after scheduling.
-		common.TaskServerLabels[scope.TiProxy](state, r.Client, r.PDClientManager, func(ctx context.Context, labels map[string]string) error {
+		common.TaskServerLabels(state, r.Client, r.PDClientManager, func(ctx context.Context, labels map[string]string) error {
 			return state.TiProxyClient.SetLabels(ctx, labels)
 		}),
-		common.TaskInstanceConditionSynced[scope.TiProxy](state),
-		common.TaskInstanceConditionReady[scope.TiProxy](state),
-		common.TaskInstanceConditionRunning[scope.TiProxy](state),
+		common.TaskInstanceConditionSynced(state),
+		common.TaskInstanceConditionReady(state),
+		common.TaskInstanceConditionRunning(state),
 		tasks.TaskStatus(state, r.Client),
 	)
 

@@ -25,6 +25,8 @@ import (
 )
 
 type state struct {
+	common.WithScope[scope.DMWorker]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -41,21 +43,9 @@ type state struct {
 }
 
 type State interface {
+	common.InstanceState[scope.DMWorker, *v1alpha1.DMWorker]
 	common.DMWorkerState
-	common.ClusterState
-
-	common.PodState
-	common.PodStateUpdater
-
-	common.ContextClusterNewer[*v1alpha1.DMWorker]
-	common.ContextObjectNewer[*v1alpha1.DMWorker]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.DMWorker]
-
-	common.HealthyState
 	common.HealthyStateUpdater
-
 	stateutil.IFeatureGates
 }
 
@@ -63,7 +53,7 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.DMWorker](s)
+	s.IFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

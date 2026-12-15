@@ -42,9 +42,9 @@ func TestState(t *testing.T) {
 	s := NewState(types.NamespacedName{Name: "aaa-xxx"})
 
 	res, done := task.RunTask(context.Background(), task.Block(
-		common.TaskContextObject[scope.DM](s, fc),
-		common.TaskContextCluster[scope.DM](s, fc),
-		common.TaskContextPod[scope.DM](s, fc),
+		common.TaskContextObject(s, fc),
+		common.TaskContextCluster(s, fc),
+		common.TaskContextPod(s, fc),
 	))
 
 	assert.Equal(t, task.SComplete, res.Status())

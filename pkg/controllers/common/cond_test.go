@@ -35,13 +35,13 @@ func TestCondObjectIsDeleting(t *testing.T) {
 	}{
 		{
 			desc: "cond is false",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj[v1alpha1.PD]("test"),
 			),
 		},
 		{
 			desc: "cond is true",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj("test", fake.DeleteNow[v1alpha1.PD]()),
 			),
 			expectedCond: true,
@@ -53,7 +53,7 @@ func TestCondObjectIsDeleting(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			cond := CondObjectIsDeleting[scope.PD](c.state)
+			cond := CondObjectIsDeleting(c.state)
 			assert.Equal(tt, c.expectedCond, cond.Satisfy(), c.desc)
 		})
 	}
@@ -67,13 +67,13 @@ func TestCondObjectHasBeenDeleted(t *testing.T) {
 	}{
 		{
 			desc: "cond is false",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.PD](
 				fake.FakeObj[v1alpha1.PD]("test"),
 			),
 		},
 		{
 			desc:         "cond is true",
-			state:        newFakeObjectState[*v1alpha1.PD](nil),
+			state:        newFakeObjectState[scope.PD, *v1alpha1.PD](nil),
 			expectedCond: true,
 		},
 	}
@@ -83,7 +83,7 @@ func TestCondObjectHasBeenDeleted(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			cond := CondObjectHasBeenDeleted[scope.PD](c.state)
+			cond := CondObjectHasBeenDeleted(c.state)
 			assert.Equal(tt, c.expectedCond, cond.Satisfy(), c.desc)
 		})
 	}
@@ -175,16 +175,16 @@ func TestCondGroupIsNotProgressing(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Run("PDGroup", func(t *testing.T) {
-				state := newFakeObjectState(&v1alpha1.PDGroup{Spec: v1alpha1.PDGroupSpec{Progressing: tc.progressing}})
-				assert.Equal(t, tc.want, CondGroupIsNotProgressing[scope.PDGroup](state).Satisfy())
+				state := newFakeObjectState[scope.PDGroup](&v1alpha1.PDGroup{Spec: v1alpha1.PDGroupSpec{Progressing: tc.progressing}})
+				assert.Equal(t, tc.want, CondGroupIsNotProgressing(state).Satisfy())
 			})
 			t.Run("DMGroup", func(t *testing.T) {
-				state := newFakeObjectState(&v1alpha1.DMGroup{Spec: v1alpha1.DMGroupSpec{Progressing: tc.progressing}})
-				assert.Equal(t, tc.want, CondGroupIsNotProgressing[scope.DMGroup](state).Satisfy())
+				state := newFakeObjectState[scope.DMGroup](&v1alpha1.DMGroup{Spec: v1alpha1.DMGroupSpec{Progressing: tc.progressing}})
+				assert.Equal(t, tc.want, CondGroupIsNotProgressing(state).Satisfy())
 			})
 			t.Run("DMWorkerGroup", func(t *testing.T) {
-				state := newFakeObjectState(&v1alpha1.DMWorkerGroup{Spec: v1alpha1.DMWorkerGroupSpec{Progressing: tc.progressing}})
-				assert.Equal(t, tc.want, CondGroupIsNotProgressing[scope.DMWorkerGroup](state).Satisfy())
+				state := newFakeObjectState[scope.DMWorkerGroup](&v1alpha1.DMWorkerGroup{Spec: v1alpha1.DMWorkerGroupSpec{Progressing: tc.progressing}})
+				assert.Equal(t, tc.want, CondGroupIsNotProgressing(state).Satisfy())
 			})
 		})
 	}
@@ -228,6 +228,7 @@ func TestCondClusterPDAddrIsNotRegistered(t *testing.T) {
 
 func TestCondFeatureGatesIsNotSynced(t *testing.T) {
 	type state struct {
+		WithScope[scope.PDGroup]
 		ClusterStateFunc
 		ObjectStateFunc[*v1alpha1.PDGroup]
 	}
@@ -324,7 +325,7 @@ func TestCondFeatureGatesIsNotSynced(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			cond := CondFeatureGatesIsNotSynced[scope.PDGroup](c.state)
+			cond := CondFeatureGatesIsNotSynced(c.state)
 			assert.Equal(tt, c.expectedCond, cond.Satisfy(), c.desc)
 		})
 	}
@@ -333,24 +334,24 @@ func TestCondFeatureGatesIsNotSynced(t *testing.T) {
 func TestCondObjectIsNotDeletingButOfflined(t *testing.T) {
 	cases := []struct {
 		desc         string
-		state        ObjectState[*v1alpha1.TiKV]
+		state        ScopedObjectState[scope.TiKV, *v1alpha1.TiKV]
 		expectedCond bool
 	}{
 		{
 			desc: "cond is false, not offlined",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.TiKV](
 				fake.FakeObj[v1alpha1.TiKV]("test"),
 			),
 		},
 		{
 			desc: "cond is false, deleting",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.TiKV](
 				fake.FakeObj("test", fake.DeleteNow[v1alpha1.TiKV]()),
 			),
 		},
 		{
 			desc: "cond is true",
-			state: newFakeObjectState(
+			state: newFakeObjectState[scope.TiKV](
 				fake.FakeObj("test", func(obj *v1alpha1.TiKV) *v1alpha1.TiKV {
 					obj.Status.Conditions = []metav1.Condition{
 						{
@@ -370,7 +371,7 @@ func TestCondObjectIsNotDeletingButOfflined(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			cond := CondObjectIsNotDeletingButOfflined[scope.TiKV](c.state)
+			cond := CondObjectIsNotDeletingButOfflined(c.state)
 			assert.Equal(tt, c.expectedCond, cond.Satisfy(), c.desc)
 		})
 	}

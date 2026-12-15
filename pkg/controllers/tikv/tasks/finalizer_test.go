@@ -28,7 +28,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -72,8 +71,8 @@ func TestWaitCacheTTLAfterStoreRemoved(t *testing.T) {
 				st := &ReconcileContext{State: &state{tikv: kv, storeState: pdv1.NodeStateRemoved}}
 				deleted := false
 				result, _ := task.RunTask(t.Context(), task.Block(
-					common.TaskInstanceConditionOffline[scope.TiKV](st),
-					common.TaskStatusPersister[scope.TiKV](st, c),
+					common.TaskInstanceConditionOffline(st),
+					common.TaskStatusPersister(st, c),
 					TaskWaitCacheTTLAfterStoreRemoved(st),
 					task.NameTaskFunc("DeletePod", func(ctx context.Context) task.Result {
 						deleted = true

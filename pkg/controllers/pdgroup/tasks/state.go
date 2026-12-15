@@ -24,6 +24,8 @@ import (
 )
 
 type state struct {
+	common.WithScope[scope.PDGroup]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -44,23 +46,10 @@ type state struct {
 }
 
 type State interface {
+	common.GroupState[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD]
 	common.PDSliceStateInitializer
-	common.RevisionStateInitializer[*v1alpha1.PDGroup]
-
 	common.PDGroupState
-	common.ClusterState
 	common.PDSliceState
-	common.RevisionState
-
-	common.ContextClusterNewer[*v1alpha1.PDGroup]
-	common.ContextObjectNewer[*v1alpha1.PDGroup]
-	common.ContextSliceNewer[*v1alpha1.PDGroup, *v1alpha1.PD]
-
-	common.SliceState[*v1alpha1.PD]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.PDGroup]
-
 	stateutil.IFeatureGates
 
 	SetModeSwitchBlocked(bool)
@@ -77,7 +66,7 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.PDGroup](s)
+	s.IFeatureGates = stateutil.NewFeatureGates(s)
 	return s
 }
 

@@ -24,55 +24,55 @@ import (
 func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.TaskReporter) task.TaskRunner {
 	runner := task.NewTaskRunner(reporter,
 		// get tikv worker
-		common.TaskContextObject[scope.TiKVWorker](state, r.Client),
-		common.TaskTrack[scope.TiKVWorker](state, r.Tracker),
+		common.TaskContextObject(state, r.Client),
+		common.TaskTrack(state, r.Tracker),
 		// refresh the abnormal_instance gauge, or clear it if the CR is gone
-		common.TaskObserveInstance[scope.TiKVWorker](state),
+		common.TaskObserveInstance(state),
 		// if it's deleted just return
-		task.IfBreak(common.CondObjectHasBeenDeleted[scope.TiKVWorker](state)),
+		task.IfBreak(common.CondObjectHasBeenDeleted(state)),
 
 		// get cluster info, FinalizerDel will use it
-		common.TaskContextCluster[scope.TiKVWorker](state, r.Client),
+		common.TaskContextCluster(state, r.Client),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
 		// if the cluster is deleting, del all subresources and remove the finalizer directly
 		task.IfBreak(common.CondClusterIsDeleting(state),
-			common.TaskInstanceFinalizerDel[scope.TiKVWorker](state, r.Client, common.DefaultInstanceSubresourceLister),
+			common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),
 		),
 		// return if cluster's status is not updated
 		task.IfBreak(common.CondClusterPDAddrIsNotRegistered(state)),
 
-		task.IfBreak(common.CondObjectIsDeleting[scope.TiKVWorker](state),
-			common.TaskInstanceFinalizerDel[scope.TiKVWorker](state, r.Client, common.DefaultInstanceSubresourceLister),
+		task.IfBreak(common.CondObjectIsDeleting(state),
+			common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),
 			// TODO(liubo02): if the finalizer has been removed, no need to update status
-			common.TaskInstanceConditionSynced[scope.TiKVWorker](state),
-			common.TaskInstanceConditionReady[scope.TiKVWorker](state),
-			common.TaskInstanceConditionRunning[scope.TiKVWorker](state),
-			common.TaskStatusPersister[scope.TiKVWorker](state, r.Client),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			common.TaskStatusPersister(state, r.Client),
 		),
-		common.TaskFinalizerAdd[scope.TiKVWorker](state, r.Client),
+		common.TaskFinalizerAdd(state, r.Client),
 
 		// get pod and check whether the cluster is suspending
 		common.TaskValidateInstanceName(state),
-		common.TaskContextPod[scope.TiKVWorker](state, r.Client),
-		common.TaskInstanceConditionVolumeCapacityExceedsRequest[scope.TiKVWorker](state, r.Client),
-		common.TaskInstanceConditionSuspended[scope.TiKVWorker](state),
+		common.TaskContextPod(state, r.Client),
+		common.TaskInstanceConditionVolumeCapacityExceedsRequest(state, r.Client),
+		common.TaskInstanceConditionSuspended(state),
 
 		task.IfBreak(common.CondClusterIsSuspending(state),
-			common.TaskInstanceConditionSynced[scope.TiKVWorker](state),
-			common.TaskInstanceConditionReady[scope.TiKVWorker](state),
-			common.TaskInstanceConditionRunning[scope.TiKVWorker](state),
-			common.TaskStatusPersister[scope.TiKVWorker](state, r.Client),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			common.TaskStatusPersister(state, r.Client),
 			common.TaskSuspendPod(state, r.Client),
 		),
 
 		// normal process
 		tasks.TaskConfigMap(state, r.Client),
-		common.TaskPVC[scope.TiKVWorker](state, r.Client, r.VolumeModifierFactory, common.DefaultPVCNewer[scope.TiKVWorker]()),
+		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, common.DefaultPVCNewer[scope.TiKVWorker]()),
 		tasks.TaskPod(state, r.Client, r.EventRecorder),
-		common.TaskInstanceConditionSynced[scope.TiKVWorker](state),
-		common.TaskInstanceConditionReady[scope.TiKVWorker](state),
-		common.TaskInstanceConditionRunning[scope.TiKVWorker](state),
+		common.TaskInstanceConditionSynced(state),
+		common.TaskInstanceConditionReady(state),
+		common.TaskInstanceConditionRunning(state),
 		tasks.TaskStatus(state, r.Client),
 	)
 

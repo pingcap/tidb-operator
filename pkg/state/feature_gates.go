@@ -26,7 +26,8 @@ type IFeatureGates interface {
 	FeatureGates() features.Gates
 }
 
-type IObjectAndCluster[T client.Object] interface {
+type IObjectAndCluster[S scope.Scheme, T client.Object] interface {
+	Scope() S
 	IObject[T]
 	ICluster
 }
@@ -36,7 +37,7 @@ type featureGates[
 	F client.Object,
 	T runtime.Object,
 ] struct {
-	obj IObjectAndCluster[F]
+	obj IObjectAndCluster[S, F]
 
 	gates features.Gates
 }
@@ -60,7 +61,7 @@ func NewFeatureGates[
 	S scope.Object[F, T],
 	F client.Object,
 	T runtime.Object,
-](obj IObjectAndCluster[F]) IFeatureGates {
+](obj IObjectAndCluster[S, F]) IFeatureGates {
 	return &featureGates[S, F, T]{
 		obj: obj,
 	}

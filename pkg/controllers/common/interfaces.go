@@ -19,6 +19,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 )
 
@@ -44,7 +45,8 @@ type (
 	DMWorkerSliceInitializer   = ResourceSliceInitializer[v1alpha1.DMWorker]
 )
 
-type RevisionStateInitializer[G client.Object] interface {
+type RevisionStateInitializer[S scope.Scheme, G client.Object] interface {
+	Scope() S
 	RevisionInitializer() RevisionInitializer[G]
 }
 
@@ -186,6 +188,44 @@ type (
 		DMWorkerSlice() []*v1alpha1.DMWorker
 	}
 )
+
+// WithScope lets generic tasks infer the component scope from the controller state.
+// Embed it by value so that Scope works before the API object has been loaded.
+type WithScope[S scope.Scheme] struct{}
+
+func (WithScope[S]) Scope() S {
+	var s S
+	return s
+}
+
+type ScopedObjectState[S scope.Scheme, F client.Object] interface {
+	ObjectState[F]
+	Scope() S
+}
+
+// ComponentState groups the state shared by instance and group controllers.
+type ComponentState[S scope.Scheme, F client.Object] interface {
+	ContextObjectNewer[F]
+	ContextClusterNewer[S, F]
+	ClusterState
+	StatusUpdater
+	StatusPersister[S, F]
+}
+
+type GroupState[S scope.Scheme, G, I client.Object] interface {
+	ComponentState[S, G]
+	ContextSliceNewer[S, G, I]
+	SliceState[I]
+	RevisionStateInitializer[S, G]
+	RevisionState
+}
+
+type InstanceState[S scope.Scheme, F client.Object] interface {
+	ComponentState[S, F]
+	PodState
+	PodStateUpdater
+	HealthyState
+}
 
 type ObjectState[
 	F client.Object,

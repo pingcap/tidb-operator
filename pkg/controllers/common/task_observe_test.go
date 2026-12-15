@@ -31,6 +31,11 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
+type observeState struct {
+	WithScope[scope.PD]
+	*fakeState[v1alpha1.PD]
+}
+
 // hasGaugeSample returns true if the AbnormalInstance gauge has any sample
 // whose (namespace, instance) labels match the inputs.
 func hasGaugeSample(t *testing.T, namespace, instance string) bool {
@@ -71,9 +76,9 @@ func TestTaskObserveInstance_ObservesConditions(t *testing.T) {
 		}
 		return o
 	})
-	state := &fakeState[v1alpha1.PD]{ns: ns, name: name, obj: obj}
+	state := &observeState{fakeState: &fakeState[v1alpha1.PD]{ns: ns, name: name, obj: obj}}
 
-	res, done := task.RunTask(context.Background(), TaskObserveInstance[scope.PD](state))
+	res, done := task.RunTask(context.Background(), TaskObserveInstance(state))
 	require.Equal(t, task.SComplete, res.Status())
 	require.False(t, done)
 	assert.True(t, hasGaugeSample(t, ns, name),
@@ -99,9 +104,9 @@ func TestTaskObserveInstance_ClearsOnMissingObject(t *testing.T) {
 	require.True(t, hasGaugeSample(t, ns, name), "test precondition: seed series exists")
 
 	// Simulate a reconcile where TaskContextObject saw NotFound.
-	state := &fakeState[v1alpha1.PD]{ns: ns, name: name, obj: nil}
+	state := &observeState{fakeState: &fakeState[v1alpha1.PD]{ns: ns, name: name}}
 
-	res, done := task.RunTask(context.Background(), TaskObserveInstance[scope.PD](state))
+	res, done := task.RunTask(context.Background(), TaskObserveInstance(state))
 	require.Equal(t, task.SComplete, res.Status())
 	require.False(t, done)
 	assert.False(t, hasGaugeSample(t, ns, name),

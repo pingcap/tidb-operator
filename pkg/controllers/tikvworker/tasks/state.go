@@ -29,6 +29,8 @@ type ReconcileContext struct {
 }
 
 type state struct {
+	common.WithScope[scope.TiKVWorker]
+
 	key types.NamespacedName
 
 	cluster    *v1alpha1.Cluster
@@ -46,20 +48,8 @@ type state struct {
 }
 
 type State interface {
+	common.InstanceState[scope.TiKVWorker, *v1alpha1.TiKVWorker]
 	common.TiKVWorkerState
-	common.ClusterState
-
-	common.PodState
-	common.PodStateUpdater
-
-	common.ContextClusterNewer[*v1alpha1.TiKVWorker]
-	common.ContextObjectNewer[*v1alpha1.TiKVWorker]
-
-	common.StatusPersister[*v1alpha1.TiKVWorker]
-	common.StatusUpdater
-
-	common.HealthyState
-
 	stateutil.IFeatureGates
 	stateutil.IPDClient
 }
@@ -68,7 +58,7 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TiKVWorker](s)
+	s.IFeatureGates = stateutil.NewFeatureGates(s)
 	s.IPDClient = stateutil.NewPDClientState(s)
 	return s
 }

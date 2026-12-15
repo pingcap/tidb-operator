@@ -549,7 +549,7 @@ func TestTaskPod(t *testing.T) {
 
 			c.state.PDClient = NewFakePDClient(t, acts...)
 			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates[scope.PD](s)
+			s.IFeatureGates = stateutil.NewFeatureGates(s)
 
 			if c.unexpectedErr {
 				// cannot update pod

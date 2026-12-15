@@ -32,12 +32,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
-func TaskFinalizerAdd[
-	S scope.Object[F, T],
-	F Object[O],
-	T runtime.Object,
-	O any,
-](state ObjectState[F], c client.Client) task.Task {
+func TaskFinalizerAdd[F client.Object](state ObjectState[F], c client.Client) task.Task {
 	return task.NameTaskFunc("FinalizerAdd", func(ctx context.Context) task.Result {
 		obj := state.Object()
 		if err := apicall.EnsureFinalizer(ctx, c, obj); err != nil {
@@ -50,10 +45,11 @@ func TaskFinalizerAdd[
 const defaultDelWaitTime = 10 * time.Second
 
 type GroupFinalizerDelState[
+	S scope.Scheme,
 	GF client.Object,
 	I client.Object,
 ] interface {
-	ObjectState[GF]
+	ScopedObjectState[S, GF]
 	SliceState[I]
 }
 
@@ -62,7 +58,7 @@ func TaskGroupFinalizerDel[
 	GF client.Object,
 	GT runtime.Group,
 	I client.Object,
-](state GroupFinalizerDelState[GF, I], c client.Client) task.Task {
+](state GroupFinalizerDelState[S, GF, I], c client.Client) task.Task {
 	return task.NameTaskFunc("FinalizerDel", func(ctx context.Context) task.Result {
 		var errList []error
 		var names []string
@@ -157,7 +153,7 @@ func TaskInstanceFinalizerDel[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state ObjectState[F], c client.Client, l SubresourceLister) task.Task {
+](state ScopedObjectState[S, F], c client.Client, l SubresourceLister) task.Task {
 	return task.NameTaskFunc("FinalizerDel", func(ctx context.Context) task.Result {
 		var wait bool
 		for _, res := range l.Subresources() {

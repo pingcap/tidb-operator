@@ -22,14 +22,13 @@ import (
 
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	maputil "github.com/pingcap/tidb-operator/v2/pkg/utils/map"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
 func TaskStoreLabels(state *ReconcileContext, c client.Client, m pdm.PDClientManager) task.Task {
-	return common.TaskServerLabels[scope.TiFlash](state, c, m, func(ctx context.Context, ls map[string]string) error {
+	return common.TaskServerLabels(state, c, m, func(ctx context.Context, ls map[string]string) error {
 		pc, ok := state.GetPDClient(m)
 		if !ok {
 			return fmt.Errorf("%w: cannot get pd client", task.ErrWait)

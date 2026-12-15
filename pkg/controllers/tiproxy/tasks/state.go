@@ -25,6 +25,8 @@ import (
 )
 
 type state struct {
+	common.WithScope[scope.TiProxy]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -44,21 +46,9 @@ type state struct {
 }
 
 type State interface {
+	common.InstanceState[scope.TiProxy, *v1alpha1.TiProxy]
 	common.TiProxyState
-	common.ClusterState
-
-	common.PodState
-	common.PodStateUpdater
-
-	common.ContextClusterNewer[*v1alpha1.TiProxy]
-	common.ContextObjectNewer[*v1alpha1.TiProxy]
-
-	common.StatusPersister[*v1alpha1.TiProxy]
-	common.StatusUpdater
-
-	common.HealthyState
 	common.HealthyStateUpdater
-
 	stateutil.IFeatureGates
 	stateutil.IPDClient
 }
@@ -67,7 +57,7 @@ func NewState(key types.NamespacedName) State {
 	s := &state{
 		key: key,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TiProxy](s)
+	s.IFeatureGates = stateutil.NewFeatureGates(s)
 	s.IPDClient = stateutil.NewPDClientState(s)
 	return s
 }

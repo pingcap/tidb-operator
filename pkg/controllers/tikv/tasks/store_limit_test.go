@@ -28,7 +28,6 @@ import (
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	pdapi "github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
@@ -113,7 +112,7 @@ func TestStoreLimitTaskSkipsUnneededPDCalls(t *testing.T) {
 			for _, feature := range kv.Spec.Features {
 				st.cluster.Spec.FeatureGates = append(st.cluster.Spec.FeatureGates, meta.FeatureGate{Name: feature})
 			}
-			st.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st)
+			st.IFeatureGates = stateutil.NewFeatureGates(st)
 			rtx := &ReconcileContext{State: st, PDSynced: true, Store: &pdv1.Store{ID: "1"}}
 			result, _ := task.RunTask(context.Background(), TaskStoreLimitAdjust(rtx, nil, nil))
 			require.Equal(t, task.SComplete, result.Status(), result.Message())
@@ -174,7 +173,7 @@ func TestOfflineStoreFeatureSwitchAndSelection(t *testing.T) {
 						kv.Spec.Features = append(kv.Spec.Features, meta.TiKVSequentialScaleIn)
 					}
 				}
-				st.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st)
+				st.IFeatureGates = stateutil.NewFeatureGates(st)
 				ctrl := gomock.NewController(t)
 				pc := pdm.NewMockPDClient(ctrl)
 				st.IPDClient = &stubPDClientState{client: pc}
@@ -228,7 +227,7 @@ func TestStoreLimitUsesClusterGate(t *testing.T) {
 		if enabled {
 			st.cluster.Spec.FeatureGates = []meta.FeatureGate{{Name: meta.TiKVSequentialScaleIn}}
 		}
-		st.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st)
+		st.IFeatureGates = stateutil.NewFeatureGates(st)
 		result, _ := task.RunTask(context.Background(), TaskStoreLimitAdjust(&ReconcileContext{State: st}, nil, nil))
 		expected := task.SComplete
 		if enabled {

@@ -27,9 +27,9 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
-type InstanceCondVolumeCapacityExceedsRequestUpdater[T client.Object] interface {
+type InstanceCondVolumeCapacityExceedsRequestUpdater[S scope.Scheme, T client.Object] interface {
 	StatusUpdater
-	Object() T
+	ScopedObjectState[S, T]
 }
 
 // TaskInstanceConditionVolumeCapacityExceedsRequest observes PVC capacity and updates
@@ -38,7 +38,7 @@ func TaskInstanceConditionVolumeCapacityExceedsRequest[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state InstanceCondVolumeCapacityExceedsRequestUpdater[F], c client.Client) task.Task {
+](state InstanceCondVolumeCapacityExceedsRequestUpdater[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("CondVolumeCapacityExceedsRequest", func(ctx context.Context) task.Result {
 		obj := state.Object()
 		vols := coreutil.Volumes[S](obj)

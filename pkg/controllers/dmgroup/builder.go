@@ -17,54 +17,53 @@ package dmgroup
 import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/dmgroup/tasks"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
 func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.TaskReporter) task.TaskRunner {
 	runner := task.NewTaskRunner(reporter,
 		// get dmgroup
-		common.TaskContextObject[scope.DMGroup](state, r.Client),
+		common.TaskContextObject(state, r.Client),
 		// if it's gone just return
-		task.IfBreak(common.CondObjectHasBeenDeleted[scope.DMGroup](state)),
+		task.IfBreak(common.CondObjectHasBeenDeleted(state)),
 
 		// get cluster
-		common.TaskContextCluster[scope.DMGroup](state, r.Client),
+		common.TaskContextCluster(state, r.Client),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
-		task.IfBreak(common.CondGroupIsNotProgressing[scope.DMGroup](state)),
-		task.IfBreak(common.CondFeatureGatesIsNotSynced[scope.DMGroup](state)),
+		task.IfBreak(common.CondGroupIsNotProgressing(state)),
+		task.IfBreak(common.CondFeatureGatesIsNotSynced(state)),
 
 		// get all dm masters
-		common.TaskContextSlice[scope.DMGroup](state, r.Client),
+		common.TaskContextSlice(state, r.Client),
 
-		task.IfBreak(common.CondObjectIsDeleting[scope.DMGroup](state),
+		task.IfBreak(common.CondObjectIsDeleting(state),
 			tasks.TaskFinalizerDel(state, r.Client),
-			common.TaskGroupConditionReady[scope.DMGroup](state),
-			common.TaskGroupConditionSynced[scope.DMGroup](state),
-			common.TaskStatusRevisionAndReplicas[scope.DMGroup](state),
-			common.TaskStatusPersister[scope.DMGroup](state, r.Client),
+			common.TaskGroupConditionReady(state),
+			common.TaskGroupConditionSynced(state),
+			common.TaskStatusRevisionAndReplicas(state),
+			common.TaskStatusPersister(state, r.Client),
 		),
-		common.TaskFinalizerAdd[scope.DMGroup](state, r.Client),
+		common.TaskFinalizerAdd(state, r.Client),
 
-		common.TaskRevision[scope.DMGroup](state, r.Client),
+		common.TaskRevision(state, r.Client),
 
 		task.IfBreak(
 			common.CondClusterIsSuspending(state),
-			common.TaskGroupConditionSuspended[scope.DMGroup](state),
-			common.TaskGroupConditionReady[scope.DMGroup](state),
-			common.TaskGroupConditionSynced[scope.DMGroup](state),
-			common.TaskStatusPersister[scope.DMGroup](state, r.Client),
+			common.TaskGroupConditionSuspended(state),
+			common.TaskGroupConditionReady(state),
+			common.TaskGroupConditionSynced(state),
+			common.TaskStatusPersister(state, r.Client),
 		),
 		tasks.TaskBoot(state, r.Client),
 		tasks.TaskService(state, r.Client),
 		tasks.TaskUpdater(state, r.Client, r.AllocateFactory),
-		common.TaskGroupStatusSelector[scope.DMGroup](state),
-		common.TaskGroupConditionSuspended[scope.DMGroup](state),
-		common.TaskGroupConditionReady[scope.DMGroup](state),
-		common.TaskGroupConditionSynced[scope.DMGroup](state),
-		common.TaskStatusRevisionAndReplicas[scope.DMGroup](state),
-		common.TaskStatusPersister[scope.DMGroup](state, r.Client),
+		common.TaskGroupStatusSelector(state),
+		common.TaskGroupConditionSuspended(state),
+		common.TaskGroupConditionReady(state),
+		common.TaskGroupConditionSynced(state),
+		common.TaskStatusRevisionAndReplicas(state),
+		common.TaskStatusPersister(state, r.Client),
 	)
 
 	return runner

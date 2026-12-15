@@ -21,6 +21,7 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 )
 
@@ -90,33 +91,36 @@ func FakeRevisionState(update, current string, collisionCount int32) RevisionSta
 }
 
 type fakeObjectState[
+	S scope.Scheme,
 	F client.Object,
 ] struct {
+	WithScope[S]
 	obj     F
 	cluster *v1alpha1.Cluster
 	pod     *corev1.Pod
 }
 
-func (s *fakeObjectState[F]) Object() F {
+func (s *fakeObjectState[S, F]) Object() F {
 	return s.obj
 }
 
-func (s *fakeObjectState[F]) SetCluster(c *v1alpha1.Cluster) {
+func (s *fakeObjectState[S, F]) SetCluster(c *v1alpha1.Cluster) {
 	s.cluster = c
 }
 
-func (s *fakeObjectState[F]) Cluster() *v1alpha1.Cluster {
+func (s *fakeObjectState[S, F]) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
 
-func (s *fakeObjectState[F]) SetPod(pod *corev1.Pod) {
+func (s *fakeObjectState[S, F]) SetPod(pod *corev1.Pod) {
 	s.pod = pod
 }
 
 func newFakeObjectState[
+	S scope.Scheme,
 	F client.Object,
-](f F) *fakeObjectState[F] {
-	return &fakeObjectState[F]{
+](f F) *fakeObjectState[S, F] {
+	return &fakeObjectState[S, F]{
 		obj: f,
 	}
 }
@@ -150,6 +154,7 @@ func (f *fakePDClientWrapper) Underlay() pdapi.PDClient {
 }
 
 type fakeServerLabelsState struct {
+	WithScope[scope.TiDB]
 	obj          *v1alpha1.TiDB
 	healthy      bool
 	pod          *corev1.Pod

@@ -33,6 +33,7 @@ import (
 )
 
 type volumeCapacityState struct {
+	WithScope[scope.PD]
 	*mockTaskPVCState
 	changed bool
 }
@@ -51,7 +52,7 @@ func TestTaskInstanceConditionVolumeCapacityExceedsRequest(t *testing.T) {
 	// Condition tasks must not write status themselves, even when the condition changes.
 	cli.WithError("update", "pds", fmt.Errorf("unexpected status write"))
 	run := func() {
-		res, _ := task.RunTask(ctx, TaskInstanceConditionVolumeCapacityExceedsRequest[scope.PD](state, cli))
+		res, _ := task.RunTask(ctx, TaskInstanceConditionVolumeCapacityExceedsRequest(state, cli))
 		require.Equal(t, task.SComplete, res.Status())
 	}
 	run()
@@ -81,7 +82,7 @@ func TestTaskInstanceConditionVolumeCapacityExceedsRequest(t *testing.T) {
 	persisterClient := client.NewFakeClient(&actual)
 	res, _ := task.RunTask(ctx, task.Block(
 		task.NameTaskFunc("Waiting", func(context.Context) task.Result { return task.Wait().With("waiting for PVC") }),
-		TaskStatusPersister[scope.PD](state, persisterClient),
+		TaskStatusPersister(state, persisterClient),
 	))
 	require.Equal(t, task.SWait, res.Status())
 	require.NoError(t, persisterClient.Get(ctx, client.ObjectKeyFromObject(obj), &actual))

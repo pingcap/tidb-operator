@@ -35,7 +35,7 @@ func TaskSetOffline[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state ObjectState[F], c client.Client) task.Task {
+](state ScopedObjectState[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("SetOffline", func(ctx context.Context) task.Result {
 		if err := apicall.SetOffline[S](ctx, c, state.Object()); err != nil {
 			return task.Fail().With("failed to set offline: %v", err)
@@ -120,11 +120,11 @@ func TaskOfflineStore[
 	return fmt.Errorf("unreachable, just retry again")
 }
 
-type InstanceCondOfflineUpdater[T client.Object] interface {
+type InstanceCondOfflineUpdater[S scope.Scheme, T client.Object] interface {
 	StatusUpdater
 	StoreState
 
-	Object() T
+	ScopedObjectState[S, T]
 }
 
 // TaskInstanceConditionOffline set offline condition of an instance
@@ -132,7 +132,7 @@ func TaskInstanceConditionOffline[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](s InstanceCondOfflineUpdater[F]) task.Task {
+](s InstanceCondOfflineUpdater[S, F]) task.Task {
 	return task.NameTaskFunc("CondOffline", func(context.Context) task.Result {
 		instance := s.Object()
 		isOffline := coreutil.IsOffline[S](instance)

@@ -76,14 +76,14 @@ func TestState(t *testing.T) {
 
 			s := NewState(c.key)
 			expected := c.expected.(*state)
-			expected.IFeatureGates = stateutil.NewFeatureGates[scope.TiDB](expected)
+			expected.IFeatureGates = stateutil.NewFeatureGates(expected)
 			expected.IPDClient = stateutil.NewPDClientState(expected)
 
 			ctx := context.Background()
 			res, done := task.RunTask(ctx, task.Block(
-				common.TaskContextObject[scope.TiDB](s, fc),
-				common.TaskContextCluster[scope.TiDB](s, fc),
-				common.TaskContextPod[scope.TiDB](s, fc),
+				common.TaskContextObject(s, fc),
+				common.TaskContextCluster(s, fc),
+				common.TaskContextPod(s, fc),
 			))
 			assert.Equal(tt, task.SComplete, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)

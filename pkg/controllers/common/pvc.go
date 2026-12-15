@@ -38,11 +38,7 @@ type TaskPVCState[F client.Object] interface {
 	stateutil.IFeatureGates
 }
 
-func TaskPVC[
-	S scope.Instance[F, T],
-	F client.Object,
-	T runtime.Instance,
-](state TaskPVCState[F], c client.Client, vm volumes.ModifierFactory, n PVCNewer[F]) task.Task {
+func TaskPVC[F client.Object](state TaskPVCState[F], c client.Client, vm volumes.ModifierFactory, n PVCNewer[F]) task.Task {
 	return task.NameTaskFunc("PVC", func(ctx context.Context) task.Result {
 		cluster := state.Cluster()
 		obj := state.Object()
