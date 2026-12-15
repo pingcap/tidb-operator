@@ -75,12 +75,17 @@ func CondObjectIsDeleting[F client.Object](state stateutil.Object[F]) task.Condi
 	})
 }
 
-// CondFeatureGatesIsNotSynced is defined to ensure features are synced before all actions
+type condFeatureGatesIsNotSyncedState[S scope.Scheme, F client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.Cluster
+}
+
+// CondFeatureGatesIsNotSynced reports whether the group's features differ from the cluster's.
 func CondFeatureGatesIsNotSynced[
 	S scope.Group[F, T],
 	F client.Object,
 	T runtime.Group,
-](state stateutil.ScopedObjectCluster[S, F]) task.Condition {
+](state condFeatureGatesIsNotSyncedState[S, F]) task.Condition {
 	return task.CondFunc(func() bool {
 		obj := state.Object()
 		cluster := state.Cluster()

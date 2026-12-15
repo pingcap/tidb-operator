@@ -27,17 +27,20 @@ type featureGates[
 	F client.Object,
 	T runtime.Object,
 ] struct {
-	obj ScopedObjectCluster[S, F]
+	state interface {
+		Object[F]
+		Cluster
+	}
 
 	gates features.Gates
 }
 
 func (s *featureGates[S, F, T]) FeatureGates() features.Gates {
 	if s.gates == nil {
-		gates := features.NewFromObject[S](s.obj.Object())
+		gates := features.NewFromObject[S](s.state.Object())
 		// if feature modification is not enabled, use features defined in cluster directly
 		if !gates.Enabled(metav1alpha1.FeatureModification) {
-			c := s.obj.Cluster()
+			c := s.state.Cluster()
 			s.gates = features.NewFromCluster(c.Spec.FeatureGates)
 		} else {
 			s.gates = gates
@@ -51,8 +54,11 @@ func NewFeatureGates[
 	S scope.Object[F, T],
 	F client.Object,
 	T runtime.Object,
-](obj ScopedObjectCluster[S, F]) FeatureGates {
+](state interface {
+	ScopedObject[S, F]
+	Cluster
+}) FeatureGates {
 	return &featureGates[S, F, T]{
-		obj: obj,
+		state: state,
 	}
 }

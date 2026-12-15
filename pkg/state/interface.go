@@ -65,11 +65,6 @@ type RWCluster interface {
 	WCluster
 }
 
-type ScopedObjectCluster[S scope.Scheme, F client.Object] interface {
-	ScopedObject[S, F]
-	Cluster
-}
-
 type ScopedObjectKey[S scope.Scheme, F client.Object] interface {
 	ScopedObject[S, F]
 	Key

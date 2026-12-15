@@ -28,11 +28,12 @@ import (
 type pdState struct {
 	state.WithScope[scope.PD]
 	state.WithFeatureGates
-	pd *v1alpha1.PD
+	pd      *v1alpha1.PD
+	cluster v1alpha1.Cluster
 }
 
 func (s *pdState) Object() *v1alpha1.PD       { return s.pd }
-func (s *pdState) Cluster() *v1alpha1.Cluster { return &v1alpha1.Cluster{} }
+func (s *pdState) Cluster() *v1alpha1.Cluster { return &s.cluster }
 
 func TestWithFeatureGates(t *testing.T) {
 	s := &pdState{}
@@ -47,4 +48,12 @@ func TestWithFeatureGates(t *testing.T) {
 	// Subsequent reads use the cached gates for this reconciliation.
 	s.pd.Spec.Features = nil
 	require.True(t, s.FeatureGates().Enabled(meta.FeatureModification))
+}
+
+func TestFeatureGatesFromCluster(t *testing.T) {
+	s := &pdState{}
+	s.WithFeatureGates = state.NewFeatureGates(s)
+	s.pd = &v1alpha1.PD{}
+	s.cluster.Spec.FeatureGates = []meta.FeatureGate{{Name: meta.VolumeAttributesClass}}
+	require.True(t, s.FeatureGates().Enabled(meta.VolumeAttributesClass))
 }
