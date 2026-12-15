@@ -140,7 +140,7 @@ func TestTaskGroupFinalizerDel(t *testing.T) {
 	now := metav1.Now()
 	cases := []struct {
 		desc          string
-		state         GroupFinalizerDelState[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD]
+		state         taskGroupFinalizerDelState[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD]
 		subresources  []client.Object
 		unexpectedErr bool
 

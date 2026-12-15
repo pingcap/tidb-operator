@@ -44,8 +44,9 @@
 // Status tasks read it through Revision before persisting the group status.
 // WPod.DeletePod records a successful deletion while the pod is terminating.
 //
-// Shared tasks in controllers/common compose capabilities by operation.
-// For example, ObjectNewer supports loading an object into state. Instance
-// status tasks share InstanceStatusUpdater, and group status tasks share
-// GroupStatusUpdater. Each task can use a subset of the shared methods.
+// Tasks in controllers/common use a state interface directly when one
+// capability is enough. A combination used by a single task stays private
+// and follows the task name, for example taskContextObjectState for
+// TaskContextObject. Shared combinations such as InstanceStatusUpdater and
+// GroupStatusUpdater are exported. Each task can use a subset of their methods.
 package state

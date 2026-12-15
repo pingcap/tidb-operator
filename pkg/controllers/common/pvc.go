@@ -32,13 +32,13 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/volumes"
 )
 
-type PVCState[F client.Object] interface {
+type taskPVCState[F client.Object] interface {
 	stateutil.Cluster
 	stateutil.Object[F]
 	stateutil.FeatureGates
 }
 
-func TaskPVC[F client.Object](state PVCState[F], c client.Client, vm volumes.ModifierFactory, builder PVCBuilder[F]) task.Task {
+func TaskPVC[F client.Object](state taskPVCState[F], c client.Client, vm volumes.ModifierFactory, builder PVCBuilder[F]) task.Task {
 	return task.NameTaskFunc("PVC", func(ctx context.Context) task.Result {
 		cluster := state.Cluster()
 		obj := state.Object()

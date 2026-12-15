@@ -27,7 +27,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/third_party/kubernetes/pkg/controller/history"
 )
 
-type RevisionNewer[S scope.Scheme, F client.Object] interface {
+type taskRevisionState[S scope.Scheme, F client.Object] interface {
 	stateutil.ScopedObject[S, F]
 	stateutil.WRevision
 }
@@ -38,7 +38,7 @@ func TaskRevision[
 	S scope.Group[F, T],
 	F client.Object,
 	T runtime.Group,
-](state RevisionNewer[S, F], c client.Client, transforms ...func(F) F) task.Task {
+](state taskRevisionState[S, F], c client.Client, transforms ...func(F) F) task.Task {
 	return task.NameTaskFunc("ContextRevision", func(ctx context.Context) task.Result {
 		group := state.Object()
 		_, current, collisions := scope.From[S](group).StatusRevision()

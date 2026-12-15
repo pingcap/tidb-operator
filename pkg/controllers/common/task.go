@@ -57,12 +57,12 @@ func TaskSuspendPod(state stateutil.Pod, c client.Client) task.Task {
 	})
 }
 
-type ObjectNewer[F client.Object] interface {
+type taskContextObjectState[F client.Object] interface {
 	stateutil.Key
 	stateutil.WObject[F]
 }
 
-func TaskContextObject[F runtime.ClientObject[O], O any](state ObjectNewer[F], c client.Client) task.Task {
+func TaskContextObject[F runtime.ClientObject[O], O any](state taskContextObjectState[F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextObject", func(ctx context.Context) task.Result {
 		key := state.Key()
 		var obj F = new(O)
@@ -127,7 +127,7 @@ func TaskContextPeerSlice[
 	})
 }
 
-type ClusterNewer[S scope.Scheme, F client.Object] interface {
+type taskContextClusterState[S scope.Scheme, F client.Object] interface {
 	stateutil.ScopedObject[S, F]
 	stateutil.WCluster
 }
@@ -136,7 +136,7 @@ func TaskContextCluster[
 	S scope.Object[F, T],
 	F client.Object,
 	T runtime.Object,
-](state ClusterNewer[S, F], c client.Client) task.Task {
+](state taskContextClusterState[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextCluster", func(ctx context.Context) task.Result {
 		cluster, err := apicall.GetCluster[S](ctx, c, state.Object())
 		if err != nil {
@@ -145,11 +145,6 @@ func TaskContextCluster[
 		state.SetCluster(cluster)
 		return task.Complete().With("cluster is set")
 	})
-}
-
-type PodNewer[S scope.Scheme, F client.Object] interface {
-	stateutil.ScopedObject[S, F]
-	stateutil.WPod
 }
 
 // TaskValidateInstanceName guards tasks that derive names or addresses from an instance name.
@@ -162,11 +157,16 @@ func TaskValidateInstanceName[F client.Object](state stateutil.Object[F]) task.T
 	})
 }
 
+type taskContextPodState[S scope.Scheme, F client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.WPod
+}
+
 func TaskContextPod[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state PodNewer[S, F], c client.Client) task.Task {
+](state taskContextPodState[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextPod", func(ctx context.Context) task.Result {
 		pod, err := apicall.GetPod[S](ctx, c, state.Object())
 		if err != nil {
@@ -181,7 +181,7 @@ func TaskContextPod[
 	})
 }
 
-type ServerLabelsState[S scope.Scheme, F client.Object] interface {
+type taskServerLabelsState[S scope.Scheme, F client.Object] interface {
 	stateutil.ScopedObject[S, F]
 	stateutil.Pod
 	stateutil.PDClient
@@ -192,7 +192,7 @@ func TaskServerLabels[
 	F client.Object,
 	T runtime.Instance,
 ](
-	state ServerLabelsState[S, F],
+	state taskServerLabelsState[S, F],
 	c client.Client,
 	m pdm.PDClientManager,
 	setLabelsFunc func(context.Context, map[string]string) error,

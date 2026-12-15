@@ -45,7 +45,7 @@ func TaskFinalizerAdd[F client.Object](state stateutil.Object[F], c client.Clien
 
 const defaultDelWaitTime = 10 * time.Second
 
-type GroupFinalizerDelState[
+type taskGroupFinalizerDelState[
 	S scope.Scheme,
 	GF client.Object,
 	I client.Object,
@@ -59,7 +59,7 @@ func TaskGroupFinalizerDel[
 	GF client.Object,
 	GT runtime.Group,
 	I client.Object,
-](state GroupFinalizerDelState[S, GF, I], c client.Client) task.Task {
+](state taskGroupFinalizerDelState[S, GF, I], c client.Client) task.Task {
 	return task.NameTaskFunc("FinalizerDel", func(ctx context.Context) task.Result {
 		var errList []error
 		var names []string

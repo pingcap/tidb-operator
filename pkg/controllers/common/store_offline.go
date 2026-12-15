@@ -121,7 +121,7 @@ func TaskOfflineStore[
 	return fmt.Errorf("unreachable, just retry again")
 }
 
-type StoreStatusUpdater[S scope.Scheme, F client.Object] interface {
+type taskInstanceConditionOfflineState[S scope.Scheme, F client.Object] interface {
 	ObjectStatusUpdater[S, F]
 	stateutil.Store
 }
@@ -131,7 +131,7 @@ func TaskInstanceConditionOffline[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](s StoreStatusUpdater[S, F]) task.Task {
+](s taskInstanceConditionOfflineState[S, F]) task.Task {
 	return task.NameTaskFunc("CondOffline", func(context.Context) task.Result {
 		instance := s.Object()
 		isOffline := coreutil.IsOffline[S](instance)

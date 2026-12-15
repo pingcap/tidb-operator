@@ -268,7 +268,7 @@ func TestTaskInstanceConditionOffline(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockStoreStatusUpdater[scope.TiKV, *v1alpha1.TiKV](ctrl)
+			state := NewMockTaskInstanceConditionOfflineState[scope.TiKV, *v1alpha1.TiKV](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().GetStoreState().Return(c.storeState)
 			if c.expectedStatusChanged {

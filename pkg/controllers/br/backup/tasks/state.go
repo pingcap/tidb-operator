@@ -17,7 +17,6 @@ package tasks
 import (
 	brv1alpha1 "github.com/pingcap/tidb-operator/api/v2/br/v1alpha1"
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -37,8 +36,8 @@ type state struct {
 
 type State interface {
 	BackupState
-	stateutil.Cluster
-	common.ClusterNewer[scope.Backup, *brv1alpha1.Backup]
+	stateutil.RWCluster
+	stateutil.ScopedObject[scope.Backup, *brv1alpha1.Backup]
 }
 
 var _ State = &state{}

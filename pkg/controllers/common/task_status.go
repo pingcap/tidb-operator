@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:generate ${GOBIN}/mockgen -write_command_comment=false -copyright_file ${BOILERPLATE_FILE} -destination mock_generated.go -package=common ${GO_MODULE}/pkg/controllers/common StatusPersister,ObjectStatusUpdater,InstanceStatusUpdater,StoreStatusUpdater,GroupStatusUpdater
+//go:generate ${GOBIN}/mockgen -write_command_comment=false -copyright_file ${BOILERPLATE_FILE} -destination mock_generated.go -package=common -mock_names=taskStatusPersisterState=MockTaskStatusPersisterState,taskInstanceConditionOfflineState=MockTaskInstanceConditionOfflineState ${GO_MODULE}/pkg/controllers/common taskStatusPersisterState,ObjectStatusUpdater,InstanceStatusUpdater,taskInstanceConditionOfflineState,GroupStatusUpdater
 package common
 
 import (
@@ -32,7 +32,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/third_party/kubernetes/pkg/controller/statefulset"
 )
 
-type StatusPersister[S scope.Scheme, F client.Object] interface {
+type taskStatusPersisterState[S scope.Scheme, F client.Object] interface {
 	stateutil.ScopedObject[S, F]
 	stateutil.StatusChanged
 }
@@ -41,7 +41,7 @@ func TaskStatusPersister[
 	S scope.Object[F, T],
 	F client.Object,
 	T runtime.Object,
-](state StatusPersister[S, F], c client.Client) task.Task {
+](state taskStatusPersisterState[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("UpdateStatus", func(ctx context.Context) task.Result {
 		obj := state.Object()
 		needUpdate := coreutil.SetStatusObservedGeneration[S](obj)

@@ -119,7 +119,7 @@ func TestTaskStatusPersister(t *testing.T) {
 			c.obj.Status.IsLeader = true
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockStatusPersister[scope.PD, *v1alpha1.PD](ctrl)
+			state := NewMockTaskStatusPersisterState[scope.PD, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().IsStatusChanged().Return(c.statusChanged)
 
