@@ -300,7 +300,7 @@ func TestTaskPod(t *testing.T) {
 
 			ctx := context.Background()
 			var objs []client.Object
-			objs = append(objs, c.state.TiCDC(), c.state.Cluster())
+			objs = append(objs, c.state.Object(), c.state.Cluster())
 			if c.state.Pod() != nil {
 				objs = append(objs, c.state.Pod())
 			}
@@ -324,7 +324,7 @@ func TestTaskPod(t *testing.T) {
 			assert.Equal(tt, c.expectedPodIsTerminating, c.state.IsPodTerminating(), c.desc)
 
 			if c.expectUpdatedPod {
-				expectedPod := newPod(c.state.Cluster(), c.state.TiCDC(), c.state.FeatureGates())
+				expectedPod := newPod(c.state.Cluster(), c.state.Object(), c.state.FeatureGates())
 				actual := c.state.Pod().DeepCopy()
 				actual.Kind = ""
 				actual.APIVersion = ""

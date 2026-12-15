@@ -48,8 +48,6 @@ type state struct {
 type State interface {
 	common.GroupState[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD]
 	common.PDSliceStateInitializer
-	stateutil.PDGroup
-	stateutil.PDSlice
 	stateutil.FeatureGates
 
 	SetModeSwitchBlocked(bool)
@@ -82,16 +80,8 @@ func (s *state) SetObject(pdg *v1alpha1.PDGroup) {
 	s.pdg = pdg
 }
 
-func (s *state) PDGroup() *v1alpha1.PDGroup {
-	return s.pdg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) PDSlice() []*v1alpha1.PD {
-	return s.pds
 }
 
 func (s *state) PDGroups() []*v1alpha1.PDGroup {

@@ -34,11 +34,11 @@ func TaskConfigMap(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("ConfigMap", func(ctx context.Context) task.Result {
 		cfg := dmworkercfg.Config{}
 		decoder, encoder := toml.Codec[dmworkercfg.Config]()
-		if err := decoder.Decode([]byte(state.DMWorker().Spec.Config), &cfg); err != nil {
+		if err := decoder.Decode([]byte(state.Object().Spec.Config), &cfg); err != nil {
 			return task.Fail().With("dm-worker config cannot be decoded: %v", err)
 		}
 
-		dw := state.DMWorker()
+		dw := state.Object()
 		dmMasterSvcName := coreutil.DMGroupInternalServiceName(dw.Spec.DMGroupRef.Name)
 		// The internal DM master service always listens on DefaultDMPort regardless of
 		// spec.server.ports.port, so the join address is stable without watching DMGroup.

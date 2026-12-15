@@ -44,7 +44,7 @@ const (
 func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFactory, m adoption.Manager) task.Task {
 	return task.NameTaskFunc("Updater", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
-		dbg := state.TiDBGroup()
+		dbg := state.Object()
 
 		checker := action.NewUpgradeChecker[scope.TiDBGroup](c, state.Cluster(), logger)
 

@@ -307,7 +307,7 @@ func TestTaskPod(t *testing.T) {
 			ctx := context.Background()
 			testState := c.setupState()
 			var objs []client.Object
-			objs = append(objs, testState.TiDB(), testState.Cluster())
+			objs = append(objs, testState.Object(), testState.Cluster())
 			if testState.Pod() != nil {
 				objs = append(objs, testState.Pod())
 			}
@@ -329,7 +329,7 @@ func TestTaskPod(t *testing.T) {
 			assert.Equal(tt, c.expectedPodIsTerminating, testState.IsPodTerminating(), c.desc)
 
 			if c.expectUpdatedPod {
-				expectedPod := newPod(testState.Cluster(), testState.TiDB(), testState.FeatureGates())
+				expectedPod := newPod(testState.Cluster(), testState.Object(), testState.FeatureGates())
 				actual := testState.Pod().DeepCopy()
 				actual.Kind = ""
 				actual.APIVersion = ""
@@ -352,7 +352,7 @@ func TestTaskPodRecordsFailedCreateEvent(t *testing.T) {
 	state.SetCluster(cluster)
 	rtx := &ReconcileContext{State: state}
 
-	fc := client.NewFakeClient(rtx.TiDB(), rtx.Cluster())
+	fc := client.NewFakeClient(rtx.Object(), rtx.Cluster())
 	fc.WithError("patch", "*", errors.NewForbidden(schema.GroupResource{Resource: "pods"}, "aaa-xxx", fmt.Errorf("exceeded quota: compute-resources")))
 	recorder := record.NewFakeRecorder(1)
 

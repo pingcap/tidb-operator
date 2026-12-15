@@ -54,7 +54,7 @@ const (
 func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventRecorder) task.Task {
 	return task.NameTaskFunc("Pod", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
-		expected := newPod(state.Cluster(), state.PD(), state.FeatureGates(), state.ClusterID, state.MemberID)
+		expected := newPod(state.Cluster(), state.Object(), state.FeatureGates(), state.ClusterID, state.MemberID)
 		pod := state.Pod()
 		if pod == nil {
 			// We have to refresh cache of members to make sure a pd without pod is unhealthy.
@@ -72,12 +72,12 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 			return task.Complete().With("pod is synced")
 		}
 
-		if !reloadable.CheckPDPod(state.PD(), pod) {
+		if !reloadable.CheckPDPod(state.Object(), pod) {
 			// NOTE: both rtx.Healthy and rtx.Pod are not always newest
 			// So pre delete check may also be skipped in some cases, for example,
 			// the PD is just started.
 			if state.IsHealthy() || statefulset.IsPodReady(pod) {
-				wait, err := preDeleteCheck(ctx, logger, state.PDClient, state.PD(), state.PDSlice(), state.IsLeader)
+				wait, err := preDeleteCheck(ctx, logger, state.PDClient, state.Object(), state.InstanceSlice(), state.IsLeader)
 				if err != nil {
 					return task.Fail().With("can't delete pod of pd: %v", err)
 				}

@@ -120,10 +120,10 @@ func TaskConfigMap(
 	return task.NameTaskFunc("ConfigMap", func(ctx context.Context) task.Result {
 		cfg := tikvcfg.Config{}
 		decoder, encoder := toml.Codec[tikvcfg.Config]()
-		if err := decoder.Decode([]byte(state.TiKV().Spec.Config), &cfg); err != nil {
+		if err := decoder.Decode([]byte(state.Object().Spec.Config), &cfg); err != nil {
 			return task.Fail().With("tikv config cannot be decoded: %v", err)
 		}
-		if err := cfg.Overlay(state.Cluster(), state.TiKV(), state.FeatureGates()); err != nil {
+		if err := cfg.Overlay(state.Cluster(), state.Object(), state.FeatureGates()); err != nil {
 			return task.Fail().With("cannot generate tikv config: %v", err)
 		}
 
@@ -141,7 +141,7 @@ func TaskConfigMap(
 			cache.Delete(state.Key())
 		}
 
-		expected := newConfigMap(state.TiKV(), data)
+		expected := newConfigMap(state.Object(), data)
 		if e := c.Apply(ctx, expected); e != nil {
 			return task.Fail().With("can't create/update cm of tikv: %v", e)
 		}
@@ -175,7 +175,7 @@ func syncConfigReload(
 	recorder []record.EventRecorder,
 ) task.Result {
 	logger := logr.FromContextOrDiscard(ctx)
-	tikv := state.TiKV()
+	tikv := state.Object()
 
 	if skipRes, skip := checkConfigReloadPreconditions(state, tikv, cache); skip {
 		return skipRes
@@ -280,7 +280,7 @@ func checkConfigReloadPreconditions(
 
 func configReloaded(state *ReconcileContext, sha string) task.Result {
 	msg := fmt.Sprintf("tikv config applied (applied_sha256=%s)", sha)
-	if setConfigReloadedCond(state.TiKV(), metav1.ConditionTrue, v1alpha1.ReasonTiKVConfigReloaded, msg) {
+	if setConfigReloadedCond(state.Object(), metav1.ConditionTrue, v1alpha1.ReasonTiKVConfigReloaded, msg) {
 		state.SetStatusChanged()
 	}
 	return task.Complete().With("%s", msg)

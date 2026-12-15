@@ -87,7 +87,7 @@ func TestTaskService(t *testing.T) {
 			tt.Parallel()
 
 			ctx := context.Background()
-			fc := client.NewFakeClient(c.state.TiFlashGroup())
+			fc := client.NewFakeClient(c.state.Object())
 			for _, obj := range c.objs {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
 			}

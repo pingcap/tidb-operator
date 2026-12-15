@@ -32,9 +32,9 @@ import (
 
 // TaskService is the task to create sbc
 // TODO: extract svc to a common task
-func TaskService(state stateutil.TiKVGroup, c client.Client) task.Task {
+func TaskService(state stateutil.Object[*v1alpha1.TiKVGroup], c client.Client) task.Task {
 	return task.NameTaskFunc("Service", func(ctx context.Context) task.Result {
-		kvg := state.TiKVGroup()
+		kvg := state.Object()
 
 		svc := newHeadlessService(kvg)
 		if err := c.Apply(ctx, svc); err != nil {

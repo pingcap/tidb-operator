@@ -50,7 +50,7 @@ func TaskContextInfoFromTiProxy(state *ReconcileContext, c client.Client) task.T
 				return task.Fail().With("cannot get tls config from secret: %v", err)
 			}
 		}
-		tiproxy := state.TiProxy()
+		tiproxy := state.Object()
 		if err := coreutil.ValidateInstanceName(tiproxy.Name); err != nil {
 			return task.Fail().With("invalid instance: %v", err)
 		}

@@ -70,16 +70,8 @@ func (s *state) SetObject(wg *v1alpha1.TiKVWorkerGroup) {
 	s.wg = wg
 }
 
-func (s *state) TiKVWorkerGroup() *v1alpha1.TiKVWorkerGroup {
-	return s.wg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) TiKVWorkerSlice() []*v1alpha1.TiKVWorker {
-	return s.ws
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiKVWorker {

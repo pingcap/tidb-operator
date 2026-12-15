@@ -44,8 +44,6 @@ type state struct {
 type State interface {
 	common.GroupState[scope.TiDBGroup, *v1alpha1.TiDBGroup, *v1alpha1.TiDB]
 	common.TiDBSliceStateInitializer
-	stateutil.TiDBGroup
-	stateutil.TiDBSlice
 	stateutil.FeatureGates
 }
 
@@ -69,16 +67,8 @@ func (s *state) SetObject(dbg *v1alpha1.TiDBGroup) {
 	s.dbg = dbg
 }
 
-func (s *state) TiDBGroup() *v1alpha1.TiDBGroup {
-	return s.dbg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) TiDBSlice() []*v1alpha1.TiDB {
-	return s.dbs
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiDB {

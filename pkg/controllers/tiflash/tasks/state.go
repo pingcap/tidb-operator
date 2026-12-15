@@ -51,7 +51,6 @@ type state struct {
 
 type State interface {
 	common.InstanceState[scope.TiFlash, *v1alpha1.TiFlash]
-	stateutil.TiFlash
 	stateutil.RWStore
 	stateutil.WHealth
 	stateutil.FeatureGates
@@ -77,10 +76,6 @@ func (s *state) Object() *v1alpha1.TiFlash {
 
 func (s *state) SetObject(f *v1alpha1.TiFlash) {
 	s.tiflash = f
-}
-
-func (s *state) TiFlash() *v1alpha1.TiFlash {
-	return s.tiflash
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {

@@ -42,11 +42,11 @@ func TaskModeSwitch(state *ReconcileContext, tsocm tsoClientGetter) task.Task {
 	return task.NameTaskFunc("ModeSwitch", func(ctx context.Context) task.Result {
 		state.SetModeSwitchBlocked(false)
 
-		pdg := state.PDGroup()
+		pdg := state.Object()
 		target := pdg.Spec.Template.Spec.Mode
 		updateRevision, _, _ := state.Revision()
 
-		if pdInstancesAtTarget(state.PDSlice(), target, updateRevision, coreutil.Replicas[scope.PDGroup](pdg)) {
+		if pdInstancesAtTarget(state.InstanceSlice(), target, updateRevision, coreutil.Replicas[scope.PDGroup](pdg)) {
 			changed := setModeSwitchComplete(pdg, target)
 			if changed {
 				state.SetStatusChanged()
@@ -55,7 +55,7 @@ func TaskModeSwitch(state *ReconcileContext, tsocm tsoClientGetter) task.Task {
 			return task.Complete().With("PD mode switch is not needed")
 		}
 
-		if !modeSwitchActive(pdg, state.PDSlice(), target) {
+		if !modeSwitchActive(pdg, state.InstanceSlice(), target) {
 			changed := coreutil.SetStatusCondition[scope.PDGroup](pdg, *coreutil.ModeSwitchNotNeeded())
 			if changed {
 				state.SetStatusChanged()
@@ -137,7 +137,7 @@ func setModeSwitchComplete(pdg *v1alpha1.PDGroup, mode v1alpha1.PDMode) bool {
 }
 
 func blockModeSwitch(state *ReconcileContext, reason, msg string) {
-	pdg := state.PDGroup()
+	pdg := state.Object()
 	state.SetModeSwitchBlocked(true)
 	changed := coreutil.SetStatusCondition[scope.PDGroup](pdg, *coreutil.ModeSwitching(reason, msg))
 	if changed {

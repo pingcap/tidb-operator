@@ -30,9 +30,9 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
-func TaskService(state stateutil.TiFlashGroup, c client.Client) task.Task {
+func TaskService(state stateutil.Object[*v1alpha1.TiFlashGroup], c client.Client) task.Task {
 	return task.NameTaskFunc("Service", func(ctx context.Context) task.Result {
-		fg := state.TiFlashGroup()
+		fg := state.Object()
 
 		headless := newHeadlessService(fg)
 		if err := c.Apply(ctx, headless); err != nil {

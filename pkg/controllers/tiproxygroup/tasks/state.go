@@ -44,8 +44,6 @@ type state struct {
 type State interface {
 	common.GroupState[scope.TiProxyGroup, *v1alpha1.TiProxyGroup, *v1alpha1.TiProxy]
 	common.TiProxySliceStateInitializer
-	stateutil.TiProxyGroup
-	stateutil.TiProxySlice
 	stateutil.FeatureGates
 }
 
@@ -69,16 +67,8 @@ func (s *state) SetObject(proxyg *v1alpha1.TiProxyGroup) {
 	s.proxyg = proxyg
 }
 
-func (s *state) TiProxyGroup() *v1alpha1.TiProxyGroup {
-	return s.proxyg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) TiProxySlice() []*v1alpha1.TiProxy {
-	return s.proxies
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiProxy {

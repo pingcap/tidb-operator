@@ -36,11 +36,11 @@ func TaskConfigMap(state *ReconcileContext, c client.Client) task.Task {
 
 		cfg := pdcfg.Config{}
 		decoder, encoder := toml.Codec[pdcfg.Config]()
-		if err := decoder.Decode([]byte(state.PD().Spec.Config), &cfg); err != nil {
+		if err := decoder.Decode([]byte(state.Object().Spec.Config), &cfg); err != nil {
 			return task.Fail().With("pd config cannot be decoded: %v", err)
 		}
 
-		if err := cfg.Overlay(state.Cluster(), state.PD(), state.PDSlice()); err != nil {
+		if err := cfg.Overlay(state.Cluster(), state.Object(), state.InstanceSlice()); err != nil {
 			return task.Fail().With("cannot generate pd config: %v", err)
 		}
 
@@ -49,7 +49,7 @@ func TaskConfigMap(state *ReconcileContext, c client.Client) task.Task {
 			return task.Fail().With("pd config cannot be encoded: %v", err)
 		}
 
-		expected := newConfigMap(state.PD(), data)
+		expected := newConfigMap(state.Object(), data)
 		if err := c.Apply(ctx, expected); err != nil {
 			return task.Fail().With("can't create/update the cm of pd: %v", err)
 		}

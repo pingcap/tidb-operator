@@ -44,8 +44,6 @@ type state struct {
 type State interface {
 	common.GroupState[scope.DMWorkerGroup, *v1alpha1.DMWorkerGroup, *v1alpha1.DMWorker]
 	common.DMWorkerSliceStateInitializer
-	stateutil.DMWorkerGroup
-	stateutil.DMWorkerSlice
 	stateutil.FeatureGates
 }
 
@@ -69,16 +67,8 @@ func (s *state) SetObject(dwg *v1alpha1.DMWorkerGroup) {
 	s.dwg = dwg
 }
 
-func (s *state) DMWorkerGroup() *v1alpha1.DMWorkerGroup {
-	return s.dwg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) DMWorkerSlice() []*v1alpha1.DMWorker {
-	return s.dws
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.DMWorker {

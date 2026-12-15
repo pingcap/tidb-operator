@@ -41,7 +41,7 @@ const (
 func TaskStatus(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("Status", func(ctx context.Context) task.Result {
 		needUpdate := state.IsStatusChanged()
-		tikv := state.TiKV()
+		tikv := state.Object()
 		pod := state.Pod()
 		// ready condition is updated in previous task
 		ready := coreutil.IsReady[scope.TiKV](tikv)

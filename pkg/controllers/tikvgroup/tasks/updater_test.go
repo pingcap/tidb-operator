@@ -312,9 +312,9 @@ func TestTaskUpdater(t *testing.T) {
 			s.WithFeatureGates = stateutil.NewFeatureGates(s)
 
 			ctx := context.Background()
-			c.objs = append(c.objs, c.state.TiKVGroup(), c.state.Cluster())
+			c.objs = append(c.objs, c.state.Object(), c.state.Cluster())
 			fc := client.NewFakeClient(c.objs...)
-			for _, obj := range c.state.TiKVSlice() {
+			for _, obj := range c.state.InstanceSlice() {
 				require.NoError(tt, fc.Apply(ctx, obj.DeepCopy()), c.desc)
 				require.NoError(tt, fc.Status().Update(ctx, obj.DeepCopy()), c.desc)
 			}

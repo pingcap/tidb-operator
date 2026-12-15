@@ -47,9 +47,7 @@ type state struct {
 
 type State interface {
 	common.InstanceState[scope.DM, *v1alpha1.DM]
-	stateutil.DM
-	stateutil.DMSlice
-	common.InstanceSliceNewer[scope.DM, *v1alpha1.DM, *v1alpha1.DM]
+	stateutil.RWInstanceSlice[*v1alpha1.DM]
 	stateutil.WHealth
 	stateutil.FeatureGates
 }
@@ -73,10 +71,6 @@ func (s *state) Object() *v1alpha1.DM {
 
 func (s *state) SetObject(dm *v1alpha1.DM) {
 	s.dm = dm
-}
-
-func (s *state) DM() *v1alpha1.DM {
-	return s.dm
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {
@@ -115,7 +109,7 @@ func (s *state) SetStatusChanged() {
 	s.statusChanged = true
 }
 
-func (s *state) DMSlice() []*v1alpha1.DM {
+func (s *state) InstanceSlice() []*v1alpha1.DM {
 	return s.dms
 }
 

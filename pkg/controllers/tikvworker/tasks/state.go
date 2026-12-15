@@ -49,7 +49,6 @@ type state struct {
 
 type State interface {
 	common.InstanceState[scope.TiKVWorker, *v1alpha1.TiKVWorker]
-	stateutil.TiKVWorker
 	stateutil.FeatureGates
 	stateutil.PDClient
 }
@@ -73,10 +72,6 @@ func (s *state) Object() *v1alpha1.TiKVWorker {
 
 func (s *state) SetObject(tikvworker *v1alpha1.TiKVWorker) {
 	s.tikvworker = tikvworker
-}
-
-func (s *state) TiKVWorker() *v1alpha1.TiKVWorker {
-	return s.tikvworker
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {

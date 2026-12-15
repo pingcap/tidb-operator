@@ -63,7 +63,7 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 	return task.NameTaskFunc("Pod", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
 
-		expected := newPod(state.Cluster(), state.TiDB(), state.FeatureGates())
+		expected := newPod(state.Cluster(), state.Object(), state.FeatureGates())
 		pod := state.Pod()
 		if pod == nil {
 			if err := c.Apply(ctx, expected); err != nil {
@@ -75,7 +75,7 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 			return task.Complete().With("pod is created")
 		}
 
-		if !reloadable.CheckTiDBPod(state.TiDB(), pod) {
+		if !reloadable.CheckTiDBPod(state.Object(), pod) {
 			logger.Info("will recreate the pod")
 			if err := c.Delete(ctx, pod); err != nil {
 				return task.Fail().With("can't delete pod of tidb: %v", err)

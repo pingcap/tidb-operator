@@ -193,7 +193,7 @@ func TestTaskEvictLeader(t *testing.T) {
 			assert.False(tt, done)
 			assert.Equal(tt, c.expectEvicting, c.state.LeaderEvicting)
 			if c.state.Store == nil {
-				cond := findCondition(c.state.TiKV().Status.Conditions, v1alpha1.TiKVCondLeadersEvicted)
+				cond := findCondition(c.state.Object().Status.Conditions, v1alpha1.TiKVCondLeadersEvicted)
 				require.NotNil(tt, cond)
 				assert.Equal(tt, metav1.ConditionTrue, cond.Status)
 				assert.Equal(tt, v1alpha1.ReasonStoreNotExist, cond.Reason)

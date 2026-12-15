@@ -78,16 +78,8 @@ func (s *state) SetObject(tg *v1alpha1.TSOGroup) {
 	s.tg = tg
 }
 
-func (s *state) TSOGroup() *v1alpha1.TSOGroup {
-	return s.tg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) TSOSlice() []*v1alpha1.TSO {
-	return s.ts
 }
 
 func (s *state) PDMSProtectionPDGroups() []*v1alpha1.PDGroup {

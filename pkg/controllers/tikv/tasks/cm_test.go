@@ -215,7 +215,7 @@ func TestTaskConfigMap(t *testing.T) {
 
 			ctx := context.Background()
 			var objs []client.Object
-			objs = append(objs, c.state.TiKV(), c.state.Cluster())
+			objs = append(objs, c.state.Object(), c.state.Cluster())
 			fc := client.NewFakeClient(objs...)
 			for _, obj := range c.objs {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
@@ -758,14 +758,14 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 				assert.Equal(t, expectedSHA, fakeCli.gotSHA)
 			}
 
-			cond := meta.FindStatusCondition(rtx.TiKV().Status.Conditions, v1alpha1.CondConfigReloaded)
+			cond := meta.FindStatusCondition(rtx.Object().Status.Conditions, v1alpha1.CondConfigReloaded)
 			if !tc.expectedCondPresent {
 				assert.Nil(t, cond)
 			} else {
 				require.NotNil(t, cond)
 				assert.Equal(t, tc.expectedCondStatus, cond.Status)
 				assert.Equal(t, tc.expectedCondReason, cond.Reason)
-				assert.Equal(t, rtx.TiKV().Generation, cond.ObservedGeneration)
+				assert.Equal(t, rtx.Object().Generation, cond.ObservedGeneration)
 				if cond.Status == metav1.ConditionTrue {
 					assert.Equal(t, "tikv config applied (applied_sha256="+expectedSHA+")", cond.Message)
 				}
@@ -888,7 +888,7 @@ func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 	res1, _ := task.RunTask(context.Background(), TaskConfigMap(rtx1, fc, kvcm, cache, rec))
 	assert.Equal(t, task.SRetry, res1.Status())
 	assert.True(t, rtx1.IsStatusChanged())
-	cond1 := meta.FindStatusCondition(rtx1.TiKV().Status.Conditions, v1alpha1.CondConfigReloaded)
+	cond1 := meta.FindStatusCondition(rtx1.Object().Status.Conditions, v1alpha1.CondConfigReloaded)
 	require.NotNil(t, cond1)
 	assert.NotContains(t, cond1.Message, "41001")
 	require.Len(t, rec.Events, 1)
@@ -899,7 +899,7 @@ func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 	st2 := &state{
 		key:     client.ObjectKeyFromObject(tikv),
 		cluster: cluster.DeepCopy(),
-		tikv:    rtx1.TiKV().DeepCopy(),
+		tikv:    rtx1.Object().DeepCopy(),
 		pod:     pod.DeepCopy(),
 	}
 	st2.WithFeatureGates = stateutil.NewFeatureGates(st2)
@@ -907,7 +907,7 @@ func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 	res2, _ := task.RunTask(context.Background(), TaskConfigMap(rtx2, fc, kvcm, cache, rec))
 	assert.Equal(t, task.SRetry, res2.Status())
 	assert.False(t, rtx2.IsStatusChanged(), "stable transport error message must not churn status updates")
-	cond2 := meta.FindStatusCondition(rtx2.TiKV().Status.Conditions, v1alpha1.CondConfigReloaded)
+	cond2 := meta.FindStatusCondition(rtx2.Object().Status.Conditions, v1alpha1.CondConfigReloaded)
 	require.NotNil(t, cond2)
 	assert.Equal(t, cond1.Message, cond2.Message)
 	assert.Empty(t, rec.Events)

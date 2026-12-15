@@ -44,8 +44,6 @@ type state struct {
 type State interface {
 	common.GroupState[scope.TiKVGroup, *v1alpha1.TiKVGroup, *v1alpha1.TiKV]
 	common.TiKVSliceStateInitializer
-	stateutil.TiKVGroup
-	stateutil.TiKVSlice
 	stateutil.FeatureGates
 }
 
@@ -69,16 +67,8 @@ func (s *state) SetObject(kvg *v1alpha1.TiKVGroup) {
 	s.kvg = kvg
 }
 
-func (s *state) TiKVGroup() *v1alpha1.TiKVGroup {
-	return s.kvg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) TiKVSlice() []*v1alpha1.TiKV {
-	return s.kvs
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiKV {

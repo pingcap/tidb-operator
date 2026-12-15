@@ -47,7 +47,6 @@ type state struct {
 
 type State interface {
 	common.InstanceState[scope.TiDB, *v1alpha1.TiDB]
-	stateutil.TiDB
 	stateutil.WHealth
 	stateutil.FeatureGates
 	stateutil.PDClient
@@ -72,10 +71,6 @@ func (s *state) Object() *v1alpha1.TiDB {
 
 func (s *state) SetObject(tidb *v1alpha1.TiDB) {
 	s.tidb = tidb
-}
-
-func (s *state) TiDB() *v1alpha1.TiDB {
-	return s.tidb
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {

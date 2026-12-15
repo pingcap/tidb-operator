@@ -63,10 +63,6 @@ func (s *state) Object() *v1alpha1.Scheduling {
 	return s.scheduling
 }
 
-func (s *state) Scheduling() *v1alpha1.Scheduling { // Added Scheduling() method, similar to TSO()
-	return s.scheduling
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }

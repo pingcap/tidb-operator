@@ -44,8 +44,6 @@ type state struct {
 type State interface {
 	common.GroupState[scope.TiCDCGroup, *v1alpha1.TiCDCGroup, *v1alpha1.TiCDC]
 	common.TiCDCSliceStateInitializer
-	stateutil.TiCDCGroup
-	stateutil.TiCDCSlice
 	stateutil.FeatureGates
 }
 
@@ -69,16 +67,8 @@ func (s *state) SetObject(cg *v1alpha1.TiCDCGroup) {
 	s.cdcg = cg
 }
 
-func (s *state) TiCDCGroup() *v1alpha1.TiCDCGroup {
-	return s.cdcg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) TiCDCSlice() []*v1alpha1.TiCDC {
-	return s.cdcs
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiCDC {

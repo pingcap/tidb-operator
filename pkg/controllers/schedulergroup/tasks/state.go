@@ -65,16 +65,8 @@ func (s *state) SetObject(sg *v1alpha1.SchedulerGroup) {
 	s.sg = sg
 }
 
-func (s *state) SchedulerGroup() *v1alpha1.SchedulerGroup { // Added SchedulerGroup() method
-	return s.sg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) SchedulerSlice() []*v1alpha1.Scheduler {
-	return s.schedulers
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.Scheduler {

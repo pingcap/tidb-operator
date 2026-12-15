@@ -50,7 +50,7 @@ func TestState(t *testing.T) {
 
 	assert.Equal(t, task.SComplete, res.Status())
 	assert.False(t, done)
-	assert.Equal(t, dw, s.DMWorker())
+	assert.Equal(t, dw, s.Object())
 	assert.Equal(t, cluster, s.Cluster())
 	assert.Equal(t, pod, s.Pod())
 }

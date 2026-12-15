@@ -47,7 +47,6 @@ type state struct {
 
 type State interface {
 	common.InstanceState[scope.TiProxy, *v1alpha1.TiProxy]
-	stateutil.TiProxy
 	stateutil.WHealth
 	stateutil.FeatureGates
 	stateutil.PDClient
@@ -72,10 +71,6 @@ func (s *state) Object() *v1alpha1.TiProxy {
 
 func (s *state) SetObject(tiproxy *v1alpha1.TiProxy) {
 	s.tiproxy = tiproxy
-}
-
-func (s *state) TiProxy() *v1alpha1.TiProxy {
-	return s.tiproxy
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {

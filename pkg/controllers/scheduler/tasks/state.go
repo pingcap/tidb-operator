@@ -67,10 +67,6 @@ func (s *state) Object() *v1alpha1.Scheduler {
 	return s.scheduler
 }
 
-func (s *state) Scheduler() *v1alpha1.Scheduler {
-	return s.scheduler
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }

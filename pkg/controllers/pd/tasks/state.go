@@ -47,9 +47,7 @@ type state struct {
 
 type State interface {
 	common.InstanceState[scope.PD, *v1alpha1.PD]
-	stateutil.PD
-	stateutil.PDSlice
-	common.InstanceSliceNewer[scope.PD, *v1alpha1.PD, *v1alpha1.PD]
+	stateutil.RWInstanceSlice[*v1alpha1.PD]
 	stateutil.WHealth
 	stateutil.FeatureGates
 }
@@ -73,10 +71,6 @@ func (s *state) Object() *v1alpha1.PD {
 
 func (s *state) SetObject(pd *v1alpha1.PD) {
 	s.pd = pd
-}
-
-func (s *state) PD() *v1alpha1.PD {
-	return s.pd
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {
@@ -115,7 +109,7 @@ func (s *state) SetStatusChanged() {
 	s.statusChanged = true
 }
 
-func (s *state) PDSlice() []*v1alpha1.PD {
+func (s *state) InstanceSlice() []*v1alpha1.PD {
 	return s.pds
 }
 

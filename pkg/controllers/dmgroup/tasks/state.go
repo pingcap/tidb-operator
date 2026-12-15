@@ -44,8 +44,6 @@ type state struct {
 type State interface {
 	common.GroupState[scope.DMGroup, *v1alpha1.DMGroup, *v1alpha1.DM]
 	common.DMSliceStateInitializer
-	stateutil.DMGroup
-	stateutil.DMSlice
 	stateutil.FeatureGates
 }
 
@@ -69,16 +67,8 @@ func (s *state) SetObject(dmg *v1alpha1.DMGroup) {
 	s.dmg = dmg
 }
 
-func (s *state) DMGroup() *v1alpha1.DMGroup {
-	return s.dmg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) DMSlice() []*v1alpha1.DM {
-	return s.dms
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.DM {

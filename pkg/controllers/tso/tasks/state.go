@@ -44,8 +44,7 @@ type state struct {
 
 type State interface {
 	common.InstanceState[scope.TSO, *v1alpha1.TSO]
-	common.InstanceSliceNewer[scope.TSO, *v1alpha1.TSO, *v1alpha1.TSO]
-	stateutil.InstanceSlice[*v1alpha1.TSO]
+	stateutil.RWInstanceSlice[*v1alpha1.TSO]
 	stateutil.FeatureGates
 }
 
@@ -62,10 +61,6 @@ func (s *state) Key() types.NamespacedName {
 }
 
 func (s *state) Object() *v1alpha1.TSO {
-	return s.tso
-}
-
-func (s *state) TSO() *v1alpha1.TSO {
 	return s.tso
 }
 

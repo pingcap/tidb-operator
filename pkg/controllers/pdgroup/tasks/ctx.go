@@ -47,7 +47,7 @@ type Member struct {
 
 func TaskContextPDMSDependencies(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("ContextPDMSDependencies", func(ctx context.Context) task.Result {
-		pdg := state.PDGroup()
+		pdg := state.Object()
 		ns, cluster := pdg.Namespace, pdg.Spec.Cluster.Name
 
 		pdgs, err := apicall.ListGroups[scope.PDGroup](ctx, c, ns, cluster)

@@ -32,7 +32,7 @@ import (
 
 func TaskService(state State, c client.Client) task.Task {
 	return task.NameTaskFunc("Service", func(ctx context.Context) task.Result {
-		pdg := state.PDGroup()
+		pdg := state.Object()
 
 		headless := newHeadlessService(pdg)
 		if err := c.Apply(ctx, headless); err != nil {

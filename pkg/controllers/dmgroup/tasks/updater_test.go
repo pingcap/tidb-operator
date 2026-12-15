@@ -111,9 +111,9 @@ func TestTaskUpdater(t *testing.T) {
 
 			s := c.state.State.(*state)
 			s.WithFeatureGates = stateutil.NewFeatureGates(s)
-			objs := []client.Object{c.state.DMGroup(), c.state.Cluster()}
+			objs := []client.Object{c.state.Object(), c.state.Cluster()}
 			fc := client.NewFakeClient(objs...)
-			for _, dm := range c.state.DMSlice() {
+			for _, dm := range c.state.InstanceSlice() {
 				require.NoError(t, fc.Apply(context.Background(), dm.DeepCopy()))
 				require.NoError(t, fc.Status().Update(context.Background(), dm.DeepCopy()))
 			}

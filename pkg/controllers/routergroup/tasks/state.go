@@ -64,20 +64,12 @@ func (s *state) SetObject(rg *v1alpha1.RouterGroup) {
 	s.rg = rg
 }
 
-func (s *state) RouterGroup() *v1alpha1.RouterGroup {
-	return s.rg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
 
 func (s *state) SetCluster(cluster *v1alpha1.Cluster) {
 	s.cluster = cluster
-}
-
-func (s *state) RouterSlice() []*v1alpha1.Router {
-	return s.rs
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.Router {

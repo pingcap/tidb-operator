@@ -65,10 +65,6 @@ func (s *state) SetObject(rm *v1alpha1.ResourceManager) {
 	s.rm = rm
 }
 
-func (s *state) ResourceManager() *v1alpha1.ResourceManager {
-	return s.rm
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }

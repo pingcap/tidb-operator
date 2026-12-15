@@ -63,20 +63,12 @@ func (s *state) SetObject(rmg *v1alpha1.ResourceManagerGroup) {
 	s.rmg = rmg
 }
 
-func (s *state) ResourceManagerGroup() *v1alpha1.ResourceManagerGroup {
-	return s.rmg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
 
 func (s *state) SetCluster(cluster *v1alpha1.Cluster) {
 	s.cluster = cluster
-}
-
-func (s *state) ResourceManagerSlice() []*v1alpha1.ResourceManager {
-	return s.rms
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.ResourceManager {

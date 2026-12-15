@@ -46,7 +46,6 @@ type state struct {
 
 type State interface {
 	common.InstanceState[scope.TiCDC, *v1alpha1.TiCDC]
-	stateutil.TiCDC
 	stateutil.WHealth
 	stateutil.FeatureGates
 }
@@ -69,10 +68,6 @@ func (s *state) Object() *v1alpha1.TiCDC {
 
 func (s *state) SetObject(cdc *v1alpha1.TiCDC) {
 	s.ticdc = cdc
-}
-
-func (s *state) TiCDC() *v1alpha1.TiCDC {
-	return s.ticdc
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {

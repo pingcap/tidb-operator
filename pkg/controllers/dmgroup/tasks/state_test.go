@@ -45,9 +45,9 @@ func TestState(t *testing.T) {
 
 	assert.Equal(t, task.SComplete, res.Status())
 	assert.False(t, done)
-	assert.Equal(t, dmg, s.DMGroup())
+	assert.Equal(t, dmg, s.Object())
 	assert.Equal(t, cluster, s.Cluster())
-	assert.Len(t, s.DMSlice(), 1)
+	assert.Len(t, s.InstanceSlice(), 1)
 	update, _, _ := s.Revision()
 	assert.NotEmpty(t, update)
 }

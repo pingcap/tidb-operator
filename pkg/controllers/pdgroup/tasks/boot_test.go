@@ -115,7 +115,7 @@ func TestTaskBoot(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			fc := client.NewFakeClient(c.state.PDGroup())
+			fc := client.NewFakeClient(c.state.Object())
 			if c.unexpectedErr {
 				fc.WithError("*", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}

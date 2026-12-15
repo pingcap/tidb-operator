@@ -62,7 +62,6 @@ type state struct {
 
 type State interface {
 	common.InstanceState[scope.TiKV, *v1alpha1.TiKV]
-	stateutil.TiKV
 	stateutil.RWStore
 	stateutil.WHealth
 	stateutil.FeatureGates
@@ -88,10 +87,6 @@ func (s *state) Object() *v1alpha1.TiKV {
 
 func (s *state) SetObject(tikv *v1alpha1.TiKV) {
 	s.tikv = tikv
-}
-
-func (s *state) TiKV() *v1alpha1.TiKV {
-	return s.tikv
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {

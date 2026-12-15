@@ -524,12 +524,12 @@ func TestTaskPod(t *testing.T) {
 
 			ctx := context.Background()
 			var objs []client.Object
-			objs = append(objs, c.state.PD(), c.state.Cluster())
+			objs = append(objs, c.state.Object(), c.state.Cluster())
 			if c.state.Pod() != nil {
 				objs = append(objs, c.state.Pod())
 			}
-			for _, pd := range c.state.PDSlice() {
-				if pd.Name == c.state.PD().Name {
+			for _, pd := range c.state.InstanceSlice() {
+				if pd.Name == c.state.Object().Name {
 					continue
 				}
 				objs = append(objs, pd)
@@ -567,7 +567,7 @@ func TestTaskPod(t *testing.T) {
 			g := features.NewFromObject[scope.PD](c.state.Object())
 
 			if c.expectUpdatedPod {
-				expectedPod := newPod(c.state.Cluster(), c.state.PD(), g, "", "")
+				expectedPod := newPod(c.state.Cluster(), c.state.Object(), g, "", "")
 				actual := c.state.Pod().DeepCopy()
 				actual.Kind = ""
 				actual.APIVersion = ""

@@ -44,8 +44,6 @@ type state struct {
 type State interface {
 	common.GroupState[scope.TiFlashGroup, *v1alpha1.TiFlashGroup, *v1alpha1.TiFlash]
 	common.TiFlashSliceStateInitializer
-	stateutil.TiFlashGroup
-	stateutil.TiFlashSlice
 	stateutil.FeatureGates
 }
 
@@ -69,16 +67,8 @@ func (s *state) SetObject(fg *v1alpha1.TiFlashGroup) {
 	s.fg = fg
 }
 
-func (s *state) TiFlashGroup() *v1alpha1.TiFlashGroup {
-	return s.fg
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) TiFlashSlice() []*v1alpha1.TiFlash {
-	return s.fs
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiFlash {

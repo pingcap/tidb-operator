@@ -34,7 +34,7 @@ func TaskRBAC(state *ReconcileContext, c client.Client) task.Task {
 			return task.Complete().With("feature TiCDCDynamicSecretSyncer is not enabled")
 		}
 
-		cg := state.TiCDCGroup()
+		cg := state.Object()
 
 		role := newRole(cg)
 		rb := newRoleBinding(cg)

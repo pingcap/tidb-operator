@@ -44,7 +44,6 @@ type state struct {
 
 type State interface {
 	common.InstanceState[scope.DMWorker, *v1alpha1.DMWorker]
-	stateutil.DMWorker
 	stateutil.WHealth
 	stateutil.FeatureGates
 }
@@ -67,10 +66,6 @@ func (s *state) Object() *v1alpha1.DMWorker {
 
 func (s *state) SetObject(dw *v1alpha1.DMWorker) {
 	s.dw = dw
-}
-
-func (s *state) DMWorker() *v1alpha1.DMWorker {
-	return s.dw
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {

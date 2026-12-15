@@ -547,7 +547,7 @@ func TestTaskPod(t *testing.T) {
 
 			ctx := context.Background()
 			var objs []client.Object
-			objs = append(objs, c.state.TiKV(), c.state.Cluster())
+			objs = append(objs, c.state.Object(), c.state.Cluster())
 			if c.state.Pod() != nil {
 				objs = append(objs, c.state.Pod())
 			}
@@ -567,7 +567,7 @@ func TestTaskPod(t *testing.T) {
 
 				shouldQueryDownPeer := c.state.Pod() != nil &&
 					c.state.Pod().GetDeletionTimestamp().IsZero() &&
-					!reloadable.CheckTiKVPod(c.state.TiKV(), c.state.Pod())
+					!reloadable.CheckTiKVPod(c.state.Object(), c.state.Pod())
 				if shouldQueryDownPeer {
 					mockUnderlay.EXPECT().
 						GetDownPeerRegions(gomock.Any()).
@@ -596,7 +596,7 @@ func TestTaskPod(t *testing.T) {
 			assert.Equal(tt, c.expectedShouldEvict, c.state.ShouldEvictLeader, c.desc)
 
 			if c.expectUpdatedPod {
-				expectedPod := newPod(c.state.Cluster(), c.state.TiKV(), nil, c.state.FeatureGates())
+				expectedPod := newPod(c.state.Cluster(), c.state.Object(), nil, c.state.FeatureGates())
 				actual := c.state.Pod().DeepCopy()
 				actual.Kind = ""
 				actual.APIVersion = ""

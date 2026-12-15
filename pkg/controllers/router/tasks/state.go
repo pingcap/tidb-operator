@@ -65,10 +65,6 @@ func (s *state) SetObject(router *v1alpha1.Router) {
 	s.router = router
 }
 
-func (s *state) Router() *v1alpha1.Router {
-	return s.router
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
