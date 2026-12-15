@@ -18,7 +18,7 @@ package v1alpha1
 
 // Feature defines a supported feature of a TiDB cluster.
 //
-// +kubebuilder:validation:Enum=FeatureModification;VolumeAttributesClass;DisablePDDefaultReadinessProbe;UsePDReadyAPI;SessionTokenSigning;ClusterSubdomain;TerminableLogTailer;UseTSOReadyAPI;UseSchedulingReadyAPI;UseTiKVReadyAPI;UsePDReadyAPIV2;UseTiFlashReadyAPI;MultiPDGroup;TiCDCDynamicSecretSyncer;IndependentKVEngineWorker;TiKVSequentialScaleIn
+// +kubebuilder:validation:Enum=FeatureModification;VolumeAttributesClass;DisablePDDefaultReadinessProbe;UsePDReadyAPI;SessionTokenSigning;ClusterSubdomain;TerminableLogTailer;UseTSOReadyAPI;UseSchedulingReadyAPI;UseTiKVReadyAPI;UsePDReadyAPIV2;UseTiFlashReadyAPI;MultiPDGroup;TiCDCDynamicSecretSyncer;IndependentKVEngineWorker;TiKVSequentialScaleIn;TiKVConfigHotReload
 // +enum
 type Feature string
 
@@ -121,4 +121,13 @@ const (
 	TiKVSequentialScaleIn      Feature      = "TiKVSequentialScaleIn"
 	TiKVSequentialScaleInStage FeatureStage = "ALPHA"
 	_                                       = _TiKVSequentialScaleIn
+
+	// TiKVConfigHotReload requires every TiKV version in the cluster to support
+	// PUT /config/reload, including during rolling upgrades. The operator uses
+	// this endpoint to confirm the configuration of ready Pods that do not need
+	// recreation, even when updateStrategy.config is Restart. An unsupported
+	// endpoint keeps the instance unsynced and can stall a rolling update.
+	TiKVConfigHotReload      Feature      = "TiKVConfigHotReload"
+	TiKVConfigHotReloadStage FeatureStage = "ALPHA"
+	_                                     = _TiKVConfigHotReload
 )

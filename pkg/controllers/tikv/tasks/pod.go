@@ -24,6 +24,7 @@ import (
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
@@ -76,10 +77,9 @@ func TaskSuspendPod(state *ReconcileContext, c client.Client) task.Task {
 func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, recorder ...record.EventRecorder) task.Task {
 	return task.NameTaskFunc("Pod", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
-		expected := newPod(state.Cluster(), state.TiKV(), state.Store, state.FeatureGates())
-
 		pod := state.Pod()
 		if pod == nil {
+			expected := newPod(state.Cluster(), state.TiKV(), state.Store, state.FeatureGates())
 			if err := c.Apply(ctx, expected); err != nil {
 				k8s.RecordFailedCreatePod(recorder, state.Object(), err)
 				return task.Fail().With("can't apply pod of tikv: %v", err)
@@ -131,6 +131,16 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 		}
 
 		logger.Info("will update the pod in place")
+		tikv := state.TiKV()
+		// Keep the last applied config in the template while still updating other
+		// fields. A later switch to Restart must see the unapplied config change.
+		if meta.IsStatusConditionFalse(tikv.Status.Conditions, v1alpha1.CondConfigReloaded) {
+			if last, ok := reloadable.LastTiKVTemplate(pod); ok {
+				tikv = tikv.DeepCopy()
+				tikv.Spec.Config = last.Spec.Config
+			}
+		}
+		expected := newPod(state.Cluster(), tikv, state.Store, state.FeatureGates())
 		if err := c.Apply(ctx, expected); err != nil {
 			return task.Fail().With("can't apply pod of tikv: %v", err)
 		}

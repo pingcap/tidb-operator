@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/minio/minio-go/v6"
@@ -38,6 +39,13 @@ const (
 
 	minioSecret = "minio-secret"
 )
+
+func resolveMinioImage() string {
+	if img := os.Getenv("E2E_MINIO_IMAGE"); img != "" {
+		return img
+	}
+	return minioImage
+}
 
 type minioStorage struct {
 	cfg *rest.Config
@@ -197,7 +205,7 @@ func getMinioPod(ns string) *corev1.Pod {
 			Containers: []corev1.Container{
 				{
 					Name:  minioName,
-					Image: minioImage,
+					Image: resolveMinioImage(),
 					Args: []string{
 						"server", "/data",
 					},

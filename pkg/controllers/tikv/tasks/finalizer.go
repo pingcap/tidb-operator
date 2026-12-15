@@ -23,6 +23,8 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
+	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
+	tikvm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
@@ -48,4 +50,16 @@ func TaskWaitCacheTTLAfterStoreRemoved(state *ReconcileContext) task.Task {
 	}), task.NameTaskFunc("WaitCacheTTLAfterStoreRemoved", func(context.Context) task.Result {
 		return task.Retry(remaining).With("wait for TiDB region cache to refresh after store removal")
 	}))
+}
+
+func TaskDeregisterTiKVClient(state State, kvcm tikvm.TiKVClientManager, cache *ConfigReloadCache) task.Task {
+	return task.NameTaskFunc("DeregisterTiKVClient", func(_ context.Context) task.Result {
+		key := state.Key()
+		cache.Delete(key)
+		if kvcm == nil {
+			return task.Complete().With("tikv client manager is not configured")
+		}
+		kvcm.Deregister(timanager.PrimaryKey(key.Namespace, key.Name))
+		return task.Complete().With("deregister tikv client")
+	})
 }

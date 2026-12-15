@@ -17,6 +17,8 @@ package waiter
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -110,6 +112,25 @@ func WaitForInstanceListDeleted[
 	return WaitForInstanceList[GS](ctx, c, g, AssertInstanceListIsEmpty, timeout)
 }
 
+type ConditionOption func(*conditionMatcher)
+
+type conditionMatcher struct {
+	reasons     []string
+	msgContains string
+}
+
+func WithConditionReasons(reasons ...string) ConditionOption {
+	return func(m *conditionMatcher) {
+		m.reasons = append(m.reasons, reasons...)
+	}
+}
+
+func WithConditionMessageContains(substr string) ConditionOption {
+	return func(m *conditionMatcher) {
+		m.msgContains = substr
+	}
+}
+
 func WaitForInstanceListCondition[
 	GS scope.GroupInstance[GF, GT, IS],
 	IS scope.InstanceList[IF, IT, IL],
@@ -125,8 +146,44 @@ func WaitForInstanceListCondition[
 	condType string,
 	status metav1.ConditionStatus,
 	timeout time.Duration,
+	opts ...ConditionOption,
 ) error {
-	return WaitForInstanceList[GS](ctx, c, g, AssertInstanceListCondition[IS](condType, status), timeout)
+	return WaitForInstanceList[GS](ctx, c, g, AssertInstanceListCondition[IS](condType, status, opts...), timeout)
+}
+
+func WaitForInstanceListConditionAbsent[
+	GS scope.GroupInstance[GF, GT, IS],
+	IS scope.InstanceList[IF, IT, IL],
+	GF client.Object,
+	GT runtime.Group,
+	IF client.Object,
+	IT runtime.Instance,
+	IL client.ObjectList,
+](
+	ctx context.Context,
+	c client.Client,
+	g GF,
+	condType string,
+	timeout time.Duration,
+) error {
+	return WaitForInstanceList[GS](ctx, c, g, AssertAllInstances(AssertInstanceConditionAbsent[IS](condType)), timeout)
+}
+
+func WaitForAnyInstance[
+	GS scope.GroupInstance[GF, GT, IS],
+	IS scope.List[IL, I],
+	GF client.Object,
+	GT runtime.Group,
+	IL client.ObjectList,
+	I client.Object,
+](
+	ctx context.Context,
+	c client.Client,
+	g GF,
+	timeout time.Duration,
+	checks ...func(I) error,
+) error {
+	return WaitForInstanceList[GS](ctx, c, g, AssertAnyInstance(checks...), timeout)
 }
 
 func WaitForOneInstanceDeleting[
@@ -192,23 +249,58 @@ func AssertInstanceListHasOneDeleting[I client.Object](target *I) func(items []I
 	}
 }
 
-func AssertInstanceListCondition[
+func AssertAllInstances[I client.Object](checks ...func(I) error) func(items []I) error {
+	return func(items []I) error {
+		var errList []error
+		for _, obj := range items {
+			for _, check := range checks {
+				if err := check(obj); err != nil {
+					errList = append(errList, err)
+				}
+			}
+		}
+		return errors.NewAggregate(errList)
+	}
+}
+
+func AssertAnyInstance[I client.Object](checks ...func(I) error) func(items []I) error {
+	return func(items []I) error {
+		if len(items) == 0 {
+			return fmt.Errorf("no instances found")
+		}
+		var errList []error
+		for _, obj := range items {
+			var itemErrs []error
+			for _, check := range checks {
+				if err := check(obj); err != nil {
+					itemErrs = append(itemErrs, err)
+				}
+			}
+			if len(itemErrs) == 0 {
+				return nil
+			}
+			errList = append(errList, errors.NewAggregate(itemErrs))
+		}
+		return errors.NewAggregate(errList)
+	}
+}
+
+func AssertInstanceCondition[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](condType string, status metav1.ConditionStatus) func(items []F) error {
-	return func(items []F) error {
-		var errList []error
-		for _, obj := range items {
-			cond := coreutil.FindStatusCondition[S](obj, condType)
-			if cond == nil {
-				errList = append(errList, fmt.Errorf("obj %s/%s's condition %s is not set", obj.GetNamespace(), obj.GetName(), condType))
-				continue
-			}
-			if cond.Status == status && cond.ObservedGeneration == obj.GetGeneration() {
-				continue
-			}
-			errList = append(errList, fmt.Errorf("obj %s/%s's condition %s has unexpected status, expected generation %v, status %v, current status is %v, observed generation: %v, reason: %v, message: %v",
+](condType string, status metav1.ConditionStatus, opts ...ConditionOption) func(obj F) error {
+	m := &conditionMatcher{}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return func(obj F) error {
+		cond := coreutil.FindStatusCondition[S](obj, condType)
+		if cond == nil {
+			return fmt.Errorf("obj %s/%s's condition %s is not set", obj.GetNamespace(), obj.GetName(), condType)
+		}
+		if cond.Status != status || cond.ObservedGeneration != obj.GetGeneration() {
+			return fmt.Errorf("obj %s/%s's condition %s has unexpected status, expected generation %v, status %v, current status is %v, observed generation: %v, reason: %v, message: %v",
 				obj.GetNamespace(),
 				obj.GetName(),
 				cond.Type,
@@ -218,11 +310,45 @@ func AssertInstanceListCondition[
 				cond.ObservedGeneration,
 				cond.Reason,
 				cond.Message,
-			))
+			)
 		}
-
-		return errors.NewAggregate(errList)
+		if len(m.reasons) > 0 && !slices.Contains(m.reasons, cond.Reason) {
+			return fmt.Errorf("obj %s/%s's condition %s has unexpected reason %q, expected one of %v (message: %s)",
+				obj.GetNamespace(), obj.GetName(), cond.Type, cond.Reason, m.reasons, cond.Message)
+		}
+		if m.msgContains != "" && !strings.Contains(cond.Message, m.msgContains) {
+			return fmt.Errorf("obj %s/%s's condition %s message %q does not contain %q",
+				obj.GetNamespace(), obj.GetName(), cond.Type, cond.Message, m.msgContains)
+		}
+		return nil
 	}
+}
+
+func AssertInstanceConditionAbsent[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+](condType string) func(obj F) error {
+	return func(obj F) error {
+		observedGen := scope.From[S](obj).ObservedGeneration()
+		if observedGen != obj.GetGeneration() {
+			return fmt.Errorf("obj %s/%s's observedGeneration %v is not equal to generation %v",
+				obj.GetNamespace(), obj.GetName(), observedGen, obj.GetGeneration())
+		}
+		if cond := coreutil.FindStatusCondition[S](obj, condType); cond != nil {
+			return fmt.Errorf("obj %s/%s still has condition %s (status: %v, reason: %v, message: %v)",
+				obj.GetNamespace(), obj.GetName(), cond.Type, cond.Status, cond.Reason, cond.Message)
+		}
+		return nil
+	}
+}
+
+func AssertInstanceListCondition[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+](condType string, status metav1.ConditionStatus, opts ...ConditionOption) func(items []F) error {
+	return AssertAllInstances(AssertInstanceCondition[S](condType, status, opts...))
 }
 
 // WatchUntilInstanceList use watch to ensure something is not happened

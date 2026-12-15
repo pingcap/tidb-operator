@@ -72,6 +72,24 @@ func WithTiKVCacheTTLSeconds(seconds int64) GroupPatch[*v1alpha1.TiKVGroup] {
 	})
 }
 
+func WithHotReloadPolicyForTiKV() GroupPatch[*v1alpha1.TiKVGroup] {
+	return GroupPatchFunc[*v1alpha1.TiKVGroup](func(obj *v1alpha1.TiKVGroup) {
+		obj.Spec.Template.Spec.UpdateStrategy.Config = v1alpha1.ConfigUpdateStrategyHotReload
+	})
+}
+
+func WithTiKVConfigUpdateStrategy(strategy v1alpha1.ConfigUpdateStrategy) GroupPatch[*v1alpha1.TiKVGroup] {
+	return GroupPatchFunc[*v1alpha1.TiKVGroup](func(obj *v1alpha1.TiKVGroup) {
+		obj.Spec.Template.Spec.UpdateStrategy.Config = strategy
+	})
+}
+
+func WithTiKVConfig(cfg v1alpha1.ConfigFile) GroupPatch[*v1alpha1.TiKVGroup] {
+	return GroupPatchFunc[*v1alpha1.TiKVGroup](func(obj *v1alpha1.TiKVGroup) {
+		obj.Spec.Template.Spec.Config = cfg
+	})
+}
+
 // TODO: combine with WithTiDBEvenlySpreadPolicy
 func WithTiKVEvenlySpreadPolicy() GroupPatch[*v1alpha1.TiKVGroup] {
 	return GroupPatchFunc[*v1alpha1.TiKVGroup](func(obj *v1alpha1.TiKVGroup) {

@@ -137,6 +137,8 @@ func Unsynced(reason string) *metav1.Condition {
 		msg = "pod is not up to date"
 	case v1alpha1.ReasonPodNotDeleted:
 		msg = "cluster is suspending or instance is deleting, pod still exists"
+	case v1alpha1.ReasonConfigNotReloaded:
+		msg = "config hot reload has not succeeded"
 	default:
 		msg = fmt.Sprintf("unsynced because of unknown reason: %s", reason)
 		reason = v1alpha1.ReasonUnknown

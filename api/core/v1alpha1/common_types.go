@@ -84,12 +84,19 @@ const (
 	// reason for group
 	ReasonNotAllInstancesUpToDate = "NotAllInstancesUpToDate"
 	// reason for instance
-	ReasonPodNotUpToDate = "PodNotUpToDate"
-	ReasonPodNotDeleted  = "PodNotDeleted"
+	ReasonPodNotUpToDate    = "PodNotUpToDate"
+	ReasonPodNotDeleted     = "PodNotDeleted"
+	ReasonConfigNotReloaded = "ConfigNotReloaded"
 
 	// Deprecated: not used anymore
 	ReasonUnready  = "Unready"
 	ReasonUnsynced = "Unsynced"
+)
+
+const (
+	// CondConfigReloaded indicates whether the running instance has confirmed
+	// the latest configuration when config hot reload is enabled.
+	CondConfigReloaded = "ConfigReloaded"
 )
 
 const (
