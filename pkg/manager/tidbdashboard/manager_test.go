@@ -707,6 +707,23 @@ func TestGenerateDashboardStatefulSet(t *testing.T) {
 				g.Expect(parsedImages).Should(ContainElements(expectedImage))
 			},
 		},
+		{
+			name: "should set topologySpreadConstraints",
+			setInputs: func(td *v1alpha1.TidbDashboard, tc *v1alpha1.TidbCluster) {
+				td.Spec.TopologySpreadConstraints = []v1alpha1.TopologySpreadConstraint{
+					{TopologyKey: "topology.kubernetes.io/zone"},
+				}
+			},
+			expectFn: func(sts *apps.StatefulSet, err error) {
+				g.Expect(err).Should(Succeed())
+				tscs := sts.Spec.Template.Spec.TopologySpreadConstraints
+				g.Expect(tscs).Should(HaveLen(1))
+				g.Expect(tscs[0].TopologyKey).Should(Equal("topology.kubernetes.io/zone"))
+				g.Expect(tscs[0].MaxSkew).Should(Equal(int32(1)))
+				g.Expect(tscs[0].WhenUnsatisfiable).Should(Equal(corev1.DoNotSchedule))
+				g.Expect(tscs[0].LabelSelector.MatchLabels).Should(Equal(sts.Spec.Template.Labels))
+			},
+		},
 	}
 
 	for _, testcase := range cases {
