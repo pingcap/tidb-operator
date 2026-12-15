@@ -61,9 +61,15 @@ type state struct {
 }
 
 type State interface {
-	common.InstanceState[scope.TiKV, *v1alpha1.TiKV]
+	stateutil.Scope[scope.TiKV]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiKV]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.RWHealth
+	common.PodDeleter
 	stateutil.RWStore
-	stateutil.WHealth
 	stateutil.FeatureGates
 	stateutil.PDClient
 }

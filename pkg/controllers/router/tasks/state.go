@@ -43,7 +43,14 @@ type state struct {
 }
 
 type State interface {
-	common.InstanceState[scope.Router, *v1alpha1.Router]
+	stateutil.Scope[scope.Router]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.Router]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.Health
+	common.PodDeleter
 	stateutil.FeatureGates
 }
 

@@ -42,8 +42,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.TiDBGroup, *v1alpha1.TiDBGroup, *v1alpha1.TiDB]
-	common.TiDBSliceStateInitializer
+	stateutil.Scope[scope.TiDBGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiDBGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.TiDB]
+	stateutil.Revision
+	common.RevisionNewer[scope.TiDBGroup, *v1alpha1.TiDBGroup]
 	stateutil.FeatureGates
 }
 
@@ -89,13 +95,6 @@ func (s *state) IsStatusChanged() bool {
 
 func (s *state) SetStatusChanged() {
 	s.statusChanged = true
-}
-
-func (s *state) TiDBSliceInitializer() common.TiDBSliceInitializer {
-	return common.NewResourceSlice(func(dbs []*v1alpha1.TiDB) { s.dbs = dbs }).
-		WithNamespace(common.Namespace(s.key.Namespace)).
-		WithLabels(s.Labels()).
-		Initializer()
 }
 
 func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.TiDBGroup] {

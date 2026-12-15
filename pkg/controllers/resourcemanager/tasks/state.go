@@ -43,7 +43,14 @@ type state struct {
 }
 
 type State interface {
-	common.InstanceState[scope.ResourceManager, *v1alpha1.ResourceManager]
+	stateutil.Scope[scope.ResourceManager]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.ResourceManager]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.Health
+	common.PodDeleter
 	stateutil.FeatureGates
 }
 

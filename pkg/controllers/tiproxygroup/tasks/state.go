@@ -42,8 +42,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.TiProxyGroup, *v1alpha1.TiProxyGroup, *v1alpha1.TiProxy]
-	common.TiProxySliceStateInitializer
+	stateutil.Scope[scope.TiProxyGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiProxyGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.TiProxy]
+	stateutil.Revision
+	common.RevisionNewer[scope.TiProxyGroup, *v1alpha1.TiProxyGroup]
 	stateutil.FeatureGates
 }
 
@@ -89,13 +95,6 @@ func (s *state) IsStatusChanged() bool {
 
 func (s *state) SetStatusChanged() {
 	s.statusChanged = true
-}
-
-func (s *state) TiProxySliceInitializer() common.TiProxySliceInitializer {
-	return common.NewResourceSlice(func(proxies []*v1alpha1.TiProxy) { s.proxies = proxies }).
-		WithNamespace(common.Namespace(s.key.Namespace)).
-		WithLabels(s.Labels()).
-		Initializer()
 }
 
 func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.TiProxyGroup] {

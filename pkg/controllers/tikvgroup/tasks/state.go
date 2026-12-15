@@ -42,8 +42,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.TiKVGroup, *v1alpha1.TiKVGroup, *v1alpha1.TiKV]
-	common.TiKVSliceStateInitializer
+	stateutil.Scope[scope.TiKVGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiKVGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.TiKV]
+	stateutil.Revision
+	common.RevisionNewer[scope.TiKVGroup, *v1alpha1.TiKVGroup]
 	stateutil.FeatureGates
 }
 
@@ -89,13 +95,6 @@ func (s *state) IsStatusChanged() bool {
 
 func (s *state) SetStatusChanged() {
 	s.statusChanged = true
-}
-
-func (s *state) TiKVSliceInitializer() common.TiKVSliceInitializer {
-	return common.NewResourceSlice(func(kvs []*v1alpha1.TiKV) { s.kvs = kvs }).
-		WithNamespace(common.Namespace(s.key.Namespace)).
-		WithLabels(s.Labels()).
-		Initializer()
 }
 
 func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.TiKVGroup] {

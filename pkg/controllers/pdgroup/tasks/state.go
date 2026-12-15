@@ -46,8 +46,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD]
-	common.PDSliceStateInitializer
+	stateutil.Scope[scope.PDGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.PDGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.PD]
+	stateutil.Revision
+	common.RevisionNewer[scope.PDGroup, *v1alpha1.PDGroup]
 	stateutil.FeatureGates
 
 	SetModeSwitchBlocked(bool)
@@ -126,13 +132,6 @@ func (s *state) SetModeSwitchBlocked(blocked bool) {
 
 func (s *state) ModeSwitchBlocked() bool {
 	return s.modeSwitchBlocked
-}
-
-func (s *state) PDSliceInitializer() common.PDSliceInitializer {
-	return common.NewResourceSlice(func(pds []*v1alpha1.PD) { s.pds = pds }).
-		WithNamespace(common.Namespace(s.key.Namespace)).
-		WithLabels(s.Labels()).
-		Initializer()
 }
 
 func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.PDGroup] {

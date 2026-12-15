@@ -43,7 +43,14 @@ type state struct {
 }
 
 type State interface {
-	common.InstanceState[scope.Scheduling, *v1alpha1.Scheduling]
+	stateutil.Scope[scope.Scheduling]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.Scheduling]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.Health
+	common.PodDeleter
 	stateutil.FeatureGates
 }
 

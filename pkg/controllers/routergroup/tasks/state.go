@@ -42,7 +42,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.RouterGroup, *v1alpha1.RouterGroup, *v1alpha1.Router]
+	stateutil.Scope[scope.RouterGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.RouterGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.Router]
+	stateutil.Revision
+	common.RevisionNewer[scope.RouterGroup, *v1alpha1.RouterGroup]
 	stateutil.FeatureGates
 }
 

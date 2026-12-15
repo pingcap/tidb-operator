@@ -47,7 +47,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.TSOGroup, *v1alpha1.TSOGroup, *v1alpha1.TSO]
+	stateutil.Scope[scope.TSOGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TSOGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.TSO]
+	stateutil.Revision
+	common.RevisionNewer[scope.TSOGroup, *v1alpha1.TSOGroup]
 	stateutil.FeatureGates
 
 	SetPDMSProtected(bool)

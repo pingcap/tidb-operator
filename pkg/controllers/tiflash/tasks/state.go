@@ -50,9 +50,15 @@ type state struct {
 }
 
 type State interface {
-	common.InstanceState[scope.TiFlash, *v1alpha1.TiFlash]
+	stateutil.Scope[scope.TiFlash]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiFlash]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.RWHealth
+	common.PodDeleter
 	stateutil.RWStore
-	stateutil.WHealth
 	stateutil.FeatureGates
 	stateutil.PDClient
 }

@@ -46,9 +46,15 @@ type state struct {
 }
 
 type State interface {
-	common.InstanceState[scope.PD, *v1alpha1.PD]
+	stateutil.Scope[scope.PD]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.PD]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.RWHealth
+	common.PodDeleter
 	stateutil.RWInstanceSlice[*v1alpha1.PD]
-	stateutil.WHealth
 	stateutil.FeatureGates
 }
 

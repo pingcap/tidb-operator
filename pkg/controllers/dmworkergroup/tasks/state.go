@@ -42,8 +42,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.DMWorkerGroup, *v1alpha1.DMWorkerGroup, *v1alpha1.DMWorker]
-	common.DMWorkerSliceStateInitializer
+	stateutil.Scope[scope.DMWorkerGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.DMWorkerGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.DMWorker]
+	stateutil.Revision
+	common.RevisionNewer[scope.DMWorkerGroup, *v1alpha1.DMWorkerGroup]
 	stateutil.FeatureGates
 }
 
@@ -89,13 +95,6 @@ func (s *state) IsStatusChanged() bool {
 
 func (s *state) SetStatusChanged() {
 	s.statusChanged = true
-}
-
-func (s *state) DMWorkerSliceInitializer() common.DMWorkerSliceInitializer {
-	return common.NewResourceSlice(func(dws []*v1alpha1.DMWorker) { s.dws = dws }).
-		WithNamespace(common.Namespace(s.key.Namespace)).
-		WithLabels(s.Labels()).
-		Initializer()
 }
 
 func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.DMWorkerGroup] {

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:generate ${GOBIN}/mockgen -write_command_comment=false -copyright_file ${BOILERPLATE_FILE} -destination mock_generated.go -package=common ${GO_MODULE}/pkg/controllers/common StatusPersister,ObjectStatusUpdater,InstanceClusterStatusUpdater,InstanceHealthStatusUpdater,StoreStatusUpdater,GroupClusterStatusUpdater,GroupStatusUpdater,GroupRevisionStatusUpdater
+//go:generate ${GOBIN}/mockgen -write_command_comment=false -copyright_file ${BOILERPLATE_FILE} -destination mock_generated.go -package=common ${GO_MODULE}/pkg/controllers/common StatusPersister,ObjectStatusUpdater,InstanceStatusUpdater,StoreStatusUpdater,GroupStatusUpdater
 package common
 
 import (
@@ -64,15 +64,7 @@ type ObjectStatusUpdater[S scope.Scheme, F client.Object] interface {
 type InstanceStatusUpdater[S scope.Scheme, F client.Object] interface {
 	ObjectStatusUpdater[S, F]
 	stateutil.Pod
-}
-
-type InstanceClusterStatusUpdater[S scope.Scheme, F client.Object] interface {
-	InstanceStatusUpdater[S, F]
 	stateutil.Cluster
-}
-
-type InstanceHealthStatusUpdater[S scope.Scheme, F client.Object] interface {
-	InstanceStatusUpdater[S, F]
 	stateutil.Health
 }
 
@@ -80,7 +72,7 @@ func TaskInstanceConditionSuspended[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state InstanceClusterStatusUpdater[S, F]) task.Task {
+](state InstanceStatusUpdater[S, F]) task.Task {
 	return task.NameTaskFunc("CondSuspended", func(context.Context) task.Result {
 		instance := state.Object()
 		pod := state.Pod()
@@ -175,7 +167,7 @@ func TaskInstanceConditionReady[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state InstanceHealthStatusUpdater[S, F]) task.Task {
+](state InstanceStatusUpdater[S, F]) task.Task {
 	return task.NameTaskFunc("CondReady", func(context.Context) task.Result {
 		instance := state.Object()
 		pod := state.Pod()
@@ -238,7 +230,7 @@ func TaskInstanceConditionSynced[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state InstanceClusterStatusUpdater[S, F]) task.Task {
+](state InstanceStatusUpdater[S, F]) task.Task {
 	return task.NameTaskFunc("CondSynced", func(context.Context) task.Result {
 		instance := state.Object()
 		pod := state.Pod()
@@ -298,15 +290,7 @@ func TaskInstanceConditionSynced[
 type GroupStatusUpdater[S scope.Scheme, G, I client.Object] interface {
 	ObjectStatusUpdater[S, G]
 	stateutil.InstanceSlice[I]
-}
-
-type GroupClusterStatusUpdater[S scope.Scheme, G, I client.Object] interface {
-	GroupStatusUpdater[S, G, I]
 	stateutil.Cluster
-}
-
-type GroupRevisionStatusUpdater[S scope.Scheme, G, I client.Object] interface {
-	GroupStatusUpdater[S, G, I]
 	stateutil.Revision
 }
 
@@ -317,7 +301,7 @@ func TaskGroupConditionSuspended[
 	T runtime.Group,
 	IF client.Object,
 	IT runtime.Instance,
-](state GroupClusterStatusUpdater[S, F, IF]) task.Task {
+](state GroupStatusUpdater[S, F, IF]) task.Task {
 	return task.NameTaskFunc("CondSuspended", func(context.Context) task.Result {
 		g := state.Object()
 		objs := state.InstanceSlice()
@@ -408,7 +392,7 @@ func TaskGroupConditionSynced[
 	T runtime.Group,
 	IF client.Object,
 	IT runtime.Instance,
-](state GroupRevisionStatusUpdater[S, F, IF]) task.Task {
+](state GroupStatusUpdater[S, F, IF]) task.Task {
 	return task.NameTaskFunc("CondSynced", func(context.Context) task.Result {
 		g := state.Object()
 		var needUpdate bool
@@ -465,7 +449,7 @@ func TaskStatusRevisionAndReplicas[
 	T runtime.Group,
 	IF client.Object,
 	IT runtime.Instance,
-](state GroupRevisionStatusUpdater[S, F, IF]) task.Task {
+](state GroupStatusUpdater[S, F, IF]) task.Task {
 	return task.NameTaskFunc("Status", func(context.Context) task.Result {
 		g := state.Object()
 

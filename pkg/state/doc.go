@@ -17,8 +17,8 @@
 // A plain name (Object) grants read access. WObject grants write access and
 // RWObject embeds both. These names describe the available methods. A getter
 // may return a shared pointer, so the naming convention does not enforce
-// immutability. Use the smallest interface a task needs. Controllers can embed
-// RW interfaces when they provide both capabilities.
+// immutability. Each controller composes its State interface from these
+// capabilities. Use RW interfaces for values the controller reads and writes.
 //
 // ScopedObject adds Scope to Object so generic tasks can infer the component
 // type from their argument. WithScope supplies the method even before the
@@ -44,7 +44,8 @@
 // handles writes. Recording a pod deletion is a separate operation exposed
 // by common.PodDeleter.
 //
-// Task-specific combinations live in controllers/common. A Newer interface
-// describes what a task needs to initialize state. An Updater interface
-// describes what a task needs to update a resource.
+// Shared tasks in controllers/common compose capabilities by operation.
+// For example, ObjectNewer supports loading an object into state. Instance
+// status tasks share InstanceStatusUpdater, and group status tasks share
+// GroupStatusUpdater. Each task can use a subset of the shared methods.
 package state

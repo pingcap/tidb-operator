@@ -48,7 +48,14 @@ type state struct {
 }
 
 type State interface {
-	common.InstanceState[scope.TiKVWorker, *v1alpha1.TiKVWorker]
+	stateutil.Scope[scope.TiKVWorker]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiKVWorker]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.Health
+	common.PodDeleter
 	stateutil.FeatureGates
 	stateutil.PDClient
 }

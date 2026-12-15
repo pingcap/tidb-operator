@@ -43,8 +43,14 @@ type state struct {
 }
 
 type State interface {
-	common.InstanceState[scope.DMWorker, *v1alpha1.DMWorker]
-	stateutil.WHealth
+	stateutil.Scope[scope.DMWorker]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.DMWorker]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.RWHealth
+	common.PodDeleter
 	stateutil.FeatureGates
 }
 

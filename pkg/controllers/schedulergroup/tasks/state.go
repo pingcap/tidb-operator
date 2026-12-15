@@ -41,7 +41,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.SchedulerGroup, *v1alpha1.SchedulerGroup, *v1alpha1.Scheduler]
+	stateutil.Scope[scope.SchedulerGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.SchedulerGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.Scheduler]
+	stateutil.Revision
+	common.RevisionNewer[scope.SchedulerGroup, *v1alpha1.SchedulerGroup]
 	stateutil.FeatureGates
 }
 

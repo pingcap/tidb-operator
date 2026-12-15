@@ -42,8 +42,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.TiFlashGroup, *v1alpha1.TiFlashGroup, *v1alpha1.TiFlash]
-	common.TiFlashSliceStateInitializer
+	stateutil.Scope[scope.TiFlashGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiFlashGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.TiFlash]
+	stateutil.Revision
+	common.RevisionNewer[scope.TiFlashGroup, *v1alpha1.TiFlashGroup]
 	stateutil.FeatureGates
 }
 
@@ -89,13 +95,6 @@ func (s *state) IsStatusChanged() bool {
 
 func (s *state) SetStatusChanged() {
 	s.statusChanged = true
-}
-
-func (s *state) TiFlashSliceInitializer() common.TiFlashSliceInitializer {
-	return common.NewResourceSlice(func(fs []*v1alpha1.TiFlash) { s.fs = fs }).
-		WithNamespace(common.Namespace(s.key.Namespace)).
-		WithLabels(s.Labels()).
-		Initializer()
 }
 
 func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.TiFlashGroup] {

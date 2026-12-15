@@ -46,7 +46,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.TiKVWorkerGroup, *v1alpha1.TiKVWorkerGroup, *v1alpha1.TiKVWorker]
+	stateutil.Scope[scope.TiKVWorkerGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiKVWorkerGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.TiKVWorker]
+	stateutil.Revision
+	common.RevisionNewer[scope.TiKVWorkerGroup, *v1alpha1.TiKVWorkerGroup]
 	stateutil.FeatureGates
 }
 

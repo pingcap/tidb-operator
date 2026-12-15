@@ -41,7 +41,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.ResourceManagerGroup, *v1alpha1.ResourceManagerGroup, *v1alpha1.ResourceManager]
+	stateutil.Scope[scope.ResourceManagerGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.ResourceManagerGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.ResourceManager]
+	stateutil.Revision
+	common.RevisionNewer[scope.ResourceManagerGroup, *v1alpha1.ResourceManagerGroup]
 	stateutil.FeatureGates
 }
 

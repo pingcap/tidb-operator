@@ -268,7 +268,7 @@ func TestTaskInstanceConditionSuspended(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockInstanceClusterStatusUpdater[scope.PD, *v1alpha1.PD](ctrl)
+			state := NewMockInstanceStatusUpdater[scope.PD, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Cluster().Return(c.cluster)
 			state.EXPECT().Pod().Return(c.pod)
@@ -467,7 +467,7 @@ func TestTaskInstanceConditionReady(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockInstanceHealthStatusUpdater[scope.PD, *v1alpha1.PD](ctrl)
+			state := NewMockInstanceStatusUpdater[scope.PD, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Pod().Return(c.pod)
 			switch {
@@ -768,7 +768,7 @@ func TestTaskInstanceConditionSynced(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockInstanceClusterStatusUpdater[scope.PD, *v1alpha1.PD](ctrl)
+			state := NewMockInstanceStatusUpdater[scope.PD, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Pod().Return(c.pod)
 			state.EXPECT().Cluster().Return(c.cluster)
@@ -1034,7 +1034,7 @@ func TestTaskGroupConditionSuspended(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockGroupClusterStatusUpdater[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
+			state := NewMockGroupStatusUpdater[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Cluster().Return(c.cluster)
 			state.EXPECT().InstanceSlice().Return(c.instances)
@@ -1514,7 +1514,7 @@ func TestTaskGroupConditionSynced(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockGroupRevisionStatusUpdater[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
+			state := NewMockGroupStatusUpdater[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Revision().Return(newRevision, oldRevision, int32(0))
 			state.EXPECT().InstanceSlice().Return(c.instances)
@@ -1721,7 +1721,7 @@ func TestTaskStatusRevisionAndReplicas(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockGroupRevisionStatusUpdater[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
+			state := NewMockGroupStatusUpdater[scope.PDGroup, *v1alpha1.PDGroup, *v1alpha1.PD](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().Revision().Return(newRevision, oldRevision, int32(0))
 			state.EXPECT().InstanceSlice().Return(c.instances)

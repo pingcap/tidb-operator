@@ -46,8 +46,14 @@ type state struct {
 }
 
 type State interface {
-	common.InstanceState[scope.TiProxy, *v1alpha1.TiProxy]
-	stateutil.WHealth
+	stateutil.Scope[scope.TiProxy]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiProxy]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.RWHealth
+	common.PodDeleter
 	stateutil.FeatureGates
 	stateutil.PDClient
 }

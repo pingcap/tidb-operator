@@ -42,8 +42,14 @@ type state struct {
 }
 
 type State interface {
-	common.GroupState[scope.TiCDCGroup, *v1alpha1.TiCDCGroup, *v1alpha1.TiCDC]
-	common.TiCDCSliceStateInitializer
+	stateutil.Scope[scope.TiCDCGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiCDCGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.TiCDC]
+	stateutil.Revision
+	common.RevisionNewer[scope.TiCDCGroup, *v1alpha1.TiCDCGroup]
 	stateutil.FeatureGates
 }
 
@@ -89,13 +95,6 @@ func (s *state) IsStatusChanged() bool {
 
 func (s *state) SetStatusChanged() {
 	s.statusChanged = true
-}
-
-func (s *state) TiCDCSliceInitializer() common.TiCDCSliceInitializer {
-	return common.NewResourceSlice(func(cdcs []*v1alpha1.TiCDC) { s.cdcs = cdcs }).
-		WithNamespace(common.Namespace(s.key.Namespace)).
-		WithLabels(s.Labels()).
-		Initializer()
 }
 
 func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.TiCDCGroup] {

@@ -27,6 +27,46 @@ import (
 	"github.com/pingcap/tidb-operator/v2/third_party/kubernetes/pkg/controller/history"
 )
 
+type LabelsOption interface {
+	Labels() map[string]string
+}
+
+type CurrentRevisionOption interface {
+	CurrentRevision() string
+}
+
+type CollisionCountOption interface {
+	CollisionCount() *int32
+}
+
+type ParentOption[G client.Object] interface {
+	Parent() G
+}
+
+type Lazy[T any] func() T
+
+func (f Lazy[T]) CurrentRevision() T {
+	return f()
+}
+
+func (f Lazy[T]) CollisionCount() T {
+	return f()
+}
+
+func (f Lazy[T]) Labels() T {
+	return f()
+}
+
+func (f Lazy[T]) Parent() T {
+	return f()
+}
+
+type Labels map[string]string
+
+func (l Labels) Labels() map[string]string {
+	return l
+}
+
 type RevisionSetter interface {
 	Set(update, current string, collisionCount int32)
 }
