@@ -122,8 +122,11 @@ const (
 	TiKVSequentialScaleInStage FeatureStage = "ALPHA"
 	_                                       = _TiKVSequentialScaleIn
 
-	// TiKVConfigHotReload uses PUT /config/reload to confirm the desired configuration
-	// on ready TiKV Pods that do not require recreation.
+	// TiKVConfigHotReload requires every TiKV version in the cluster to support
+	// PUT /config/reload, including during rolling upgrades. The operator uses
+	// this endpoint to confirm the configuration of ready Pods that do not need
+	// recreation, even when updateStrategy.config is Restart. An unsupported
+	// endpoint keeps the instance unsynced and can stall a rolling update.
 	TiKVConfigHotReload      Feature      = "TiKVConfigHotReload"
 	TiKVConfigHotReloadStage FeatureStage = "ALPHA"
 	_                                     = _TiKVConfigHotReload
