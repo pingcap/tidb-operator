@@ -129,9 +129,18 @@ type RWStatusChanged interface {
 	WStatusChanged
 }
 
-// Revision is read from state. The revision builder handles writes.
+// Revision reports the revisions computed for this reconciliation.
 type Revision interface {
 	Revision() (update, current string, collisionCount int32)
+}
+
+type WRevision interface {
+	SetRevision(update, current string, collisionCount int32)
+}
+
+type RWRevision interface {
+	Revision
+	WRevision
 }
 
 type Store interface {

@@ -18,7 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -52,8 +51,7 @@ type State interface {
 	stateutil.RWCluster
 	stateutil.RWStatusChanged
 	stateutil.RWInstanceSlice[*v1alpha1.PD]
-	stateutil.Revision
-	common.RevisionNewer[scope.PDGroup, *v1alpha1.PDGroup]
+	stateutil.RWRevision
 	stateutil.FeatureGates
 
 	SetModeSwitchBlocked(bool)
@@ -134,40 +132,12 @@ func (s *state) ModeSwitchBlocked() bool {
 	return s.modeSwitchBlocked
 }
 
-func (s *state) RevisionInitializer() common.RevisionInitializer[*v1alpha1.PDGroup] {
-	return common.NewRevision[scope.PDGroup](
-		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
-			s.updateRevision = update
-			s.currentRevision = current
-			s.collisionCount = collisionCount
-		})).
-		WithCurrentRevision(common.Lazy[string](func() string {
-			return s.pdg.Status.CurrentRevision
-		})).
-		WithCollisionCount(common.Lazy[*int32](func() *int32 {
-			return s.pdg.Status.CollisionCount
-		})).
-		WithParent(common.Lazy[*v1alpha1.PDGroup](func() *v1alpha1.PDGroup {
-			pdg := s.pdg.DeepCopy()
-			// always ignore bootstrapped field in spec
-			pdg.Spec.Bootstrapped = false
-			return pdg
-		})).
-		WithLabels(s.Labels()).
-		Initializer()
+func (s *state) SetRevision(update, current string, collisionCount int32) {
+	s.updateRevision = update
+	s.currentRevision = current
+	s.collisionCount = collisionCount
 }
 
 func (s *state) Revision() (update, current string, collisionCount int32) {
 	return s.updateRevision, s.currentRevision, s.collisionCount
-}
-
-func (s *state) Labels() common.LabelsOption {
-	return common.Lazy[map[string]string](func() map[string]string {
-		return map[string]string{
-			v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
-			v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentPD,
-			v1alpha1.LabelKeyCluster:   s.cluster.Name,
-			v1alpha1.LabelKeyGroup:     s.pdg.Name,
-		}
-	})
 }

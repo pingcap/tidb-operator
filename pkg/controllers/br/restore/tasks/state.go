@@ -65,12 +65,3 @@ func (s *state) SetCluster(cluster *v1alpha1.Cluster) {
 func (s *state) Object() *brv1alpha1.Restore {
 	return s.restore
 }
-func (s *state) Labels() common.LabelsOption {
-	return common.Lazy[map[string]string](func() map[string]string {
-		return map[string]string{
-			v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
-			v1alpha1.LabelKeyComponent: brv1alpha1.LabelValComponentRestore,
-			v1alpha1.LabelKeyCluster:   s.cluster.Name,
-		}
-	})
-}

@@ -14,18 +14,7 @@
 
 package common
 
-import (
-	corev1 "k8s.io/api/core/v1"
-
-	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
-)
-
-type RevisionNewer[S scope.Scheme, G client.Object] interface {
-	stateutil.Scope[S]
-	RevisionInitializer() RevisionInitializer[G]
-}
+import corev1 "k8s.io/api/core/v1"
 
 // PodDeleter records that a pod is terminating after a successful delete.
 type PodDeleter interface {

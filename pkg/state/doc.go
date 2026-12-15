@@ -40,9 +40,9 @@
 // Callers can then use s.FeatureGates(). WithPDClient follows the same convention.
 //
 // Store groups related metrics under a single read interface and WStore
-// groups their setters. Revision exposes reads only. The revision builder
-// handles writes. Recording a pod deletion is a separate operation exposed
-// by common.PodDeleter.
+// groups their setters. The revision task writes its result through WRevision.
+// Status tasks read it through Revision before persisting the group status.
+// Recording a pod deletion is a separate operation exposed by common.PodDeleter.
 //
 // Shared tasks in controllers/common compose capabilities by operation.
 // For example, ObjectNewer supports loading an object into state. Instance

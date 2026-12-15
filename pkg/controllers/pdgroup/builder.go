@@ -15,6 +15,7 @@
 package pdgroup
 
 import (
+	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/pdgroup/tasks"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -46,7 +47,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		),
 		common.TaskFinalizerAdd(state, r.Client),
 
-		common.TaskRevision(state, r.Client),
+		common.TaskRevision(state, r.Client, revisionParent),
 
 		task.IfBreak(
 			common.CondClusterIsSuspending(state),
@@ -79,4 +80,11 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 	)
 
 	return runner
+}
+
+// Bootstrapping a PD group must not trigger a rolling update.
+func revisionParent(group *v1alpha1.PDGroup) *v1alpha1.PDGroup {
+	parent := group.DeepCopy()
+	parent.Spec.Bootstrapped = false
+	return parent
 }

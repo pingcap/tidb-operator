@@ -67,30 +67,6 @@ func (f *fakePodState) IsPodTerminating() bool {
 	return false
 }
 
-type fakeRevisionState struct {
-	updateRevision  string
-	currentRevision string
-	collisionCount  int32
-}
-
-func (f *fakeRevisionState) Set(update, current string, collisionCount int32) {
-	f.updateRevision = update
-	f.currentRevision = current
-	f.collisionCount = collisionCount
-}
-
-func (f *fakeRevisionState) Revision() (update, current string, collisionCount int32) {
-	return f.updateRevision, f.currentRevision, f.collisionCount
-}
-
-func FakeRevisionState(update, current string, collisionCount int32) stateutil.Revision {
-	return &fakeRevisionState{
-		updateRevision:  update,
-		currentRevision: current,
-		collisionCount:  collisionCount,
-	}
-}
-
 type fakeObjectState[
 	S scope.Scheme,
 	F client.Object,
