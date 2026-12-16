@@ -70,6 +70,21 @@ EOF
         local image=${KIND_IMAGE[${V_KUBE_VERSION}]}
         echo "kind cluster ${V_KIND_CLUSTER} not found, creating"
 
+        # Prow runs make kube before passing CI=true to make e2e.
+        local mirror=false
+        if [[ -n "${PROW_JOB_ID:-}" || "${CI:-}" == true ]]; then
+            mirror=true
+            if [[ -n "$image" ]]; then
+                image="mirror.gcr.io/$image"
+            fi
+            cat <<'EOF' >> "$KIND_CFG_DIR/config.yaml"
+containerdConfigPatches:
+- |-
+  [plugins."io.containerd.grpc.v1.cri".registry]
+    config_path = "/etc/containerd/certs.d"
+EOF
+        fi
+
         local opt="--image $image"
         if [[ -z $image ]]; then
             echo "$V_KUBE_VERSION is not supported, use default one supported by kind"
@@ -78,6 +93,17 @@ EOF
             echo "create cluster with image $image"
         fi
         $V_KIND create cluster --name ${V_KIND_CLUSTER} --config $KIND_CFG_DIR/config.yaml ${opt}
+
+        if [[ "$mirror" == true ]]; then
+            # Pod pulls use each node's containerd. Set the final server too,
+            # so a cache miss never falls back to anonymous Docker Hub pulls.
+            local nodes node
+            nodes=$("$V_KIND" get nodes --name "$V_KIND_CLUSTER")
+            for node in $nodes; do
+                docker exec "$node" mkdir -p /etc/containerd/certs.d/docker.io
+                docker cp "$ROOT/image/docker.io-hosts.toml" "$node:/etc/containerd/certs.d/docker.io/hosts.toml"
+            done
+        fi
 
         # See https://github.com/kubernetes/kubernetes/pull/128359
         echo "patch coredns config"

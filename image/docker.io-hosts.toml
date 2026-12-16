@@ -1,0 +1,6 @@
+server = "https://mirror.gcr.io"
+capabilities = ["pull", "resolve"]
+
+[host."https://us-docker.pkg.dev/v2/pingcap-testing-account/dockerhub-remote"]
+  capabilities = ["pull", "resolve"]
+  override_path = true
