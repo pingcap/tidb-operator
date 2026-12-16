@@ -172,6 +172,35 @@ function install_dependencies() {
     echo "Docker daemon is responsive."
 }
 
+<<<<<<< HEAD
+=======
+# Use the same Docker Hub mirror as Kind. Prow starts dockerd in a separate
+# container, so configure a job-local builder without changing daemon settings.
+function build_images() (
+    if [[ "${DOCKER_IO_MIRROR}" == https://* && -z "${BUILDX_BUILDER:-}" ]]; then
+        config=$(mktemp) || return 1
+        builder="e2e-${config##*/}"
+        mirror="${DOCKER_IO_MIRROR#https://}"
+        # Kind accepts a registry API endpoint. BuildKit adds /v2/ itself.
+        if [[ "$mirror" =~ ^([^/]+)/v2(/.*)?$ ]]; then
+            mirror="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+        fi
+        trap 'rm -f "$config"; docker buildx rm "$builder" >/dev/null 2>&1 || true' EXIT
+        printf '[registry."docker.io"]\n  mirrors = ["%s"]\n' "${mirror%/}" > "$config"
+        # Load outputs into Docker so kind load docker-image can find them.
+        if docker buildx create --name "$builder" --driver docker-container \
+            --driver-opt default-load=true \
+            --driver-opt "image=${mirror%/}/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c" \
+            --buildkitd-config "$config" --bootstrap; then
+            export BUILDX_BUILDER="$builder"
+        else
+            echo "Mirror builder unavailable, using the default Docker builder" >&2
+        fi
+    fi
+    E2E=y DOCKER_REPO=tidb-operator-e2e IMAGE_TAG="$1" make docker e2e-docker
+)
+
+>>>>>>> fafcfb59d (fix(hack): strip the registry API prefix from Kind BuildKit mirrors (#7209))
 # Build binaries, e2e image, and build-side helpers (gocovmerge, codecov patch).
 function build_and_prepare() {
     local githash image_tag
