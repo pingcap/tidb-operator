@@ -537,6 +537,7 @@ func TestTidbClusterConditionUpdater_Initialized(t *testing.T) {
 		require.NotNil(t, initialized)
 		require.Equal(t, v1.ConditionTrue, initialized.Status)
 		require.Equal(t, utiltidbcluster.ClusterWasReady, initialized.Reason)
+		require.Empty(t, initialized.Message)
 		initialized.LastTransitionTime = metav1.Unix(100, 0)
 		initialized.LastUpdateTime = metav1.Unix(110, 0)
 		tc.Status.Conditions = []v1alpha1.TidbClusterCondition{
