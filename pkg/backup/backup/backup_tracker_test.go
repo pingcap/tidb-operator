@@ -14,6 +14,7 @@
 package backup
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
@@ -24,11 +25,16 @@ import (
 	"time"
 
 	"github.com/pingcap/tidb-operator/pkg/apis/pingcap/v1alpha1"
+	"github.com/pingcap/tidb-operator/pkg/client/clientset/versioned/fake"
+	listers "github.com/pingcap/tidb-operator/pkg/client/listers/pingcap/v1alpha1"
 	"github.com/pingcap/tidb-operator/pkg/controller"
 	"github.com/pingcap/tidb-operator/pkg/pdapi"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clienttesting "k8s.io/client-go/testing"
+	"k8s.io/client-go/tools/cache"
 )
 
 func TestQueryAllLogBackupKeys(t *testing.T) {
@@ -1654,4 +1660,47 @@ func TestLogBackupTrackerKeyQueryFailures(t *testing.T) {
 		require.Empty(t, conditions)
 		require.False(t, dep.inconsistencyDetected)
 	})
+}
+
+func TestQueryFailureReportKeepsCachedBackup(t *testing.T) {
+	original := &v1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Name: "stream", Namespace: "default"},
+		Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, LogSubcommand: v1alpha1.LogStartCommand},
+		Status:     v1alpha1.BackupStatus{Phase: v1alpha1.BackupRunning},
+	}
+	// Keep the lister independent from the API until a watch event arrives.
+	indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+	require.NoError(t, indexer.Add(original.DeepCopy()))
+	lister := listers.NewBackupLister(indexer)
+	cached, err := lister.Backups(original.Namespace).Get(original.Name)
+	require.NoError(t, err)
+
+	client := fake.NewSimpleClientset(original.DeepCopy())
+	rejectWrites := true
+	attempts := 0
+	client.PrependReactor("update", "backups", func(clienttesting.Action) (bool, runtime.Object, error) {
+		attempts++
+		if rejectWrites {
+			return true, nil, errors.New("update rejected")
+		}
+		return false, nil, nil
+	})
+	tracker := &backupTracker{statusUpdater: controller.NewRealBackupConditionUpdater(client, lister, nil)}
+	dep := &trackDepends{
+		etcdClient:                 &mockPDEtcdClient{getError: errors.New("etcd unavailable")},
+		stateQueryFailureStartTime: time.Now().Add(-getLogBackupStateQueryFailureGracePeriod(original) - time.Minute),
+	}
+
+	tracker.doRefreshLogBackupState(cached, dep)
+	require.Equal(t, original, cached)
+	require.Greater(t, attempts, 1)
+	require.False(t, dep.stateQueryFailureReported)
+
+	rejectWrites = false
+	tracker.doRefreshLogBackupState(cached, dep)
+	require.Equal(t, original, cached)
+	require.True(t, dep.stateQueryFailureReported)
+	stored, err := client.PingcapV1alpha1().Backups(original.Namespace).Get(context.Background(), original.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, v1alpha1.BackupFailed, stored.Status.Phase)
 }

@@ -588,7 +588,7 @@ func (bt *backupTracker) recordLogBackupStateQueryFailure(backup *v1alpha1.Backu
 	command := v1alpha1.ParseLogBackupSubcommand(backup)
 	klog.Errorf("log backup %s/%s state query has not succeeded for %s, marking as failed: %v",
 		ns, name, now.Sub(failureStart).Round(time.Second), err)
-	err = bt.statusUpdater.Update(backup, &v1alpha1.BackupCondition{
+	err = bt.statusUpdater.Update(backup.DeepCopy(), &v1alpha1.BackupCondition{
 		Command: command,
 		Type:    v1alpha1.BackupFailed,
 		Status:  corev1.ConditionTrue,
