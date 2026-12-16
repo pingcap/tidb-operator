@@ -182,6 +182,10 @@ function build_images() (
         config=$(mktemp) || return 1
         builder="e2e-${config##*/}"
         mirror="${DOCKER_IO_MIRROR#https://}"
+        # Kind accepts a registry API endpoint. BuildKit adds /v2/ itself.
+        if [[ "$mirror" =~ ^([^/]+)/v2(/.*)?$ ]]; then
+            mirror="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+        fi
         trap 'rm -f "$config"; docker buildx rm "$builder" >/dev/null 2>&1 || true' EXIT
         printf '[registry."docker.io"]\n  mirrors = ["%s"]\n' "${mirror%/}" > "$config"
         # Load outputs into Docker so kind load docker-image can find them.
