@@ -69,7 +69,8 @@ func (defaultPolicy[S, F, T]) ArePreconditionsMet(ctx context.Context, cli clien
 	case v1alpha1.LabelValComponentTiProxy, v1alpha1.LabelValComponentPD,
 		v1alpha1.LabelValComponentTiCDC,
 		v1alpha1.LabelValComponentDMMaster, v1alpha1.LabelValComponentDMWorker:
-	case v1alpha1.LabelValComponentTSO, v1alpha1.LabelValComponentScheduling, v1alpha1.LabelValComponentScheduler:
+	case v1alpha1.LabelValComponentTSO, v1alpha1.LabelValComponentScheduling, v1alpha1.LabelValComponentScheduler,
+		v1alpha1.LabelValComponentTiKVWorker:
 		comps = append(comps,
 			v1alpha1.LabelValComponentPD,
 		)
