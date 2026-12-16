@@ -223,8 +223,30 @@ func (bm *backupScheduleManager) deleteLastBackupJob(bs *v1alpha1.BackupSchedule
 		return fmt.Errorf("backup schedule %s/%s, get backup %s job %s failed, err: %v", ns, bsName, backup.GetName(), jobName, err)
 	}
 
+	// Either name may have been reused while the schedule was waiting.
+	if !metav1.IsControlledBy(backup, bs) || !metav1.IsControlledBy(job, backup) {
+		klog.Warningf("backup schedule %s/%s: skipping cleanup of job %s with mismatched ownership", ns, bsName, jobName)
+		return nil
+	}
+	backup = backup.DeepCopy()
 	backup.SetGroupVersionKind(controller.BackupControllerKind)
 	return bm.deps.JobControl.DeleteJob(backup, job)
+}
+
+// A BR snapshot Job can start even if the controller failed to persist Scheduled.
+// Prepare or Running proves that the Job ran, unlike a failure before Job creation.
+func failedBackupAllowsNextRun(backup *v1alpha1.Backup) bool {
+	if !v1alpha1.IsBackupFailed(backup) {
+		return false
+	}
+	if v1alpha1.IsBackupScheduled(backup) {
+		return true
+	}
+
+	// Older snapshots may omit the mode.
+	isSnapshot := backup.Spec.Mode == "" || backup.Spec.Mode == v1alpha1.BackupModeSnapshot
+	return isSnapshot && backup.Spec.BR != nil && backup.Status.Phase == v1alpha1.BackupFailed &&
+		(v1alpha1.IsBackupPrepared(backup) || v1alpha1.IsBackupRunning(backup))
 }
 
 func (bm *backupScheduleManager) canPerformNextBackup(bs *v1alpha1.BackupSchedule) error {
@@ -244,7 +266,7 @@ func (bm *backupScheduleManager) canPerformNextBackup(bs *v1alpha1.BackupSchedul
 			return fmt.Errorf("backup schedule %s/%s, get backup %s failed, err: %v", ns, bsName, bs.Status.LastBackup, err)
 		}
 
-		if v1alpha1.IsBackupComplete(backup) || (v1alpha1.IsBackupScheduled(backup) && v1alpha1.IsBackupFailed(backup)) || v1alpha1.IsBackupInvalid(backup) {
+		if v1alpha1.IsBackupComplete(backup) || failedBackupAllowsNextRun(backup) || v1alpha1.IsBackupInvalid(backup) {
 			return nil
 		}
 		// skip this sync round of the backup schedule and waiting the last backup.
@@ -273,7 +295,7 @@ func (bm *backupScheduleManager) canPerformNextBackup(bs *v1alpha1.BackupSchedul
 			return fmt.Errorf("backup schedule %s/%s, get backup %s failed, err: %v", ns, bsName, bsMember.Status.LastBackup, err)
 		}
 
-		if v1alpha1.IsBackupComplete(backup) || (v1alpha1.IsBackupScheduled(backup) && v1alpha1.IsBackupFailed(backup)) {
+		if v1alpha1.IsBackupComplete(backup) || failedBackupAllowsNextRun(backup) {
 			continue
 		}
 		// skip this sync round of the backup schedule and waiting the last backup.
