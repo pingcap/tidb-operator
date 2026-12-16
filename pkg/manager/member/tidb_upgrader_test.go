@@ -28,6 +28,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	podinformers "k8s.io/client-go/informers/core/v1"
+	"k8s.io/client-go/tools/record"
 	"k8s.io/utils/pointer"
 )
 
@@ -265,6 +266,10 @@ func newTiDBUpgrader() (Upgrader, *controller.FakeTiDBControl, podinformers.PodI
 	return upgrader, tidbControl, podInformer
 }
 
+func upgraderRecorder(upgrader Upgrader) record.EventRecorder {
+	return upgrader.(*tidbUpgrader).deps.Recorder
+}
+
 func newStatefulSetForTiDBUpgrader() *apps.StatefulSet {
 	return &apps.StatefulSet{
 		ObjectMeta: metav1.ObjectMeta{
@@ -417,6 +422,9 @@ func TestTiDBUpgraderSmoothUpgradeStart(t *testing.T) {
 	g.Expect(tidbControl.StartUpgradeOrdinals).To(Equal([]int32{0}))
 	g.Expect(isSmoothUpgradePaused(tc)).To(BeTrue())
 	g.Expect(newSet.Spec.UpdateStrategy.RollingUpdate.Partition).To(Equal(pointer.Int32Ptr(1)))
+	g.Expect(smoothUpgradeEvents(upgraderRecorder(upgrader))).To(Equal([]string{
+		"Normal SmoothUpgradeStarted user DDL is paused during the TiDB rolling upgrade from v7.4.0 to v7.5.0",
+	}))
 }
 
 func TestTiDBUpgraderSmoothUpgradeStartFailureBlocksRollout(t *testing.T) {
@@ -440,6 +448,9 @@ func TestTiDBUpgraderSmoothUpgradeStartFailureBlocksRollout(t *testing.T) {
 	g.Expect(tidbControl.StartUpgradeOrdinals).To(Equal([]int32{0}))
 	g.Expect(isSmoothUpgradePaused(tc)).To(BeFalse())
 	g.Expect(newSet.Spec.UpdateStrategy.RollingUpdate.Partition).To(Equal(pointer.Int32Ptr(1)))
+	g.Expect(smoothUpgradeEvents(upgraderRecorder(upgrader))).To(Equal([]string{
+		"Warning SmoothUpgradeStartFailed failed to start TiDB smooth upgrade from v7.4.0 to v7.5.0, the TiDB rolling upgrade is blocked until it succeeds: boom",
+	}))
 }
 
 func TestTiDBUpgraderSmoothUpgradeActiveAnnotationSkipsDuplicate(t *testing.T) {
@@ -462,6 +473,7 @@ func TestTiDBUpgraderSmoothUpgradeActiveAnnotationSkipsDuplicate(t *testing.T) {
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(tidbControl.StartUpgradeOrdinals).To(BeEmpty())
 	g.Expect(isSmoothUpgradePaused(tc)).To(BeTrue())
+	g.Expect(smoothUpgradeEvents(upgraderRecorder(upgrader))).To(BeEmpty())
 }
 
 func TestTiDBUpgraderSmoothUpgradeStaleAnnotationRecovery(t *testing.T) {
@@ -486,6 +498,66 @@ func TestTiDBUpgraderSmoothUpgradeStaleAnnotationRecovery(t *testing.T) {
 	g.Expect(tidbControl.FinishUpgradeOrdinals).To(Equal([]int32{0}))
 	g.Expect(tidbControl.StartUpgradeOrdinals).To(BeEmpty())
 	g.Expect(isSmoothUpgradePaused(tc)).To(BeFalse())
+	g.Expect(smoothUpgradeEvents(upgraderRecorder(upgrader))).To(Equal([]string{
+		"Normal SmoothUpgradeFinished stale TiDB smooth upgrade from v7.4.0 to v7.4.1 finished, the paused user DDL is resumed",
+	}))
+}
+
+func TestTiDBUpgraderSmoothUpgradeStaleAnnotationFinishFailure(t *testing.T) {
+	g := NewGomegaWithT(t)
+	upgrader, tidbControl, podInformer := newTiDBUpgrader()
+	tidbControl.SetFinishUpgradeError(fmt.Errorf("boom"))
+	tc := newTidbClusterForTiDBUpgrader()
+	tc.Status.PD.Phase = v1alpha1.NormalPhase
+	tc.Status.TiKV.Phase = v1alpha1.NormalPhase
+	for _, pod := range getTiDBPods() {
+		g.Expect(podInformer.Informer().GetIndexer().Add(pod)).To(Succeed())
+	}
+	oldSet := newStatefulSetForTiDBUpgrader()
+	oldSet.Spec.Template.Spec.Containers[0].Image = "pingcap/tidb:v7.4.0"
+	newSet := oldSet.DeepCopy()
+	newSet.Spec.Template.Spec.Containers[0].Image = "pingcap/tidb:v7.5.0"
+	g.Expect(mngerutils.SetStatefulSetLastAppliedConfigAnnotation(oldSet)).To(Succeed())
+	setSmoothUpgradeAnnotations(tc, "v7.4.0", "v7.4.1")
+
+	err := upgrader.Upgrade(tc, oldSet, newSet)
+	g.Expect(err).To(HaveOccurred())
+	// the annotations are kept so that finish is retried, and no new pause is started
+	g.Expect(isSmoothUpgradePaused(tc)).To(BeTrue())
+	g.Expect(tidbControl.StartUpgradeOrdinals).To(BeEmpty())
+	g.Expect(smoothUpgradeEvents(upgraderRecorder(upgrader))).To(Equal([]string{
+		"Warning SmoothUpgradeFinishFailed finish stale TiDB smooth upgrade from v7.4.0 to v7.4.1 for default/upgrader failed: boom, the paused user DDL stays paused until it succeeds",
+	}))
+}
+
+// The version annotations can be missing while the pause itself is still recorded, e.g. they
+// were removed manually. The stale pause window is still finished, with a name without versions.
+func TestTiDBUpgraderSmoothUpgradeStaleAnnotationWithoutVersions(t *testing.T) {
+	g := NewGomegaWithT(t)
+	upgrader, tidbControl, podInformer := newTiDBUpgrader()
+	tc := newTidbClusterForTiDBUpgrader()
+	tc.Status.PD.Phase = v1alpha1.NormalPhase
+	tc.Status.TiKV.Phase = v1alpha1.NormalPhase
+	for _, pod := range getTiDBPods() {
+		g.Expect(podInformer.Informer().GetIndexer().Add(pod)).To(Succeed())
+	}
+	oldSet := newStatefulSetForTiDBUpgrader()
+	oldSet.Spec.Template.Spec.Containers[0].Image = "pingcap/tidb:v7.4.0"
+	newSet := oldSet.DeepCopy()
+	newSet.Spec.Template.Spec.Containers[0].Image = "pingcap/tidb:v7.5.0"
+	g.Expect(mngerutils.SetStatefulSetLastAppliedConfigAnnotation(oldSet)).To(Succeed())
+	setSmoothUpgradeAnnotations(tc, "v7.4.0", "v7.4.1")
+	delete(tc.Annotations, annSmoothUpgradeSourceVersion)
+	delete(tc.Annotations, annSmoothUpgradeTargetVersion)
+
+	err := upgrader.Upgrade(tc, oldSet, newSet)
+	g.Expect(err).To(HaveOccurred()) // requeue error
+	g.Expect(tidbControl.FinishUpgradeOrdinals).To(Equal([]int32{0}))
+	g.Expect(tidbControl.StartUpgradeOrdinals).To(BeEmpty())
+	g.Expect(isSmoothUpgradePaused(tc)).To(BeFalse())
+	g.Expect(smoothUpgradeEvents(upgraderRecorder(upgrader))).To(Equal([]string{
+		"Normal SmoothUpgradeFinished stale TiDB smooth upgrade finished, the paused user DDL is resumed",
+	}))
 }
 
 func TestTiDBUpgraderSmoothUpgradeSkipsNonSwitchPairs(t *testing.T) {
@@ -506,4 +578,30 @@ func TestTiDBUpgraderSmoothUpgradeSkipsNonSwitchPairs(t *testing.T) {
 	err := upgrader.Upgrade(tc, oldSet, newSet)
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(tidbControl.StartUpgradeOrdinals).To(BeEmpty())
+	g.Expect(smoothUpgradeEvents(upgraderRecorder(upgrader))).To(BeEmpty())
+}
+
+func TestTiDBUpgraderSmoothUpgradeSkipsSameVersionRebuild(t *testing.T) {
+	g := NewGomegaWithT(t)
+	upgrader, tidbControl, podInformer := newTiDBUpgrader()
+	tc := newTidbClusterForTiDBUpgrader()
+	tc.Status.PD.Phase = v1alpha1.NormalPhase
+	tc.Status.TiKV.Phase = v1alpha1.NormalPhase
+	for _, pod := range getTiDBPods() {
+		g.Expect(podInformer.Informer().GetIndexer().Add(pod)).To(Succeed())
+	}
+	// two hotfix builds of the same TiDB version, only the image suffix changes
+	oldSet := newStatefulSetForTiDBUpgrader()
+	oldSet.Spec.Template.Spec.Containers[0].Image = "pingcap/tidb:v8.5.2-20250627-2b1c0a9"
+	newSet := oldSet.DeepCopy()
+	newSet.Spec.Template.Spec.Containers[0].Image = "pingcap/tidb:v8.5.2-20250702-376b603"
+	g.Expect(mngerutils.SetStatefulSetLastAppliedConfigAnnotation(oldSet)).To(Succeed())
+
+	err := upgrader.Upgrade(tc, oldSet, newSet)
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(tidbControl.StartUpgradeOrdinals).To(BeEmpty())
+	g.Expect(isSmoothUpgradePaused(tc)).To(BeFalse())
+	g.Expect(smoothUpgradeEvents(upgraderRecorder(upgrader))).To(BeEmpty())
+	// the rolling upgrade itself is not affected
+	g.Expect(newSet.Spec.UpdateStrategy.RollingUpdate.Partition).To(Equal(pointer.Int32Ptr(1)))
 }
