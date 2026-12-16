@@ -95,8 +95,7 @@ EOF
         $V_KIND create cluster --name ${V_KIND_CLUSTER} --config $KIND_CFG_DIR/config.yaml ${opt}
 
         if [[ "$mirror" == true ]]; then
-            # Pod pulls use each node's containerd. Set the final server too,
-            # so a cache miss never falls back to anonymous Docker Hub pulls.
+            # Set the public mirror as the only Docker Hub endpoint for pod pulls.
             local nodes node
             nodes=$("$V_KIND" get nodes --name "$V_KIND_CLUSTER")
             for node in $nodes; do
