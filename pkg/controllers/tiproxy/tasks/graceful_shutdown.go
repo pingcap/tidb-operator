@@ -495,7 +495,7 @@ func newTiProxyAPIClient(ctx context.Context, state State, c client.Client) (tip
 		}
 	}
 
-	tiproxy := state.TiProxy()
+	tiproxy := state.Object()
 	if err := coreutil.ValidateInstanceName(tiproxy.Name); err != nil {
 		return nil, err
 	}

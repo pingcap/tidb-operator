@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:generate ${GOBIN}/mockgen -write_command_comment=false -copyright_file ${BOILERPLATE_FILE} -destination mock_generated.go -package=pd ${GO_MODULE}/pkg/timanager/pd PDClient,StoreCache,MemberCache
+//go:generate ${GOBIN}/mockgen -write_command_comment=false -copyright_file ${BOILERPLATE_FILE} -destination mock_generated.go -package=pd ${GO_MODULE}/pkg/timanager/pd PDClient,StoreCache,MemberCache,PDClientManager
 package pd
 
 import (
@@ -37,6 +37,16 @@ const (
 )
 
 type PDClientManager = timanager.Manager[*v1alpha1.Cluster, PDClient]
+
+// GetSyncedClient returns the cluster's currently registered PD client only
+// when all of its caches are ready.
+func GetSyncedClient(m PDClientManager, cluster *v1alpha1.Cluster) (PDClient, bool) {
+	c, ok := m.Get(timanager.PrimaryKey(cluster.Namespace, cluster.Name))
+	if !ok || !c.HasSynced() {
+		return nil, false
+	}
+	return c, true
+}
 
 type PDClient interface {
 	// HasSynced reports whether all caches owned by this PD client are ready.

@@ -33,10 +33,10 @@ func TaskConfigMap(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("ConfigMap", func(ctx context.Context) task.Result {
 		cfg := ticdccfg.Config{}
 		decoder, encoder := toml.Codec[ticdccfg.Config]()
-		if err := decoder.Decode([]byte(state.TiCDC().Spec.Config), &cfg); err != nil {
+		if err := decoder.Decode([]byte(state.Object().Spec.Config), &cfg); err != nil {
 			return task.Fail().With("ticdc config cannot be decoded: %v", err)
 		}
-		if err := cfg.Overlay(state.Cluster(), state.TiCDC()); err != nil {
+		if err := cfg.Overlay(state.Cluster(), state.Object()); err != nil {
 			return task.Fail().With("cannot generate ticdc config: %v", err)
 		}
 
@@ -45,7 +45,7 @@ func TaskConfigMap(state *ReconcileContext, c client.Client) task.Task {
 			return task.Fail().With("ticdc config cannot be encoded: %v", err)
 		}
 
-		expected := newConfigMap(state.TiCDC(), data)
+		expected := newConfigMap(state.Object(), data)
 		if e := c.Apply(ctx, expected); e != nil {
 			return task.Fail().With("can't create/update cm of ticdc: %v", e)
 		}

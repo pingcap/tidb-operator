@@ -26,8 +26,6 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	tsom "github.com/pingcap/tidb-operator/v2/pkg/timanager/tso"
 	"github.com/pingcap/tidb-operator/v2/pkg/tsoapi"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
@@ -248,7 +246,7 @@ func newModeSwitchState(
 		tsoGroups:      tgs,
 		updateRevision: newRevision,
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.PDGroup](s)
+
 	return &ReconcileContext{State: s}
 }
 

@@ -19,13 +19,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type state struct {
+	stateutil.WithScope[scope.ResourceManager]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -38,32 +38,22 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.ContextObjectNewer[*v1alpha1.ResourceManager]
-	common.ContextClusterNewer[*v1alpha1.ResourceManager]
-	common.ObjectState[*v1alpha1.ResourceManager]
-
-	common.ClusterState
-	common.PodState
-	common.PodStateUpdater
-
-	common.InstanceState[*runtime.ResourceManager]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.ResourceManager]
-
-	common.HealthyState
-
-	stateutil.IFeatureGates
+	stateutil.Scope[scope.ResourceManager]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.ResourceManager]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.Health
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{key: key}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.ResourceManager](s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -76,10 +66,6 @@ func (s *state) Object() *v1alpha1.ResourceManager {
 
 func (s *state) SetObject(rm *v1alpha1.ResourceManager) {
 	s.rm = rm
-}
-
-func (s *state) ResourceManager() *v1alpha1.ResourceManager {
-	return s.rm
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {
@@ -108,10 +94,6 @@ func (s *state) DeletePod(pod *corev1.Pod) {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.ResourceManager {
-	return runtime.FromResourceManager(s.rm)
 }
 
 func (s *state) IsStatusChanged() bool {

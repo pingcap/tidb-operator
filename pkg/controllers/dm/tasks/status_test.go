@@ -76,7 +76,7 @@ func TestTaskStatus(t *testing.T) {
 		t.Run(c.desc, func(t *testing.T) {
 			t.Parallel()
 
-			fc := client.NewFakeClient(c.ctx.DM())
+			fc := client.NewFakeClient(c.ctx.Object())
 			if c.ctx.Pod() != nil {
 				require.NoError(t, fc.Apply(context.Background(), c.ctx.Pod()))
 			}

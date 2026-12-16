@@ -27,7 +27,6 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -71,8 +70,8 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		is := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, is...)
+		is := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.Router](topos, updateRevision, is...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
@@ -83,16 +82,16 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 		}
 
 		allocator := af.New(obj.Namespace, obj.Name, instances...)
-		wait, err := updater.New[runtime.RouterTuple]().
+		wait, err := updater.New[scope.Router]().
 			WithInstances(is...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.RouterGroup](obj))).
 			WithClient(c).
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
 			WithNewFactory(RouterNewer(obj, updateRevision, state.FeatureGates())).
 			WithAddHooks(
-				updater.AllocateName[*runtime.Router](allocator),
+				updater.AllocateName[scope.Router](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -115,8 +114,8 @@ func needVersionUpgrade(rg *v1alpha1.RouterGroup) bool {
 	return rg.Spec.Template.Spec.Version != rg.Status.Version && rg.Status.Version != ""
 }
 
-func RouterNewer(rg *v1alpha1.RouterGroup, rev string, fg features.Gates) updater.NewFactory[*runtime.Router] {
-	return updater.NewFunc[*runtime.Router](func() *runtime.Router {
+func RouterNewer(rg *v1alpha1.RouterGroup, rev string, fg features.Gates) updater.NewFactory[*v1alpha1.Router] {
+	return updater.NewFunc[*v1alpha1.Router](func() *v1alpha1.Router {
 		spec := rg.Spec.Template.Spec.DeepCopy()
 
 		router := &v1alpha1.Router{
@@ -142,6 +141,6 @@ func RouterNewer(rg *v1alpha1.RouterGroup, rev string, fg features.Gates) update
 			router.Spec.Subdomain = coreutil.ClusterSubdomain(rg.Spec.Cluster.Name)
 		}
 
-		return runtime.FromRouter(router)
+		return router
 	})
 }

@@ -12,17 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package state
+package runtime
 
-import (
-	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/client"
-)
+import "sigs.k8s.io/controller-runtime/pkg/client"
 
-type IObject[T client.Object] interface {
-	Object() T
+// ClientObject constrains *T to a Kubernetes client object so callers can allocate it with new(T).
+type ClientObject[T any] interface {
+	client.Object
+	*T
 }
 
-type ICluster interface {
-	Cluster() *v1alpha1.Cluster
+// ClientObjectList constrains *T to a Kubernetes client object list.
+type ClientObjectList[T any] interface {
+	client.ObjectList
+	*T
 }

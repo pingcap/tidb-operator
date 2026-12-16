@@ -100,26 +100,6 @@ type (
 	$.|pub$      v1alpha1.$.|pub$
 )
 
-type $.|pub$Tuple struct{}
-
-var _ InstanceTuple[*v1alpha1.$.|pub$, *$.|pub$] = $.|pub$Tuple{}
-
-func ($.|pub$Tuple) From(t *v1alpha1.$.|pub$) *$.|pub$ {
-	return From$.|pub$(t)
-}
-
-func ($.|pub$Tuple) FromSlice(t []*v1alpha1.$.|pub$) []*$.|pub$ {
-	return From$.|pub$Slice(t)
-}
-
-func ($.|pub$Tuple) To(t *$.|pub$) *v1alpha1.$.|pub$ {
-	return To$.|pub$(t)
-}
-
-func ($.|pub$Tuple) ToSlice(t []*$.|pub$) []*v1alpha1.$.|pub$ {
-	return To$.|pub$Slice(t)
-}
-
 func From$.|pub$(in *v1alpha1.$.|pub$) *$.|pub$ {
 	return (*$.|pub$)(in)
 }
@@ -342,26 +322,6 @@ func (g *runtimeGenerator) generateGroup(c *generator.Context, t *types.Type, w 
 type (
 	$.|pub$ v1alpha1.$.|pub$
 )
-
-type $.|pub$Tuple struct{}
-
-var _ GroupTuple[*v1alpha1.$.|pub$, *$.|pub$] = $.|pub$Tuple{}
-
-func ($.|pub$Tuple) From(t *v1alpha1.$.|pub$) *$.|pub$ {
-	return From$.|pub$(t)
-}
-
-func ($.|pub$Tuple) FromSlice(t []*v1alpha1.$.|pub$) []*$.|pub$ {
-	return From$.|pub$Slice(t)
-}
-
-func ($.|pub$Tuple) To(t *$.|pub$) *v1alpha1.$.|pub$ {
-	return To$.|pub$(t)
-}
-
-func ($.|pub$Tuple) ToSlice(t []*$.|pub$) []*v1alpha1.$.|pub$ {
-	return To$.|pub$Slice(t)
-}
 
 func From$.|pub$(g *v1alpha1.$.|pub$) *$.|pub$ {
 	return (*$.|pub$)(g)

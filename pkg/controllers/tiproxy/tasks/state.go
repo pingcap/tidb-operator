@@ -19,13 +19,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type state struct {
+	stateutil.WithScope[scope.TiProxy]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -40,39 +40,22 @@ type state struct {
 
 	healthy bool
 
-	stateutil.IFeatureGates
-	stateutil.IPDClient
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.TiProxyState
-	common.ClusterState
-
-	common.PodState
-	common.PodStateUpdater
-
-	common.InstanceState[*runtime.TiProxy]
-
-	common.ContextClusterNewer[*v1alpha1.TiProxy]
-	common.ContextObjectNewer[*v1alpha1.TiProxy]
-
-	common.StatusPersister[*v1alpha1.TiProxy]
-	common.StatusUpdater
-
-	common.HealthyState
-	common.HealthyStateUpdater
-
-	stateutil.IFeatureGates
-	stateutil.IPDClient
+	stateutil.Scope[scope.TiProxy]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiProxy]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.RWHealth
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TiProxy](s)
-	s.IPDClient = stateutil.NewPDClientState(s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -87,10 +70,6 @@ func (s *state) SetObject(tiproxy *v1alpha1.TiProxy) {
 	s.tiproxy = tiproxy
 }
 
-func (s *state) TiProxy() *v1alpha1.TiProxy {
-	return s.tiproxy
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
@@ -101,10 +80,6 @@ func (s *state) Pod() *corev1.Pod {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.TiProxy {
-	return runtime.FromTiProxy(s.tiproxy)
 }
 
 func (s *state) IsStatusChanged() bool {
@@ -137,8 +112,4 @@ func (s *state) IsHealthy() bool {
 
 func (s *state) SetHealthy() {
 	s.healthy = true
-}
-
-func (s *state) GetServerLabels() map[string]string {
-	return s.tiproxy.Spec.Server.Labels
 }

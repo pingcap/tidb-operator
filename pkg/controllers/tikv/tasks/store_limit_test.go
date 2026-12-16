@@ -28,8 +28,6 @@ import (
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	pdapi "github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -113,7 +111,7 @@ func TestStoreLimitTaskSkipsUnneededPDCalls(t *testing.T) {
 			for _, feature := range kv.Spec.Features {
 				st.cluster.Spec.FeatureGates = append(st.cluster.Spec.FeatureGates, meta.FeatureGate{Name: feature})
 			}
-			st.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st)
+
 			rtx := &ReconcileContext{State: st, PDSynced: true, Store: &pdv1.Store{ID: "1"}}
 			result, _ := task.RunTask(context.Background(), TaskStoreLimitAdjust(rtx, nil, nil))
 			require.Equal(t, task.SComplete, result.Status(), result.Message())
@@ -138,10 +136,10 @@ func TestStoreLimitTaskRestoresDuringCancellation(t *testing.T) {
 	}, nil)
 	pd.EXPECT().SetStoreLimit(ctx, "1", pdapi.StoreLimitAddPeer, 15.0).Return(nil)
 	pd.EXPECT().SetStoreLimit(ctx, "1", pdapi.StoreLimitTransferLeaderIn, 100.0).Return(nil)
-	st := &state{tikv: kv, storeState: pdv1.NodeStateRemoving}
-	st.IPDClient = &stubPDClientState{client: pc}
+	st := &state{tikv: kv, cluster: &v1alpha1.Cluster{}, storeState: pdv1.NodeStateRemoving}
+	manager := syncedPDManager(ctrl, pc)
 	rtx := &ReconcileContext{State: st, PDSynced: true, Store: &pdv1.Store{ID: "1"}}
-	result, _ := task.RunTask(ctx, TaskStoreLimitAdjust(rtx, c, nil))
+	result, _ := task.RunTask(ctx, TaskStoreLimitAdjust(rtx, c, manager))
 	require.Equal(t, task.SComplete, result.Status(), result.Message())
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(kv), kv))
 	require.Empty(t, kv.Annotations[v1alpha1.AnnoKeyStoreLimits])
@@ -174,10 +172,10 @@ func TestOfflineStoreFeatureSwitchAndSelection(t *testing.T) {
 						kv.Spec.Features = append(kv.Spec.Features, meta.TiKVSequentialScaleIn)
 					}
 				}
-				st.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st)
+
 				ctrl := gomock.NewController(t)
 				pc := pdm.NewMockPDClient(ctrl)
-				st.IPDClient = &stubPDClientState{client: pc}
+				manager := syncedPDManager(ctrl, pc)
 				if scenario != "legacy eviction" {
 					pd := pdapi.NewMockPDClient(ctrl)
 					pc.EXPECT().Underlay().Return(pd)
@@ -189,7 +187,7 @@ func TestOfflineStoreFeatureSwitchAndSelection(t *testing.T) {
 					cache.EXPECT().Refresh()
 				}
 				rtx := &ReconcileContext{State: st, PDSynced: true, Store: &pdv1.Store{ID: "1"}}
-				result, _ := task.RunTask(context.Background(), TaskOfflineStore(rtx, nil, client.NewFakeClient(kv)))
+				result, _ := task.RunTask(context.Background(), TaskOfflineStore(rtx, manager, client.NewFakeClient(kv)))
 				expected := task.SWait
 				if scenario == "legacy eviction" {
 					expected = task.SRetry
@@ -228,7 +226,7 @@ func TestStoreLimitUsesClusterGate(t *testing.T) {
 		if enabled {
 			st.cluster.Spec.FeatureGates = []meta.FeatureGate{{Name: meta.TiKVSequentialScaleIn}}
 		}
-		st.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](st)
+
 		result, _ := task.RunTask(context.Background(), TaskStoreLimitAdjust(&ReconcileContext{State: st}, nil, nil))
 		expected := task.SComplete
 		if enabled {
@@ -256,7 +254,7 @@ func TestOfflineCancellationRetainsSelection(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			pc := pdm.NewMockPDClient(ctrl)
 			pd := pdapi.NewMockPDClient(ctrl)
-			st.IPDClient = &stubPDClientState{client: pc}
+			manager := syncedPDManager(ctrl, pc)
 			pc.EXPECT().Underlay().Return(pd)
 			if st.storeState == pdv1.NodeStateRemoving {
 				var err error
@@ -273,7 +271,7 @@ func TestOfflineCancellationRetainsSelection(t *testing.T) {
 				fc.WithError("patch", "*", errors.New("patch failed"))
 			}
 			rtx := &ReconcileContext{State: st, PDSynced: true, Store: &pdv1.Store{ID: "1"}}
-			result, _ := task.RunTask(ctx, TaskOfflineStore(rtx, nil, fc))
+			result, _ := task.RunTask(ctx, TaskOfflineStore(rtx, manager, fc))
 			expected := task.SComplete
 			if scenario == "cancel pending" {
 				expected = task.SWait

@@ -29,7 +29,6 @@ import (
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/volumes"
@@ -53,11 +52,11 @@ func (m *mockTaskPVCState) FeatureGates() features.Gates {
 	return m.fg
 }
 
-type mockPVCNewer struct {
+type mockPVCBuilder struct {
 	pvcs []*corev1.PersistentVolumeClaim
 }
 
-func (m *mockPVCNewer) NewPVCs(c *v1alpha1.Cluster, obj *v1alpha1.PD, fg features.Gates) []*corev1.PersistentVolumeClaim {
+func (m *mockPVCBuilder) NewPVCs(c *v1alpha1.Cluster, obj *v1alpha1.PD, fg features.Gates) []*corev1.PersistentVolumeClaim {
 	return m.pvcs
 }
 
@@ -152,9 +151,9 @@ func TestTaskPVC(t *testing.T) {
 				vmFactory.EXPECT().New().Return(vm)
 			}
 
-			newer := &mockPVCNewer{pvcs: c.pvcs}
+			builder := &mockPVCBuilder{pvcs: c.pvcs}
 
-			taskFunc := TaskPVC[scope.PD](state, fc, vmFactory, newer)
+			taskFunc := TaskPVC(state, fc, vmFactory, builder)
 
 			result, done := task.RunTask(ctx, taskFunc)
 

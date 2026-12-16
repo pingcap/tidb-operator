@@ -27,10 +27,8 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
@@ -233,12 +231,11 @@ func TestTaskUpdater(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates[scope.PDGroup](s)
+			task.RunTask(context.Background(), common.TaskContextFeatureGates(c.state))
 
 			ctx := context.Background()
-			fc := client.NewFakeClient(c.state.PDGroup(), c.state.Cluster())
-			for _, obj := range c.state.PDSlice() {
+			fc := client.NewFakeClient(c.state.Object(), c.state.Cluster())
+			for _, obj := range c.state.InstanceSlice() {
 				require.NoError(tt, fc.Apply(ctx, obj.DeepCopy()), c.desc)
 				require.NoError(tt, fc.Status().Update(ctx, obj.DeepCopy()), c.desc)
 			}
@@ -264,7 +261,7 @@ func TestTaskUpdater(t *testing.T) {
 
 func fakeAvailablePD(name string, pdg *v1alpha1.PDGroup, rev string) *v1alpha1.PD {
 	return fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
-		pd := runtime.ToPD(PDNewer(pdg, rev, features.NewFromFeatures(nil)).New())
+		pd := PDNewer(pdg, rev, features.NewFromFeatures(nil)).New()
 		pd.Name = ""
 		pd.Status.Conditions = append(pd.Status.Conditions, metav1.Condition{
 			Type:               v1alpha1.CondReady,

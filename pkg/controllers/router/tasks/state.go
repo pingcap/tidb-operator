@@ -19,13 +19,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type state struct {
+	stateutil.WithScope[scope.Router]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -38,32 +38,22 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.ContextObjectNewer[*v1alpha1.Router]
-	common.ContextClusterNewer[*v1alpha1.Router]
-	common.ObjectState[*v1alpha1.Router]
-
-	common.ClusterState
-	common.PodState
-	common.PodStateUpdater
-
-	common.InstanceState[*runtime.Router]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.Router]
-
-	common.HealthyState
-
-	stateutil.IFeatureGates
+	stateutil.Scope[scope.Router]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.Router]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.Health
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{key: key}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.Router](s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -76,10 +66,6 @@ func (s *state) Object() *v1alpha1.Router {
 
 func (s *state) SetObject(router *v1alpha1.Router) {
 	s.router = router
-}
-
-func (s *state) Router() *v1alpha1.Router {
-	return s.router
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {
@@ -108,10 +94,6 @@ func (s *state) DeletePod(pod *corev1.Pod) {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.Router {
-	return runtime.FromRouter(s.router)
 }
 
 func (s *state) IsStatusChanged() bool {

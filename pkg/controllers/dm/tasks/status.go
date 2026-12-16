@@ -36,7 +36,7 @@ const (
 func TaskStatus(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("Status", func(ctx context.Context) task.Result {
 		needUpdate := state.IsStatusChanged()
-		dm := state.DM()
+		dm := state.Object()
 		pod := state.Pod()
 		ready := coreutil.IsReady[scope.DM](dm)
 

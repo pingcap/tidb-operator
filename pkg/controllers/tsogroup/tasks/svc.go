@@ -25,14 +25,15 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
-// nolint:staticcheck
 // TODO: extract svc to a common task
-func TaskService(state common.ObjectState[*v1alpha1.TSOGroup], c client.Client) task.Task {
+
+// TaskService applies the headless and internal Services for the TSOGroup.
+func TaskService(state stateutil.Object[*v1alpha1.TSOGroup], c client.Client) task.Task {
 	return task.NameTaskFunc("Service", func(ctx context.Context) task.Result {
 		tg := state.Object()
 

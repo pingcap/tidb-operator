@@ -111,7 +111,7 @@ func TestTaskService(t *testing.T) {
 			tt.Parallel()
 
 			ctx := context.Background()
-			fc := client.NewFakeClient(c.state.TiDBGroup())
+			fc := client.NewFakeClient(c.state.Object())
 			for _, obj := range c.objs {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
 			}

@@ -142,8 +142,8 @@ func TestTaskConfigMap(t *testing.T) {
 
 			ctx := context.Background()
 			var objs []client.Object
-			objs = append(objs, c.state.PD(), c.state.Cluster())
-			for _, pd := range c.state.PDSlice() {
+			objs = append(objs, c.state.Object(), c.state.Cluster())
+			for _, pd := range c.state.InstanceSlice() {
 				objs = append(objs, pd)
 			}
 			fc := client.NewFakeClient(objs...)

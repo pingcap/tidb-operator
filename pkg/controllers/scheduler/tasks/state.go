@@ -19,13 +19,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type state struct {
+	stateutil.WithScope[scope.Scheduler]
+
 	key types.NamespacedName
 
 	cluster   *v1alpha1.Cluster
@@ -38,26 +38,18 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.ContextObjectNewer[*v1alpha1.Scheduler]
-	common.ContextClusterNewer[*v1alpha1.Scheduler]
-	common.ObjectState[*v1alpha1.Scheduler]
-
-	common.ClusterState
-	common.PodState
-	common.PodStateUpdater
-
-	common.InstanceState[*runtime.Scheduler]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.Scheduler]
-
-	common.HealthyState
-
-	stateutil.IFeatureGates
+	stateutil.Scope[scope.Scheduler]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.Scheduler]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.Health
+	stateutil.RWFeatureGates
 }
 
 type ReconcileContext struct {
@@ -65,11 +57,7 @@ type ReconcileContext struct {
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.Scheduler](s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -77,10 +65,6 @@ func (s *state) Key() types.NamespacedName {
 }
 
 func (s *state) Object() *v1alpha1.Scheduler {
-	return s.scheduler
-}
-
-func (s *state) Scheduler() *v1alpha1.Scheduler {
 	return s.scheduler
 }
 
@@ -94,10 +78,6 @@ func (s *state) Pod() *corev1.Pod {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.Scheduler {
-	return runtime.FromScheduler(s.scheduler)
 }
 
 func (s *state) SetPod(pod *corev1.Pod) {

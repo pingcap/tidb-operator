@@ -22,21 +22,22 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/mock/gomock"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
 
 func TestBuilder(t *testing.T) {
-	addHook := AddHookFunc[*runtime.PD](func(pd *runtime.PD) *runtime.PD { return pd })
-	updateHook := UpdateHookFunc[*runtime.PD](func(update, _ *runtime.PD) *runtime.PD { return update })
-	delHook := DelHookFunc[*runtime.PD](func(_ string) {})
+	addHook := AddHookFunc[*v1alpha1.PD](func(pd *v1alpha1.PD) *v1alpha1.PD { return pd })
+	updateHook := UpdateHookFunc[*v1alpha1.PD](func(update, _ *v1alpha1.PD) *v1alpha1.PD { return update })
+	delHook := DelHookFunc[*v1alpha1.PD](func(_ string) {})
 	pd0 := fake.FakeObj[v1alpha1.PD]("pd-0")
 	pd1 := fake.FakeObj[v1alpha1.PD]("pd-1")
 	cli := client.NewFakeClient(pd0, pd1)
@@ -67,13 +68,13 @@ func TestBuilder(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.desc, func(t *testing.T) {
-			bld := New[runtime.PDTuple]().
-				WithInstances(fake.FakeObj[runtime.PD]("pd-0"), fake.FakeObj[runtime.PD]("pd-1")).WithDesired(c.desired).
+			bld := New[scope.PD]().
+				WithInstances(fake.FakeObj[v1alpha1.PD]("pd-0"), fake.FakeObj[v1alpha1.PD]("pd-1")).WithDesired(c.desired).
 				WithMaxSurge(1).
 				WithMaxUnavailable(1).
 				WithRevision(c.revision).
 				WithClient(cli).
-				WithNewFactory(NewFunc[*runtime.PD](func() *runtime.PD { return &runtime.PD{} })).
+				WithNewFactory(NewFunc[*v1alpha1.PD](func() *v1alpha1.PD { return &v1alpha1.PD{} })).
 				WithAddHooks(addHook).
 				WithUpdateHooks(updateHook).
 				WithDelHooks(delHook).Build()
@@ -87,7 +88,7 @@ func TestBuilder(t *testing.T) {
 func TestBuilderScaleInPrefersNewer(t *testing.T) {
 	cases := []struct {
 		name   string
-		older  *runtime.PD
+		older  *v1alpha1.PD
 		custom bool
 		want   string
 	}{
@@ -102,14 +103,14 @@ func TestBuilderScaleInPrefersNewer(t *testing.T) {
 			tc.older.SetCreationTimestamp(metav1.NewTime(time.Unix(100, 0)))
 			newer := fakePD("newer", true, true)
 			newer.SetCreationTimestamp(metav1.NewTime(time.Unix(200, 0)))
-			b := New[runtime.PDTuple]()
+			b := New[scope.PD]()
 			if tc.custom {
-				b.WithScaleInPreferPolicy(PreferPolicyFunc[*runtime.PD](func([]*runtime.PD) []*runtime.PD {
-					return []*runtime.PD{tc.older}
+				b.WithScaleInPreferPolicy(PreferPolicyFunc[*v1alpha1.PD](func([]*v1alpha1.PD) []*v1alpha1.PD {
+					return []*v1alpha1.PD{tc.older}
 				}))
 			}
-			act := b.Build().(*executor).act.(*actor[runtime.PDTuple, *v1alpha1.PD, *runtime.PD])
-			instances := []*runtime.PD{tc.older, newer}
+			act := b.Build().(*executor).act.(*actor[scope.PD, *v1alpha1.PD, *runtime.PD])
+			instances := []*v1alpha1.PD{tc.older, newer}
 			assert.Equal(t, tc.want, act.scaleInSelector.Choose(instances))
 			assert.Equal(t, "older", act.updateSelector.Choose(instances))
 		})
@@ -117,12 +118,29 @@ func TestBuilderScaleInPrefersNewer(t *testing.T) {
 }
 
 func TestSplit(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
+	instance := func(revision string, changes ...func(*v1alpha1.TiKV)) *v1alpha1.TiKV {
+		obj := &v1alpha1.TiKV{}
+		obj.Labels = map[string]string{v1alpha1.LabelKeyInstanceRevisionHash: revision}
+		for _, change := range changes {
+			change(obj)
+		}
+		return obj
+	}
+	deleting := func(obj *v1alpha1.TiKV) {
+		now := metav1.Now()
+		obj.DeletionTimestamp = &now
+	}
+	deferred := func(obj *v1alpha1.TiKV) {
+		obj.Annotations = map[string]string{v1alpha1.AnnoKeyDeferDelete: "true"}
+	}
+	offlining := func(obj *v1alpha1.TiKV) { obj.Spec.Offline = ptr.To(true) }
+	offlined := func(obj *v1alpha1.TiKV) {
+		obj.Status.Conditions = []metav1.Condition{{Type: v1alpha1.StoreOfflinedConditionType, Status: metav1.ConditionTrue}}
+	}
 
 	tests := []struct {
 		name             string
-		instances        []runtime.Instance
+		instances        []*v1alpha1.TiKV
 		revision         string
 		expectedUpdate   int
 		expectedOutdated int
@@ -131,98 +149,52 @@ func TestSplit(t *testing.T) {
 	}{
 		{
 			name:      "empty input",
-			instances: []runtime.Instance{},
+			instances: []*v1alpha1.TiKV{},
 			revision:  "v1",
 		},
 		{
 			name: "standard classification - update",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{})
-					mock.EXPECT().IsOffline().Return(false)
-					mock.EXPECT().GetUpdateRevision().Return("v1")
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v1"),
 			},
 			revision:       "v1",
 			expectedUpdate: 1,
 		},
 		{
 			name: "standard classification - outdated",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{})
-					mock.EXPECT().IsOffline().Return(false)
-					mock.EXPECT().GetUpdateRevision().Return("v0")
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v0"),
 			},
 			revision:         "v1",
 			expectedOutdated: 1,
 		},
 		{
 			name: "standard classification - defer delete",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{
-						v1alpha1.AnnoKeyDeferDelete: "true",
-					})
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v1", deferred),
 			},
 			revision:        "v1",
 			expectedDeleted: 1,
 		},
 		{
 			name: "being deleted instance should be skipped",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					now := metav1.NewTime(time.Now())
-					mock.EXPECT().GetDeletionTimestamp().Return(&now)
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v1", deleting),
 			},
 			revision: "v1",
 		},
 		{
 			name: "being offline",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{})
-					mock.EXPECT().IsOffline().Return(true)
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v1", offlining),
 			},
 			revision:        "v1",
 			expectedOffline: 1,
 		},
 		{
 			name: "offline completed",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{
-						{
-							Type:   v1alpha1.StoreOfflinedConditionType,
-							Status: metav1.ConditionTrue, // This is what meta.IsStatusConditionTrue checks
-						},
-					})
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v1", offlined),
 			},
 			revision:        "v1",
 			expectedDeleted: 1,
@@ -230,16 +202,8 @@ func TestSplit(t *testing.T) {
 		// more edge case tests
 		{
 			name: "empty revision matching",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{})
-					mock.EXPECT().IsOffline().Return(false)
-					mock.EXPECT().GetUpdateRevision().Return("")
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance(""),
 			},
 			revision:         "",
 			expectedUpdate:   1,
@@ -248,16 +212,8 @@ func TestSplit(t *testing.T) {
 		},
 		{
 			name: "instance with nil annotations",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(nil)
-					mock.EXPECT().Conditions().Return([]metav1.Condition{})
-					mock.EXPECT().IsOffline().Return(false)
-					mock.EXPECT().GetUpdateRevision().Return("v0")
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v0"),
 			},
 			revision:         "v1",
 			expectedUpdate:   0,
@@ -266,15 +222,12 @@ func TestSplit(t *testing.T) {
 		},
 		{
 			name: "defer delete annotation exists (value irrelevant)",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{
+			instances: []*v1alpha1.TiKV{
+				instance("v1", func(obj *v1alpha1.TiKV) {
+					obj.Annotations = map[string]string{
 						v1alpha1.AnnoKeyDeferDelete: "false",
-					})
-					return mock
-				}(),
+					}
+				}),
 			},
 			revision:         "v1",
 			expectedUpdate:   0,
@@ -283,16 +236,8 @@ func TestSplit(t *testing.T) {
 		},
 		{
 			name: "zero deletion timestamp",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(&metav1.Time{})
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{})
-					mock.EXPECT().IsOffline().Return(false)
-					mock.EXPECT().GetUpdateRevision().Return("v1")
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v1", func(obj *v1alpha1.TiKV) { obj.DeletionTimestamp = &metav1.Time{} }),
 			},
 			revision:         "v1",
 			expectedUpdate:   1,
@@ -301,12 +246,9 @@ func TestSplit(t *testing.T) {
 		},
 		{
 			name: "multiple conditions",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{
+			instances: []*v1alpha1.TiKV{
+				instance("v1", func(obj *v1alpha1.TiKV) {
+					obj.Status.Conditions = []metav1.Condition{
 						{
 							Type:   "SomeOtherCondition",
 							Status: metav1.ConditionTrue,
@@ -319,9 +261,8 @@ func TestSplit(t *testing.T) {
 							Type:   "AnotherCondition",
 							Status: metav1.ConditionFalse,
 						},
-					})
-					return mock
-				}(),
+					}
+				}),
 			},
 			revision:         "v1",
 			expectedUpdate:   0,
@@ -330,21 +271,15 @@ func TestSplit(t *testing.T) {
 		},
 		{
 			name: "offline condition exists but not true",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{
+			instances: []*v1alpha1.TiKV{
+				instance("v1", func(obj *v1alpha1.TiKV) {
+					obj.Status.Conditions = []metav1.Condition{
 						{
 							Type:   v1alpha1.StoreOfflinedConditionType,
 							Status: metav1.ConditionFalse, // not True
 						},
-					})
-					mock.EXPECT().IsOffline().Return(false)
-					mock.EXPECT().GetUpdateRevision().Return("v1")
-					return mock
-				}(),
+					}
+				}),
 			},
 			revision:         "v1",
 			expectedUpdate:   1,
@@ -354,43 +289,15 @@ func TestSplit(t *testing.T) {
 		// mixed scenario tests
 		{
 			name: "mixed instances",
-			instances: []runtime.Instance{
+			instances: []*v1alpha1.TiKV{
 				// Update instance
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{})
-					mock.EXPECT().IsOffline().Return(false)
-					mock.EXPECT().GetUpdateRevision().Return("v1")
-					return mock
-				}(),
+				instance("v1"),
 				// Outdated instance
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{})
-					mock.EXPECT().IsOffline().Return(false)
-					mock.EXPECT().GetUpdateRevision().Return("v0")
-					return mock
-				}(),
+				instance("v0"),
 				// Defer delete instance
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{
-						v1alpha1.AnnoKeyDeferDelete: "true",
-					})
-					return mock
-				}(),
+				instance("v1", deferred),
 				// Being deleted instance (should be skipped)
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					now := metav1.NewTime(time.Now())
-					mock.EXPECT().GetDeletionTimestamp().Return(&now)
-					return mock
-				}(),
+				instance("v1", deleting),
 			},
 			revision:         "v1",
 			expectedUpdate:   1,
@@ -400,22 +307,16 @@ func TestSplit(t *testing.T) {
 		// Additional edge cases
 		{
 			name: "offline condition with empty reason",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{
+			instances: []*v1alpha1.TiKV{
+				instance("v1", func(obj *v1alpha1.TiKV) {
+					obj.Status.Conditions = []metav1.Condition{
 						{
 							Type:   v1alpha1.StoreOfflinedConditionType,
 							Status: metav1.ConditionFalse, // not True, so should not be deleted
 							Reason: "",                    // empty reason
 						},
-					})
-					mock.EXPECT().IsOffline().Return(false)
-					mock.EXPECT().GetUpdateRevision().Return("v1")
-					return mock
-				}(),
+					}
+				}),
 			},
 			revision:         "v1",
 			expectedUpdate:   1,
@@ -424,22 +325,16 @@ func TestSplit(t *testing.T) {
 		},
 		{
 			name: "offline condition with different status values",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{
+			instances: []*v1alpha1.TiKV{
+				instance("v1", func(obj *v1alpha1.TiKV) {
+					obj.Status.Conditions = []metav1.Condition{
 						{
 							Type:   v1alpha1.StoreOfflinedConditionType,
 							Status: metav1.ConditionFalse,
 							Reason: "SomeOtherReason",
 						},
-					})
-					mock.EXPECT().GetUpdateRevision().Return("v1")
-					mock.EXPECT().IsOffline().Return(false)
-					return mock
-				}(),
+					}
+				}),
 			},
 			revision:         "v1",
 			expectedUpdate:   1,
@@ -448,16 +343,8 @@ func TestSplit(t *testing.T) {
 		},
 		{
 			name: "revision with special characters",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{})
-					mock.EXPECT().IsOffline().Return(false)
-					mock.EXPECT().GetUpdateRevision().Return("v1-beta.1+sha.abc123")
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v1-beta.1+sha.abc123"),
 			},
 			revision:         "v1-beta.1+sha.abc123",
 			expectedUpdate:   1,
@@ -466,17 +353,8 @@ func TestSplit(t *testing.T) {
 		},
 		{
 			name: "very long revision string",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{})
-					mock.EXPECT().IsOffline().Return(false)
-					longRev := "v1-" + strings.Repeat("a", 200)
-					mock.EXPECT().GetUpdateRevision().Return(longRev)
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v1-" + strings.Repeat("a", 200)),
 			},
 			revision:         "v1-" + strings.Repeat("a", 200),
 			expectedUpdate:   1,
@@ -485,17 +363,14 @@ func TestSplit(t *testing.T) {
 		},
 		{
 			name: "multiple annotations including defer delete",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{
+			instances: []*v1alpha1.TiKV{
+				instance("v1", func(obj *v1alpha1.TiKV) {
+					obj.Annotations = map[string]string{
 						"some-other-annotation":     "value",
 						v1alpha1.AnnoKeyDeferDelete: "", // empty value still triggers deletion
 						"another-annotation":        "value2",
-					})
-					return mock
-				}(),
+					}
+				}),
 			},
 			revision:         "v1",
 			expectedUpdate:   0,
@@ -505,66 +380,32 @@ func TestSplit(t *testing.T) {
 		// Priority order tests - multiple conditions
 		{
 			name: "defer delete annotation takes priority over IsOffline()",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{
-						v1alpha1.AnnoKeyDeferDelete: "true",
-					})
-					// IsOffline() should not be called due to defer delete priority
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v1", deferred, offlining),
 			},
 			revision:        "v1",
 			expectedDeleted: 1,
 		},
 		{
 			name: "StoreOfflined condition takes priority over IsOffline()",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{
-						{
-							Type:   v1alpha1.StoreOfflinedConditionType,
-							Status: metav1.ConditionTrue,
-						},
-					})
-					// IsOffline() should not be called due to StoreOfflined condition priority
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v1", offlined, offlining),
 			},
 			revision:        "v1",
 			expectedDeleted: 1,
 		},
 		{
 			name: "both defer delete and StoreOfflined condition present",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{
-						v1alpha1.AnnoKeyDeferDelete: "true",
-					})
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v1", deferred, offlined),
 			},
 			revision:        "v1",
 			expectedDeleted: 1,
 		},
 		{
 			name: "IsOffline() true with version mismatch - should be beingOffline, not outdated",
-			instances: []runtime.Instance{
-				func() runtime.Instance {
-					mock := runtime.NewMockInstance(ctrl)
-					mock.EXPECT().GetDeletionTimestamp().Return(nil)
-					mock.EXPECT().GetAnnotations().Return(map[string]string{})
-					mock.EXPECT().Conditions().Return([]metav1.Condition{})
-					mock.EXPECT().IsOffline().Return(true)
-					return mock
-				}(),
+			instances: []*v1alpha1.TiKV{
+				instance("v0", offlining),
 			},
 			revision:        "v1",
 			expectedOffline: 1,
@@ -573,7 +414,7 @@ func TestSplit(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			update, outdated, beingOffline, deleted := split(tt.instances, tt.revision)
+			update, outdated, beingOffline, deleted := split[scope.TiKV](tt.instances, tt.revision)
 
 			assert.Len(t, update, tt.expectedUpdate, "update count mismatch")
 			assert.Len(t, outdated, tt.expectedOutdated, "outdated count mismatch")
@@ -589,8 +430,8 @@ func TestBuilderScalesInExcessCapacity(t *testing.T) {
 		Type: v1alpha1.CondVolumeCapacityExceedsRequest, Status: metav1.ConditionTrue,
 		Reason: v1alpha1.ReasonCapacityExceedsRequest, ObservedGeneration: large.Generation,
 	})
-	cli := client.NewFakeClient(runtime.ToPD(small), runtime.ToPD(large))
-	executor := New[runtime.PDTuple]().WithInstances(small, large).
+	cli := client.NewFakeClient(small, large)
+	executor := New[scope.PD]().WithInstances(small, large).
 		WithRevision("test").WithDesired(1).WithMaxUnavailable(1).WithClient(cli).Build()
 	_, err := executor.Do(context.Background())
 	require.NoError(t, err)
@@ -619,8 +460,8 @@ func TestBuilderPodDeletionCost(t *testing.T) {
 				first.Annotations = map[string]string{v1alpha1.AnnoKeyPriority: "0"}
 			}
 			cli := client.NewFakeClient(podWithDeletionCost(first, tc.firstCost), podWithDeletionCost(second, tc.secondCost))
-			act := New[runtime.PDTuple]().WithClient(cli).Build().(*executor).act.(*actor[runtime.PDTuple, *v1alpha1.PD, *runtime.PD])
-			instances := []*runtime.PD{first, second}
+			act := New[scope.PD]().WithClient(cli).Build().(*executor).act.(*actor[scope.PD, *v1alpha1.PD, *runtime.PD])
+			instances := []*v1alpha1.PD{first, second}
 			assert.Equal(t, tc.wantScaleIn, act.scaleInSelector.Choose(instances))
 			assert.Equal(t, tc.wantOther, act.updateSelector.Choose(instances))
 			assert.Equal(t, tc.wantOther, act.cancelOfflineSelector.Choose(instances))

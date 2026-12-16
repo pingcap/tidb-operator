@@ -19,13 +19,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type state struct {
+	stateutil.WithScope[scope.TSO]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -38,35 +38,23 @@ type state struct {
 	isPodTerminating bool
 
 	statusChanged bool
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.ContextObjectNewer[*v1alpha1.TSO]
-	common.ContextClusterNewer[*v1alpha1.TSO]
-	common.ContextSliceNewer[*v1alpha1.TSO, *v1alpha1.TSO]
-
-	common.ClusterState
-
-	common.PodState
-	common.PodStateUpdater
-
-	common.InstanceState[*runtime.TSO]
-	common.SliceState[*v1alpha1.TSO]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.TSO]
-
-	common.HealthyState
-	stateutil.IFeatureGates
+	stateutil.Scope[scope.TSO]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TSO]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.Health
+	stateutil.RWInstanceSlice[*v1alpha1.TSO]
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TSO](s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -74,10 +62,6 @@ func (s *state) Key() types.NamespacedName {
 }
 
 func (s *state) Object() *v1alpha1.TSO {
-	return s.tso
-}
-
-func (s *state) TSO() *v1alpha1.TSO {
 	return s.tso
 }
 
@@ -91,10 +75,6 @@ func (s *state) Pod() *corev1.Pod {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.TSO {
-	return runtime.FromTSO(s.tso)
 }
 
 func (s *state) SetInstanceSlice(tsos []*v1alpha1.TSO) {

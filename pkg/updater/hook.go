@@ -15,63 +15,77 @@
 package updater
 
 import (
+	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
 )
 
 // UpdateHook a hook executes when update an instance.
 // e.g. for some write once fields(name, topology, etc.)
-type UpdateHook[R runtime.Instance] interface {
-	Update(update, outdated R) R
+type UpdateHook[F client.Object] interface {
+	Update(update, outdated F) F
 }
 
 // AddHook a hook executes when add an instance.
 // e.g. for topology scheduling
-type AddHook[R runtime.Instance] interface {
-	Add(update R) R
+type AddHook[F client.Object] interface {
+	Add(update F) F
 }
 
-type DelHook[R runtime.Instance] interface {
+type DelHook[F client.Object] interface {
 	Delete(name string)
 }
 
-type UpdateHookFunc[R runtime.Instance] func(update, outdated R) R
+type UpdateHookFunc[F client.Object] func(update, outdated F) F
 
-func (f UpdateHookFunc[R]) Update(update, outdated R) R {
+func (f UpdateHookFunc[F]) Update(update, outdated F) F {
 	return f(update, outdated)
 }
 
-type AddHookFunc[PT runtime.Instance] func(update PT) PT
+type AddHookFunc[PT client.Object] func(update PT) PT
 
 func (f AddHookFunc[PT]) Add(update PT) PT {
 	return f(update)
 }
 
-type DelHookFunc[PT runtime.Instance] func(name string)
+type DelHookFunc[PT client.Object] func(name string)
 
 func (f DelHookFunc[PT]) Delete(name string) {
 	f(name)
 }
 
 // KeepName does not change name when update obj
-func KeepName[R runtime.Instance]() UpdateHook[R] {
-	return UpdateHookFunc[R](func(update, outdated R) R {
+func KeepName[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+]() UpdateHook[F] {
+	return UpdateHookFunc[F](func(update, outdated F) F {
 		update.SetName(outdated.GetName())
 		return update
 	})
 }
 
 // KeepTopology does not change topology when update obj
-func KeepTopology[R runtime.Instance]() UpdateHook[R] {
-	return UpdateHookFunc[R](func(update, outdated R) R {
-		update.SetTopology(outdated.GetTopology())
+func KeepTopology[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+]() UpdateHook[F] {
+	return UpdateHookFunc[F](func(update, outdated F) F {
+		scope.From[S](update).SetTopology(scope.From[S](outdated).GetTopology())
 		return update
 	})
 }
 
 // KeepResourceVersion set resourceVersion when update obj
-func KeepResourceVersion[R runtime.Instance]() UpdateHook[R] {
-	return UpdateHookFunc[R](func(update, outdated R) R {
+func KeepResourceVersion[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+]() UpdateHook[F] {
+	return UpdateHookFunc[F](func(update, outdated F) F {
 		update.SetResourceVersion(outdated.GetResourceVersion())
 		return update
 	})
@@ -84,9 +98,13 @@ func KeepResourceVersion[R runtime.Instance]() UpdateHook[R] {
 // updater will create a new one again with a new name.
 // It means an unexpected item may be created.
 // This hook can ensure that updater will try to create the item again if it is not observed
-func AllocateName[R runtime.Instance](allocator tracker.Allocator) AddHook[R] {
+func AllocateName[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+](allocator tracker.Allocator) AddHook[F] {
 	count := 0
-	return AddHookFunc[R](func(update R) R {
+	return AddHookFunc[F](func(update F) F {
 		// ignore name
 		if update.GetName() != "" {
 			return update

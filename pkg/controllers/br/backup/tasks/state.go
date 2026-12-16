@@ -17,8 +17,8 @@ package tasks
 import (
 	brv1alpha1 "github.com/pingcap/tidb-operator/api/v2/br/v1alpha1"
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type (
@@ -28,15 +28,16 @@ type (
 )
 
 type state struct {
+	stateutil.WithScope[scope.Backup]
+
 	cluster *v1alpha1.Cluster
 	backup  *brv1alpha1.Backup
 }
 
 type State interface {
 	BackupState
-	common.ClusterState
-	common.JobState[*runtime.Backup]
-	common.ContextClusterNewer[*brv1alpha1.Backup]
+	stateutil.RWCluster
+	stateutil.ScopedObject[scope.Backup, *brv1alpha1.Backup]
 }
 
 var _ State = &state{}
@@ -62,18 +63,4 @@ func (s *state) SetCluster(cluster *v1alpha1.Cluster) {
 
 func (s *state) Object() *brv1alpha1.Backup {
 	return s.backup
-}
-
-func (s *state) Labels() common.LabelsOption {
-	return common.Lazy[map[string]string](func() map[string]string {
-		return map[string]string{
-			v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
-			v1alpha1.LabelKeyComponent: brv1alpha1.LabelValComponentBackup,
-			v1alpha1.LabelKeyCluster:   s.cluster.Name,
-		}
-	})
-}
-
-func (s *state) Job() *runtime.Backup {
-	return (*runtime.Backup)(s.backup)
 }

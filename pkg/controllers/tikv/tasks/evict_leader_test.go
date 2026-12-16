@@ -28,7 +28,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	pdapi "github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
@@ -185,15 +184,15 @@ func TestTaskEvictLeader(t *testing.T) {
 				mockUnderlay.EXPECT().EndEvictLeader(gomock.Any(), "1").Return(nil)
 			}
 
-			s := c.state.State.(*state)
-			s.IPDClient = &stubPDClientState{client: mockPDClient}
+			c.state.SetCluster(&v1alpha1.Cluster{})
+			manager := syncedPDManager(ctrl, mockPDClient)
 
-			res, done := task.RunTask(context.Background(), TaskEvictLeader(c.state, nil))
+			res, done := task.RunTask(context.Background(), TaskEvictLeader(c.state, manager))
 			assert.Equal(tt, c.expectedStatus, res.Status())
 			assert.False(tt, done)
 			assert.Equal(tt, c.expectEvicting, c.state.LeaderEvicting)
 			if c.state.Store == nil {
-				cond := findCondition(c.state.TiKV().Status.Conditions, v1alpha1.TiKVCondLeadersEvicted)
+				cond := findCondition(c.state.Object().Status.Conditions, v1alpha1.TiKVCondLeadersEvicted)
 				require.NotNil(tt, cond)
 				assert.Equal(tt, metav1.ConditionTrue, cond.Status)
 				assert.Equal(tt, v1alpha1.ReasonStoreNotExist, cond.Reason)
@@ -202,23 +201,12 @@ func TestTaskEvictLeader(t *testing.T) {
 	}
 }
 
-type stubPDClientState struct {
-	client pdm.PDClient
+func syncedPDManager(ctrl *gomock.Controller, pc *pdm.MockPDClient) pdm.PDClientManager {
+	manager := pdm.NewMockPDClientManager[*v1alpha1.Cluster, pdm.PDClient](ctrl)
+	manager.EXPECT().Get(gomock.Any()).Return(pc, true).AnyTimes()
+	pc.EXPECT().HasSynced().Return(true).AnyTimes()
+	return manager
 }
-
-func (s *stubPDClientState) GetPDClient(pdm.PDClientManager) (pdm.PDClient, bool) {
-	return s.client, true
-}
-
-var _ stateutil.IPDClient = (*stubPDClientState)(nil)
-
-type stubPDClientUnavailableState struct{}
-
-func (s *stubPDClientUnavailableState) GetPDClient(pdm.PDClientManager) (pdm.PDClient, bool) {
-	return nil, false
-}
-
-var _ stateutil.IPDClient = (*stubPDClientUnavailableState)(nil)
 
 func findCondition(conds []metav1.Condition, typ string) *metav1.Condition {
 	for i := range conds {

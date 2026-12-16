@@ -26,8 +26,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -101,7 +100,7 @@ func TestTaskService(t *testing.T) {
 			tt.Parallel()
 
 			ctx := context.Background()
-			fc := client.NewFakeClient(c.state.Cluster(), c.state.PDGroup())
+			fc := client.NewFakeClient(c.state.Cluster(), c.state.Object())
 			for _, obj := range c.objs {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
 			}
@@ -136,7 +135,7 @@ func fakeState() State {
 		pdg:     fakePDGroup(),
 		cluster: fake.FakeObj[v1alpha1.Cluster]("aaa"),
 	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.PDGroup](s)
+	task.RunTask(context.Background(), common.TaskContextFeatureGates(s))
 
 	return s
 }

@@ -24,12 +24,48 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
 )
+
+func TestGetSyncedClient(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	manager := NewMockPDClientManager[*v1alpha1.Cluster, PDClient](ctrl)
+	cluster := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "cluster"}}
+	key := timanager.PrimaryKey(cluster.Namespace, cluster.Name)
+	first, replacement := NewMockPDClient(ctrl), NewMockPDClient(ctrl)
+
+	// A replacement must finish syncing before callers can use it.
+	gomock.InOrder(
+		manager.EXPECT().Get(key).Return(first, true),
+		first.EXPECT().HasSynced().Return(true),
+		manager.EXPECT().Get(key).Return(replacement, true),
+		replacement.EXPECT().HasSynced().Return(false),
+		manager.EXPECT().Get(key).Return(replacement, true),
+		replacement.EXPECT().HasSynced().Return(true),
+		manager.EXPECT().Get(key).Return(nil, false),
+	)
+
+	got, ok := GetSyncedClient(manager, cluster)
+	require.True(t, ok)
+	require.Same(t, first, got)
+
+	got, ok = GetSyncedClient(manager, cluster)
+	require.False(t, ok)
+	require.Nil(t, got)
+
+	got, ok = GetSyncedClient(manager, cluster)
+	require.True(t, ok)
+	require.Same(t, replacement, got)
+
+	got, ok = GetSyncedClient(manager, cluster)
+	require.False(t, ok)
+	require.Nil(t, got)
+}
 
 func TestPDClientManager(t *testing.T) {
 	healthStr := `

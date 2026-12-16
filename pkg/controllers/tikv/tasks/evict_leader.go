@@ -30,12 +30,12 @@ import (
 
 func TaskEvictLeader(state *ReconcileContext, m pdm.PDClientManager) task.Task {
 	return task.NameTaskFunc("EvictLeader", func(ctx context.Context) task.Result {
-		pc, ok := state.GetPDClient(m)
+		pc, ok := pdm.GetSyncedClient(m, state.Cluster())
 		if !ok {
 			return task.Wait().With("wait if pd client is not registered")
 		}
 		if state.Store == nil {
-			if syncLeadersEvictedCond(state.TiKV(), nil, state.LeaderEvicting) {
+			if syncLeadersEvictedCond(state.Object(), nil, state.LeaderEvicting) {
 				state.SetStatusChanged()
 			}
 			return task.Complete().With("store has been deleted or not created")
@@ -49,7 +49,7 @@ func TaskEvictLeader(state *ReconcileContext, m pdm.PDClientManager) task.Task {
 		}
 
 		pod := state.Pod()
-		minReadyLeaderSeconds := minReadyForLeaderSeconds(state.TiKV())
+		minReadyLeaderSeconds := minReadyForLeaderSeconds(state.Object())
 		now := metav1.Now()
 		if state.LeaderEvicting && !state.ShouldEvictLeader {
 			if podutil.IsAvailable(pod, minReadyLeaderSeconds, now) {
@@ -60,7 +60,7 @@ func TaskEvictLeader(state *ReconcileContext, m pdm.PDClientManager) task.Task {
 			}
 		}
 
-		needUpdate := syncLeadersEvictedCond(state.TiKV(), state.Store, state.LeaderEvicting)
+		needUpdate := syncLeadersEvictedCond(state.Object(), state.Store, state.LeaderEvicting)
 		if needUpdate {
 			state.SetStatusChanged()
 		}
@@ -79,11 +79,11 @@ func TaskEvictLeader(state *ReconcileContext, m pdm.PDClientManager) task.Task {
 func TaskEndEvictLeader(state *ReconcileContext, m pdm.PDClientManager) task.Task {
 	return task.NameTaskFunc("EndEvictLeader", func(ctx context.Context) task.Result {
 		msg := "ensure evict leader scheduler doesn't exist"
-		pc, ok := state.GetPDClient(m)
+		pc, ok := pdm.GetSyncedClient(m, state.Cluster())
 		if !ok {
 			return task.Wait().With("wait if pd client is not registered")
 		}
-		if storeID := state.TiKV().Status.ID; storeID != "" {
+		if storeID := state.Object().Status.ID; storeID != "" {
 			if err := pc.Underlay().EndEvictLeader(ctx, storeID); err != nil {
 				return task.Fail().With("cannot remove evict leader scheduler: %v", err)
 			}

@@ -15,8 +15,6 @@
 package runtime
 
 import (
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 )
 
@@ -63,8 +61,4 @@ type GroupT[T GroupSet] interface {
 
 type GroupSet interface {
 	PDGroup | TiDBGroup | TiKVGroup | TiFlashGroup | TiCDCGroup | TiProxyGroup | TSOGroup | SchedulingGroup | SchedulerGroup | DMGroup | DMWorkerGroup //nolint:lll
-}
-
-type GroupTuple[PT client.Object, PU Group] interface {
-	Tuple[PT, PU]
 }

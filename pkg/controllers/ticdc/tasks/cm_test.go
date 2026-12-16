@@ -125,7 +125,7 @@ func TestTaskConfigMap(t *testing.T) {
 
 			ctx := context.Background()
 			var objs []client.Object
-			objs = append(objs, c.state.TiCDC(), c.state.Cluster())
+			objs = append(objs, c.state.Object(), c.state.Cluster())
 			fc := client.NewFakeClient(objs...)
 			for _, obj := range c.objs {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)

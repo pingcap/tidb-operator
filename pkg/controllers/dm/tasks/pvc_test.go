@@ -27,7 +27,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
 
-func TestPVCNewer(t *testing.T) {
+func TestPVCBuilder(t *testing.T) {
 	sc := "standard"
 	size := resource.MustParse("10Gi")
 	cases := []struct {
@@ -52,7 +52,7 @@ func TestPVCNewer(t *testing.T) {
 				dm.Spec.DataVolume.Storage = size
 			})
 
-			pvcs := PVCNewer().NewPVCs(cluster, dm, features.NewFromFeatures(nil))
+			pvcs := PVCBuilder().NewPVCs(cluster, dm, features.NewFromFeatures(nil))
 			if assert.Len(t, pvcs, 1) {
 				pvc := pvcs[0]
 				assert.Equal(t, "data-aaa-dm-master-0", pvc.Name)
@@ -65,7 +65,7 @@ func TestPVCNewer(t *testing.T) {
 	}
 }
 
-func TestPVCNewerAppliesDataAndAdditionalVolumeOverlays(t *testing.T) {
+func TestPVCBuilderAppliesDataAndAdditionalVolumeOverlays(t *testing.T) {
 	cluster := fake.FakeObj[v1alpha1.Cluster]("cluster")
 	dm := newTestDM("aaa-0", func(dm *v1alpha1.DM) {
 		dm.Spec.Volumes = []v1alpha1.Volume{{
@@ -95,7 +95,7 @@ func TestPVCNewerAppliesDataAndAdditionalVolumeOverlays(t *testing.T) {
 		}
 	})
 
-	pvcs := PVCNewer().NewPVCs(cluster, dm, features.NewFromFeatures(nil))
+	pvcs := PVCBuilder().NewPVCs(cluster, dm, features.NewFromFeatures(nil))
 	require.Len(t, pvcs, 2)
 	assert.Equal(t, "dm-master", pvcs[0].Labels["cloud-tag"])
 	assert.Equal(t, "data", pvcs[0].Annotations["owner"])

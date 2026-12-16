@@ -34,14 +34,14 @@ func TaskConfigMap(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("ConfigMap", func(ctx context.Context) task.Result {
 		cfg := dmcfg.Config{}
 		decoder, encoder := toml.Codec[dmcfg.Config]()
-		if err := decoder.Decode([]byte(state.DM().Spec.Config), &cfg); err != nil {
+		if err := decoder.Decode([]byte(state.Object().Spec.Config), &cfg); err != nil {
 			return task.Fail().With("dm config cannot be decoded: %v", err)
 		}
 
-		joinAddr := coreutil.ServiceHost(state.Cluster(), state.DM().Spec.Subdomain) +
-			":" + strconv.Itoa(int(coreutil.DMPort(state.DM())))
+		joinAddr := coreutil.ServiceHost(state.Cluster(), state.Object().Spec.Subdomain) +
+			":" + strconv.Itoa(int(coreutil.DMPort(state.Object())))
 
-		if err := cfg.Overlay(state.Cluster(), state.DM(), state.DMSlice(), joinAddr); err != nil {
+		if err := cfg.Overlay(state.Cluster(), state.Object(), state.InstanceSlice(), joinAddr); err != nil {
 			return task.Fail().With("cannot generate dm config: %v", err)
 		}
 
@@ -50,7 +50,7 @@ func TaskConfigMap(state *ReconcileContext, c client.Client) task.Task {
 			return task.Fail().With("dm config cannot be encoded: %v", err)
 		}
 
-		expected := newConfigMap(state.DM(), data)
+		expected := newConfigMap(state.Object(), data)
 		if err := c.Apply(ctx, expected); err != nil {
 			return task.Fail().With("can't create/update the cm of dm: %v", err)
 		}

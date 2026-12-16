@@ -62,7 +62,7 @@ func (r *ReconcileContext) StoreNotExists() bool {
 func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager) task.Task {
 	return task.NameTaskFunc("ContextInfoFromPD", func(ctx context.Context) task.Result {
 		ck := state.Cluster()
-		c, ok := state.GetPDClient(cm)
+		c, ok := pdm.GetSyncedClient(cm, ck)
 		if !ok {
 			if coreutil.ShouldSuspendCompute(ck) && state.Pod() == nil {
 				return task.Complete().With("suspended instance does not need a pd client")

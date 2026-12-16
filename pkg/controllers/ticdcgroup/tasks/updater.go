@@ -28,7 +28,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -44,7 +43,7 @@ const (
 func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFactory) task.Task {
 	return task.NameTaskFunc("Updater", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
-		cdcg := state.TiCDCGroup()
+		cdcg := state.Object()
 
 		checker := action.NewUpgradeChecker[scope.TiCDCGroup](c, state.Cluster(), logger)
 
@@ -73,13 +72,13 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		cdcs := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, cdcs...)
+		cdcs := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.TiCDC](topos, updateRevision, cdcs...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
 
-		needUpdate, needRestart := precheckInstances(cdcg, runtime.ToTiCDCSlice(cdcs), updateRevision)
+		needUpdate, needRestart := precheckInstances(cdcg, cdcs, updateRevision)
 		if !needUpdate {
 			return task.Complete().With("all instances are synced")
 		}
@@ -98,16 +97,16 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		allocator := af.New(cdcg.Namespace, cdcg.Name, instances...)
 		// TODO: get the real time owner info from TiCDC and prefer non-owner when scaling in or updating
-		wait, err := updater.New[runtime.TiCDCTuple]().
+		wait, err := updater.New[scope.TiCDC]().
 			WithInstances(cdcs...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.TiCDCGroup](cdcg))).
 			WithClient(c).
 			WithMaxSurge(maxSurge).
 			WithMaxUnavailable(maxUnavailable).
 			WithRevision(updateRevision).
 			WithNewFactory(TiCDCNewer(cdcg, updateRevision, state.FeatureGates())).
 			WithAddHooks(
-				updater.AllocateName[*runtime.TiCDC](allocator),
+				updater.AllocateName[scope.TiCDC](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -136,8 +135,8 @@ func needVersionUpgrade(cdcg *v1alpha1.TiCDCGroup) bool {
 	return cdcg.Spec.Template.Spec.Version != cdcg.Status.Version && cdcg.Status.Version != ""
 }
 
-func TiCDCNewer(cdcg *v1alpha1.TiCDCGroup, rev string, fg features.Gates) updater.NewFactory[*runtime.TiCDC] {
-	return updater.NewFunc[*runtime.TiCDC](func() *runtime.TiCDC {
+func TiCDCNewer(cdcg *v1alpha1.TiCDCGroup, rev string, fg features.Gates) updater.NewFactory[*v1alpha1.TiCDC] {
+	return updater.NewFunc[*v1alpha1.TiCDC](func() *v1alpha1.TiCDC {
 		spec := cdcg.Spec.Template.Spec.DeepCopy()
 
 		ticdc := &v1alpha1.TiCDC{
@@ -162,7 +161,7 @@ func TiCDCNewer(cdcg *v1alpha1.TiCDCGroup, rev string, fg features.Gates) update
 			ticdc.Spec.Subdomain = coreutil.ClusterSubdomain(cdcg.Spec.Cluster.Name)
 		}
 
-		return runtime.FromTiCDC(ticdc)
+		return ticdc
 	})
 }
 

@@ -33,7 +33,7 @@ import (
 func TaskStatus(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("Status", func(ctx context.Context) task.Result {
 		needUpdate := state.IsStatusChanged()
-		pd := state.PD()
+		pd := state.Object()
 		pod := state.Pod()
 		ready := coreutil.IsReady[scope.PD](pd)
 

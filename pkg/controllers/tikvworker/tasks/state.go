@@ -19,8 +19,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -30,6 +28,8 @@ type ReconcileContext struct {
 }
 
 type state struct {
+	stateutil.WithScope[scope.TiKVWorker]
+
 	key types.NamespacedName
 
 	cluster    *v1alpha1.Cluster
@@ -42,38 +42,22 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
-	stateutil.IPDClient
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.TiKVWorkerState
-	common.ClusterState
-
-	common.PodState
-	common.PodStateUpdater
-
-	common.InstanceState[*runtime.TiKVWorker]
-
-	common.ContextClusterNewer[*v1alpha1.TiKVWorker]
-	common.ContextObjectNewer[*v1alpha1.TiKVWorker]
-
-	common.StatusPersister[*v1alpha1.TiKVWorker]
-	common.StatusUpdater
-
-	common.HealthyState
-
-	stateutil.IFeatureGates
-	stateutil.IPDClient
+	stateutil.Scope[scope.TiKVWorker]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiKVWorker]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.Health
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TiKVWorker](s)
-	s.IPDClient = stateutil.NewPDClientState(s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -88,10 +72,6 @@ func (s *state) SetObject(tikvworker *v1alpha1.TiKVWorker) {
 	s.tikvworker = tikvworker
 }
 
-func (s *state) TiKVWorker() *v1alpha1.TiKVWorker {
-	return s.tikvworker
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
@@ -102,10 +82,6 @@ func (s *state) Pod() *corev1.Pod {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.TiKVWorker {
-	return runtime.FromTiKVWorker(s.tikvworker)
 }
 
 func (s *state) IsStatusChanged() bool {

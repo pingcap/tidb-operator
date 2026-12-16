@@ -28,10 +28,8 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
@@ -310,13 +308,12 @@ func TestTaskUpdater(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates[scope.TiKVGroup](s)
+			task.RunTask(context.Background(), common.TaskContextFeatureGates(c.state))
 
 			ctx := context.Background()
-			c.objs = append(c.objs, c.state.TiKVGroup(), c.state.Cluster())
+			c.objs = append(c.objs, c.state.Object(), c.state.Cluster())
 			fc := client.NewFakeClient(c.objs...)
-			for _, obj := range c.state.TiKVSlice() {
+			for _, obj := range c.state.InstanceSlice() {
 				require.NoError(tt, fc.Apply(ctx, obj.DeepCopy()), c.desc)
 				require.NoError(tt, fc.Status().Update(ctx, obj.DeepCopy()), c.desc)
 			}
@@ -346,7 +343,7 @@ func TestTiKVNewerCopiesTemplateCacheTTLSeconds(t *testing.T) {
 		return obj
 	})
 
-	tikv := runtime.ToTiKV(TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New())
+	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New()
 	require.NotNil(t, tikv.Spec.CacheTTLSeconds)
 	assert.Equal(t, int64(600), *tikv.Spec.CacheTTLSeconds)
 }
@@ -357,14 +354,14 @@ func TestTiKVNewerCopiesTemplateMinReadyForLeaderSeconds(t *testing.T) {
 		return obj
 	})
 
-	tikv := runtime.ToTiKV(TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New())
+	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New()
 	require.NotNil(t, tikv.Spec.MinReadyForLeaderSeconds)
 	assert.Equal(t, int64(60), *tikv.Spec.MinReadyForLeaderSeconds)
 }
 
 func fakeAvailableTiKV(name string, kvg *v1alpha1.TiKVGroup, rev string, changes ...fake.ChangeFunc[v1alpha1.TiKV, *v1alpha1.TiKV]) *v1alpha1.TiKV {
 	base := func(obj *v1alpha1.TiKV) *v1alpha1.TiKV {
-		tikv := runtime.ToTiKV(TiKVNewer(kvg, rev, features.NewFromFeatures(nil)).New())
+		tikv := TiKVNewer(kvg, rev, features.NewFromFeatures(nil)).New()
 		tikv.Name = ""
 		tikv.Status.Conditions = append(tikv.Status.Conditions, metav1.Condition{
 			Type:               v1alpha1.CondReady,

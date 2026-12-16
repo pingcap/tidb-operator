@@ -29,6 +29,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -306,8 +307,9 @@ func TestTaskPod(t *testing.T) {
 
 			ctx := context.Background()
 			testState := c.setupState()
+			task.RunTask(ctx, common.TaskContextFeatureGates(testState))
 			var objs []client.Object
-			objs = append(objs, testState.TiDB(), testState.Cluster())
+			objs = append(objs, testState.Object(), testState.Cluster())
 			if testState.Pod() != nil {
 				objs = append(objs, testState.Pod())
 			}
@@ -329,7 +331,7 @@ func TestTaskPod(t *testing.T) {
 			assert.Equal(tt, c.expectedPodIsTerminating, testState.IsPodTerminating(), c.desc)
 
 			if c.expectUpdatedPod {
-				expectedPod := newPod(testState.Cluster(), testState.TiDB(), testState.FeatureGates())
+				expectedPod := newPod(testState.Cluster(), testState.Object(), testState.FeatureGates())
 				actual := testState.Pod().DeepCopy()
 				actual.Kind = ""
 				actual.APIVersion = ""
@@ -350,9 +352,10 @@ func TestTaskPodRecordsFailedCreateEvent(t *testing.T) {
 	cluster := fake.FakeObj[v1alpha1.Cluster]("aaa")
 	state.SetObject(tidb)
 	state.SetCluster(cluster)
+	task.RunTask(ctx, common.TaskContextFeatureGates(state))
 	rtx := &ReconcileContext{State: state}
 
-	fc := client.NewFakeClient(rtx.TiDB(), rtx.Cluster())
+	fc := client.NewFakeClient(rtx.Object(), rtx.Cluster())
 	fc.WithError("patch", "*", errors.NewForbidden(schema.GroupResource{Resource: "pods"}, "aaa-xxx", fmt.Errorf("exceeded quota: compute-resources")))
 	recorder := record.NewFakeRecorder(1)
 

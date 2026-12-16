@@ -23,7 +23,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/k8s"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -31,7 +31,7 @@ import (
 func TaskFinalizerDel(state State, c client.Client) task.Task {
 	return task.NameTaskFunc("FinalizerDel", func(ctx context.Context) task.Result {
 		var errList []error
-		for _, peer := range state.PDSlice() {
+		for _, peer := range state.InstanceSlice() {
 			if peer.GetDeletionTimestamp().IsZero() {
 				if err := c.Delete(ctx, peer); err != nil {
 					if errors.IsNotFound(err) {
@@ -60,11 +60,11 @@ func TaskFinalizerDel(state State, c client.Client) task.Task {
 			return task.Fail().With("failed to delete all pd instances: %v", utilerr.NewAggregate(errList))
 		}
 
-		if len(state.PDSlice()) != 0 {
-			return task.Wait().With("wait for all pd instances being removed, %v still exists", len(state.PDSlice()))
+		if len(state.InstanceSlice()) != 0 {
+			return task.Wait().With("wait for all pd instances being removed, %v still exists", len(state.InstanceSlice()))
 		}
 
-		wait, err := k8s.DeleteGroupSubresource(ctx, c, runtime.FromPDGroup(state.PDGroup()), &corev1.ServiceList{})
+		wait, err := k8s.DeleteGroupSubresource[scope.PDGroup](ctx, c, state.Object(), &corev1.ServiceList{})
 		if err != nil {
 			return task.Fail().With("cannot delete subresources: %v", err)
 		}
@@ -72,7 +72,7 @@ func TaskFinalizerDel(state State, c client.Client) task.Task {
 			return task.Retry(task.DefaultRequeueAfter).With("wait all subresources deleted")
 		}
 
-		if err := apicall.RemoveFinalizer(ctx, c, state.PDGroup()); err != nil {
+		if err := apicall.RemoveFinalizer(ctx, c, state.Object()); err != nil {
 			return task.Fail().With("failed to ensure finalizer has been removed: %v", err)
 		}
 

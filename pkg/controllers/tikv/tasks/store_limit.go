@@ -54,7 +54,7 @@ func TaskStoreLimitAdjust(state *ReconcileContext, c client.Client, m pdm.PDClie
 		if state.Store == nil || state.GetStoreState() == v1alpha1.StoreStateRemoved {
 			return task.Complete().With("store does not exist or is removed")
 		}
-		pc, ok := state.GetPDClient(m)
+		pc, ok := pdm.GetSyncedClient(m, state.Cluster())
 		if !ok {
 			return task.Wait().With("pd client is not registered")
 		}

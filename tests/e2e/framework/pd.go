@@ -40,7 +40,7 @@ func (f *Framework) WaitForPDGroupReady(ctx context.Context, pdg *v1alpha1.PDGro
 		waiter.LongTaskTimeout,
 	))
 	f.Must(waiter.WaitForPDsHealthy(ctx, f.Client, pdg, waiter.LongTaskTimeout))
-	f.Must(waiter.WaitForPodsReady(ctx, f.Client, runtime.FromPDGroup(pdg), waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsReady[scope.PDGroup](ctx, f.Client, pdg, waiter.LongTaskTimeout))
 }
 
 func (f *Framework) WaitForPDGroupSuspended(ctx context.Context, pdg *v1alpha1.PDGroup) {

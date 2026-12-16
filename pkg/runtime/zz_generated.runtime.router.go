@@ -35,26 +35,6 @@ type (
 	Router v1alpha1.Router
 )
 
-type RouterTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.Router, *Router] = RouterTuple{}
-
-func (RouterTuple) From(t *v1alpha1.Router) *Router {
-	return FromRouter(t)
-}
-
-func (RouterTuple) FromSlice(t []*v1alpha1.Router) []*Router {
-	return FromRouterSlice(t)
-}
-
-func (RouterTuple) To(t *Router) *v1alpha1.Router {
-	return ToRouter(t)
-}
-
-func (RouterTuple) ToSlice(t []*Router) []*v1alpha1.Router {
-	return ToRouterSlice(t)
-}
-
 func FromRouter(in *v1alpha1.Router) *Router {
 	return (*Router)(in)
 }
@@ -242,26 +222,6 @@ func (in *Router) SupportsOffline() bool {
 type (
 	RouterGroup v1alpha1.RouterGroup
 )
-
-type RouterGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.RouterGroup, *RouterGroup] = RouterGroupTuple{}
-
-func (RouterGroupTuple) From(t *v1alpha1.RouterGroup) *RouterGroup {
-	return FromRouterGroup(t)
-}
-
-func (RouterGroupTuple) FromSlice(t []*v1alpha1.RouterGroup) []*RouterGroup {
-	return FromRouterGroupSlice(t)
-}
-
-func (RouterGroupTuple) To(t *RouterGroup) *v1alpha1.RouterGroup {
-	return ToRouterGroup(t)
-}
-
-func (RouterGroupTuple) ToSlice(t []*RouterGroup) []*v1alpha1.RouterGroup {
-	return ToRouterGroupSlice(t)
-}
 
 func FromRouterGroup(g *v1alpha1.RouterGroup) *RouterGroup {
 	return (*RouterGroup)(g)

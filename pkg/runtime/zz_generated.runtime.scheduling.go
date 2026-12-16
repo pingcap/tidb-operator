@@ -35,26 +35,6 @@ type (
 	Scheduling v1alpha1.Scheduling
 )
 
-type SchedulingTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.Scheduling, *Scheduling] = SchedulingTuple{}
-
-func (SchedulingTuple) From(t *v1alpha1.Scheduling) *Scheduling {
-	return FromScheduling(t)
-}
-
-func (SchedulingTuple) FromSlice(t []*v1alpha1.Scheduling) []*Scheduling {
-	return FromSchedulingSlice(t)
-}
-
-func (SchedulingTuple) To(t *Scheduling) *v1alpha1.Scheduling {
-	return ToScheduling(t)
-}
-
-func (SchedulingTuple) ToSlice(t []*Scheduling) []*v1alpha1.Scheduling {
-	return ToSchedulingSlice(t)
-}
-
 func FromScheduling(in *v1alpha1.Scheduling) *Scheduling {
 	return (*Scheduling)(in)
 }
@@ -242,26 +222,6 @@ func (in *Scheduling) SupportsOffline() bool {
 type (
 	SchedulingGroup v1alpha1.SchedulingGroup
 )
-
-type SchedulingGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.SchedulingGroup, *SchedulingGroup] = SchedulingGroupTuple{}
-
-func (SchedulingGroupTuple) From(t *v1alpha1.SchedulingGroup) *SchedulingGroup {
-	return FromSchedulingGroup(t)
-}
-
-func (SchedulingGroupTuple) FromSlice(t []*v1alpha1.SchedulingGroup) []*SchedulingGroup {
-	return FromSchedulingGroupSlice(t)
-}
-
-func (SchedulingGroupTuple) To(t *SchedulingGroup) *v1alpha1.SchedulingGroup {
-	return ToSchedulingGroup(t)
-}
-
-func (SchedulingGroupTuple) ToSlice(t []*SchedulingGroup) []*v1alpha1.SchedulingGroup {
-	return ToSchedulingGroupSlice(t)
-}
 
 func FromSchedulingGroup(g *v1alpha1.SchedulingGroup) *SchedulingGroup {
 	return (*SchedulingGroup)(g)

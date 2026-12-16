@@ -37,7 +37,7 @@ const healthCheckTimeout = 5 * time.Second
 func TaskContextInfoFromDM(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("ContextInfoFromDM", func(ctx context.Context) task.Result {
 		cluster := state.Cluster()
-		dm := state.DM()
+		dm := state.Object()
 
 		addr := coreutil.InstanceAdvertiseAddress[scope.DM](cluster, dm, coreutil.DMPort(dm))
 		scheme := "http"

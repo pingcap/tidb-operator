@@ -40,7 +40,7 @@ const (
 func TaskStatus(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("Status", func(ctx context.Context) task.Result {
 		needUpdate := state.IsStatusChanged()
-		tidb := state.TiDB()
+		tidb := state.Object()
 		pod := state.Pod()
 
 		ready := coreutil.IsReady[scope.TiDB](tidb)
@@ -61,7 +61,7 @@ func TaskStatus(state *ReconcileContext, c client.Client) task.Task {
 		}
 
 		if needUpdate {
-			if err := c.Status().Update(ctx, state.TiDB()); err != nil {
+			if err := c.Status().Update(ctx, state.Object()); err != nil {
 				return task.Fail().With("cannot update status: %v", err)
 			}
 		}

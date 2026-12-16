@@ -25,8 +25,8 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
 
-func PVCNewer() common.PVCNewer[*v1alpha1.TiProxy] {
-	return common.PVCNewerFunc[*v1alpha1.TiProxy](func(
+func PVCBuilder() common.PVCBuilder[*v1alpha1.TiProxy] {
+	return common.PVCBuilderFunc[*v1alpha1.TiProxy](func(
 		cluster *v1alpha1.Cluster, tiproxy *v1alpha1.TiProxy, fg features.Gates,
 	) []*corev1.PersistentVolumeClaim {
 		pvcs := coreutil.PVCs[scope.TiProxy](

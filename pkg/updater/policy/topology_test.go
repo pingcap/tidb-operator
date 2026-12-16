@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
 
@@ -157,7 +157,7 @@ func TestTopologyPolicy(t *testing.T) {
 		c := &cases[i]
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
-			policy, err := NewTopologyPolicy([]v1alpha1.ScheduleTopology{
+			policy, err := NewTopologyPolicy[scope.PD]([]v1alpha1.ScheduleTopology{
 				{
 					Topology: v1alpha1.Topology{
 						"zone": "us-west-1a",
@@ -173,7 +173,7 @@ func TestTopologyPolicy(t *testing.T) {
 						"zone": "us-west-1c",
 					},
 				},
-			}, newRev, runtime.FromPDSlice(c.existing)...)
+			}, newRev, c.existing...)
 			require.NoError(tt, err)
 
 			instances := map[string]*v1alpha1.PD{}
@@ -182,15 +182,15 @@ func TestTopologyPolicy(t *testing.T) {
 			}
 
 			if c.add != nil {
-				actualAdd := policy.Add(runtime.FromPD(c.add))
-				require.Equal(t, c.add, runtime.ToPD(actualAdd)) // in-place update
+				actualAdd := policy.Add(c.add)
+				require.Equal(t, c.add, actualAdd) // in-place update
 				assert.Equal(t, c.expectedAdd, c.add)
 				instances[c.add.GetName()] = c.add
 			}
 
 			if c.update != nil {
-				actualUpdate := policy.Update(runtime.FromPD(c.update), runtime.FromPD(instances[c.update.GetName()]))
-				require.Equal(t, c.update, runtime.ToPD(actualUpdate)) // in-place update
+				actualUpdate := policy.Update(c.update, instances[c.update.GetName()])
+				require.Equal(t, c.update, actualUpdate) // in-place update
 				assert.Equal(t, c.expectedUpdate, c.update)
 				instances[c.update.GetName()] = c.update
 			}
@@ -212,11 +212,11 @@ func TestTopologyPolicy(t *testing.T) {
 				return cmp.Compare(a.GetName(), b.GetName())
 			})
 
-			preferred := policy.PolicyScaleIn().Prefer(runtime.FromPDSlice(outdated))
-			assert.Equal(tt, c.expectedPrefered, runtime.ToPDSlice(preferred))
+			preferred := policy.PolicyScaleIn().Prefer(outdated)
+			assert.Equal(tt, c.expectedPrefered, preferred)
 
-			updatePreferred := policy.PolicyUpdate().Prefer(runtime.FromPDSlice(outdated))
-			assert.Equal(tt, c.expectedUpdatePrefered, runtime.ToPDSlice(updatePreferred))
+			updatePreferred := policy.PolicyUpdate().Prefer(outdated)
+			assert.Equal(tt, c.expectedUpdatePrefered, updatePreferred)
 		})
 	}
 }

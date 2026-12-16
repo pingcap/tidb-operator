@@ -20,7 +20,6 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
 
@@ -69,8 +68,8 @@ func TestNotLeaderPolicy(t *testing.T) {
 			tt.Parallel()
 
 			policy := NotLeaderPolicy()
-			prefer := policy.Prefer(runtime.FromPDSlice(c.pds))
-			assert.Equal(tt, c.expected, runtime.ToPDSlice(prefer), c.desc)
+			prefer := policy.Prefer(c.pds)
+			assert.Equal(tt, c.expected, prefer, c.desc)
 		})
 	}
 }

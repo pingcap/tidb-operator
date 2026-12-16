@@ -20,9 +20,8 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
-	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type fakeState[T any] struct {
@@ -66,194 +65,54 @@ func (f *fakePodState) IsPodTerminating() bool {
 	return false
 }
 
-type fakeGroupState[RG runtime.Group] struct {
-	g RG
-}
-
-func (f *fakeGroupState[RG]) Group() RG {
-	return f.g
-}
-
-func FakeGroupState[RG runtime.Group](g RG) GroupState[RG] {
-	return &fakeGroupState[RG]{
-		g: g,
-	}
-}
-
-type fakeInstanceState[RI runtime.Instance] struct {
-	instance RI
-}
-
-func (f *fakeInstanceState[RI]) Instance() RI {
-	return f.instance
-}
-
-func FakeInstanceState[RI runtime.Instance](instance RI) InstanceState[RI] {
-	return &fakeInstanceState[RI]{
-		instance: instance,
-	}
-}
-
-type fakeInstanceSliceState[RI runtime.Instance] struct {
-	slice []RI
-}
-
-func (f *fakeInstanceSliceState[RI]) Slice() []RI {
-	return f.slice
-}
-
-func FakeInstanceSliceState[RI runtime.Instance](in []RI) InstanceSliceState[RI] {
-	return &fakeInstanceSliceState[RI]{
-		slice: in,
-	}
-}
-
-type fakeGroupAndInstanceSliceState[
-	RG runtime.Group,
-	RI runtime.Instance,
-] struct {
-	GroupState[RG]
-	InstanceSliceState[RI]
-}
-
-func FakeGroupAndInstanceSliceState[
-	RG runtime.Group,
-	RI runtime.Instance,
-](g RG, s ...RI) GroupAndInstanceSliceState[RG, RI] {
-	return &fakeGroupAndInstanceSliceState[RG, RI]{
-		GroupState:         FakeGroupState(g),
-		InstanceSliceState: FakeInstanceSliceState(s),
-	}
-}
-
-type fakeRevisionState struct {
-	updateRevision  string
-	currentRevision string
-	collisionCount  int32
-}
-
-func (f *fakeRevisionState) Set(update, current string, collisionCount int32) {
-	f.updateRevision = update
-	f.currentRevision = current
-	f.collisionCount = collisionCount
-}
-
-func (f *fakeRevisionState) Revision() (update, current string, collisionCount int32) {
-	return f.updateRevision, f.currentRevision, f.collisionCount
-}
-
-func FakeRevisionState(update, current string, collisionCount int32) RevisionState {
-	return &fakeRevisionState{
-		updateRevision:  update,
-		currentRevision: current,
-		collisionCount:  collisionCount,
-	}
-}
-
-type fakeGroupAndInstanceSliceAndRevisionState[
-	RG runtime.Group,
-	RI runtime.Instance,
-] struct {
-	GroupState[RG]
-	InstanceSliceState[RI]
-	RevisionState
-}
-
-func FakeGroupAndInstanceSliceAndRevisionState[
-	RG runtime.Group,
-	RI runtime.Instance,
-](
-	update string,
-	current string,
-	collisionCount int32,
-	g RG,
-	s ...RI,
-) GroupAndInstanceSliceAndRevisionState[RG, RI] {
-	return &fakeGroupAndInstanceSliceAndRevisionState[RG, RI]{
-		GroupState:         FakeGroupState(g),
-		InstanceSliceState: FakeInstanceSliceState(s),
-		RevisionState:      FakeRevisionState(update, current, collisionCount),
-	}
-}
-
 type fakeObjectState[
+	S scope.Scheme,
 	F client.Object,
 ] struct {
+	stateutil.WithScope[S]
 	obj     F
 	cluster *v1alpha1.Cluster
 	pod     *corev1.Pod
 }
 
-func (s *fakeObjectState[F]) Object() F {
+func (s *fakeObjectState[S, F]) Object() F {
 	return s.obj
 }
 
-func (s *fakeObjectState[F]) SetCluster(c *v1alpha1.Cluster) {
+func (s *fakeObjectState[S, F]) SetCluster(c *v1alpha1.Cluster) {
 	s.cluster = c
 }
 
-func (s *fakeObjectState[F]) Cluster() *v1alpha1.Cluster {
+func (s *fakeObjectState[S, F]) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
 
-func (s *fakeObjectState[F]) SetPod(pod *corev1.Pod) {
+func (s *fakeObjectState[S, F]) SetPod(pod *corev1.Pod) {
 	s.pod = pod
 }
 
+func (s *fakeObjectState[S, F]) DeletePod(*corev1.Pod) {
+	panic("unexpected DeletePod in a context task")
+}
+
 func newFakeObjectState[
+	S scope.Scheme,
 	F client.Object,
-](f F) *fakeObjectState[F] {
-	return &fakeObjectState[F]{
+](f F) *fakeObjectState[S, F] {
+	return &fakeObjectState[S, F]{
 		obj: f,
 	}
 }
 
-type fakePDClientWrapper struct {
-	underlay pdapi.PDClient
-}
-
-func (f *fakePDClientWrapper) HasSynced() bool {
-	return true
-}
-
-func (f *fakePDClientWrapper) MembersSynced() bool {
-	return true
-}
-
-func (f *fakePDClientWrapper) Stores() pdm.StoreCache {
-	return nil
-}
-
-func (f *fakePDClientWrapper) Members() pdm.MemberCache {
-	return nil
-}
-
-func (f *fakePDClientWrapper) TSOMembers() pdm.TSOMemberCache {
-	return nil
-}
-
-func (f *fakePDClientWrapper) Underlay() pdapi.PDClient {
-	return f.underlay
-}
-
 type fakeServerLabelsState struct {
+	stateutil.WithScope[scope.TiDB]
 	obj          *v1alpha1.TiDB
-	healthy      bool
 	pod          *corev1.Pod
 	serverLabels map[string]string
-	pdClient     pdm.PDClient
 }
 
 func (s *fakeServerLabelsState) Object() *v1alpha1.TiDB {
 	return s.obj
-}
-
-func (s *fakeServerLabelsState) GetServerLabels() map[string]string {
-	return s.serverLabels
-}
-
-func (s *fakeServerLabelsState) IsHealthy() bool {
-	return s.healthy
 }
 
 func (s *fakeServerLabelsState) Pod() *corev1.Pod {
@@ -264,15 +123,8 @@ func (s *fakeServerLabelsState) IsPodTerminating() bool {
 	return s.pod != nil && s.pod.DeletionTimestamp != nil
 }
 
-func (s *fakeServerLabelsState) GetPDClient(m pdm.PDClientManager) (pdm.PDClient, bool) {
-	if s.pdClient != nil {
-		return s.pdClient, true
-	}
-	return nil, false
-}
-
-func (s *fakeServerLabelsState) SetPDClient(pdClient pdapi.PDClient) {
-	s.pdClient = &fakePDClientWrapper{underlay: pdClient}
+func (s *fakeServerLabelsState) Cluster() *v1alpha1.Cluster {
+	return &v1alpha1.Cluster{}
 }
 
 type ClusterStateFunc func() *v1alpha1.Cluster

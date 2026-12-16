@@ -30,7 +30,7 @@ func TaskDeleteMember(state *ReconcileContext) task.Task {
 			return task.Fail().With("pd client is not registered")
 		}
 		// TODO: check whether quorum will be lost?
-		if err := state.PDClient.Underlay().DeleteMember(ctx, state.PD().Name); err != nil {
+		if err := state.PDClient.Underlay().DeleteMember(ctx, state.Object().Name); err != nil {
 			return task.Fail().With("cannot delete member: %v", err)
 		}
 

@@ -21,7 +21,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/utils/waiter"
 )
@@ -37,5 +36,5 @@ func (f *Framework) WaitForTiProxyGroupReady(ctx context.Context, pg *v1alpha1.T
 		waiter.LongTaskTimeout,
 	))
 	f.Must(waiter.WaitForTiProxysHealthy(ctx, f.Client, pg, waiter.LongTaskTimeout))
-	f.Must(waiter.WaitForPodsReady(ctx, f.Client, runtime.FromTiProxyGroup(pg), waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsReady[scope.TiProxyGroup](ctx, f.Client, pg, waiter.LongTaskTimeout))
 }

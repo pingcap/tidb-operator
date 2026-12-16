@@ -611,7 +611,7 @@ func setupControllers(
 		{
 			name: "TiKVWorker",
 			setupFunc: func() error {
-				return tikvworker.Setup(mgr, c, pdcm, vm, tf.Tracker("tikvworker"))
+				return tikvworker.Setup(mgr, c, vm, tf.Tracker("tikvworker"))
 			},
 		},
 		{

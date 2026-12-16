@@ -35,26 +35,6 @@ type (
 	TSO v1alpha1.TSO
 )
 
-type TSOTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.TSO, *TSO] = TSOTuple{}
-
-func (TSOTuple) From(t *v1alpha1.TSO) *TSO {
-	return FromTSO(t)
-}
-
-func (TSOTuple) FromSlice(t []*v1alpha1.TSO) []*TSO {
-	return FromTSOSlice(t)
-}
-
-func (TSOTuple) To(t *TSO) *v1alpha1.TSO {
-	return ToTSO(t)
-}
-
-func (TSOTuple) ToSlice(t []*TSO) []*v1alpha1.TSO {
-	return ToTSOSlice(t)
-}
-
 func FromTSO(in *v1alpha1.TSO) *TSO {
 	return (*TSO)(in)
 }
@@ -242,26 +222,6 @@ func (in *TSO) SupportsOffline() bool {
 type (
 	TSOGroup v1alpha1.TSOGroup
 )
-
-type TSOGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.TSOGroup, *TSOGroup] = TSOGroupTuple{}
-
-func (TSOGroupTuple) From(t *v1alpha1.TSOGroup) *TSOGroup {
-	return FromTSOGroup(t)
-}
-
-func (TSOGroupTuple) FromSlice(t []*v1alpha1.TSOGroup) []*TSOGroup {
-	return FromTSOGroupSlice(t)
-}
-
-func (TSOGroupTuple) To(t *TSOGroup) *v1alpha1.TSOGroup {
-	return ToTSOGroup(t)
-}
-
-func (TSOGroupTuple) ToSlice(t []*TSOGroup) []*v1alpha1.TSOGroup {
-	return ToTSOGroupSlice(t)
-}
 
 func FromTSOGroup(g *v1alpha1.TSOGroup) *TSOGroup {
 	return (*TSOGroup)(g)

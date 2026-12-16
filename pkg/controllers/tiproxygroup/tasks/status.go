@@ -29,8 +29,8 @@ import (
 
 func TaskStatusAvailable(state State) task.Task {
 	return task.NameTaskFunc("Status", func(context.Context) task.Result {
-		dbg := state.TiProxyGroup()
-		dbs := state.TiProxySlice()
+		dbg := state.Object()
+		dbs := state.InstanceSlice()
 
 		status := metav1.ConditionFalse
 		reason := "Unavailable"

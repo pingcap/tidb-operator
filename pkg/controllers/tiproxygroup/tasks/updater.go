@@ -45,7 +45,7 @@ const (
 func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFactory) task.Task {
 	return task.NameTaskFunc("Updater", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
-		proxyg := state.TiProxyGroup()
+		proxyg := state.Object()
 
 		checker := action.NewUpgradeChecker[scope.TiProxyGroup](c, state.Cluster(), logger)
 
@@ -72,13 +72,13 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		proxies := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, proxies...)
+		proxies := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.TiProxy](topos, updateRevision, proxies...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
 
-		needUpdate, needRestart := precheckInstances(proxyg, runtime.ToTiProxySlice(proxies), updateRevision)
+		needUpdate, needRestart := precheckInstances(proxyg, proxies, updateRevision)
 		if !needUpdate {
 			return task.Complete().With("all instances are synced")
 		}
@@ -105,16 +105,16 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			hpa:    runtime.TiProxyGroupReplicasManagedByHPA(proxyg),
 		}
 
-		wait, err := updater.New[runtime.TiProxyTuple]().
+		wait, err := updater.New[scope.TiProxy]().
 			WithInstances(proxies...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.TiProxyGroup](proxyg))).
 			WithClient(updaterClient).
 			WithMaxSurge(maxSurge).
 			WithMaxUnavailable(maxUnavailable).
 			WithRevision(updateRevision).
 			WithNewFactory(TiProxyNewer(proxyg, updateRevision, state.FeatureGates())).
 			WithAddHooks(
-				updater.AllocateName[*runtime.TiProxy](allocator),
+				updater.AllocateName[scope.TiProxy](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -123,8 +123,8 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 				topoPolicy.PolicyScaleIn(),
 			).
 			WithCancelOfflineFilterPolicy(
-				updater.FilterOutdated[*runtime.TiProxy](updateRevision),
-				updater.FilterAnnotationAbsent[*runtime.TiProxy](v1alpha1.AnnoKeyTiProxyReviveAbandoned),
+				updater.FilterOutdated[scope.TiProxy](updateRevision),
+				updater.FilterAnnotationAbsent[scope.TiProxy](v1alpha1.AnnoKeyTiProxyReviveAbandoned),
 			).
 			WithUpdatePreferPolicy(
 				topoPolicy.PolicyUpdate(),
@@ -177,8 +177,8 @@ func precheckInstances(proxyg *v1alpha1.TiProxyGroup, proxies []*v1alpha1.TiProx
 	return needUpdate, needRestart
 }
 
-func TiProxyNewer(proxyg *v1alpha1.TiProxyGroup, rev string, fg features.Gates) updater.NewFactory[*runtime.TiProxy] {
-	return updater.NewFunc[*runtime.TiProxy](func() *runtime.TiProxy {
+func TiProxyNewer(proxyg *v1alpha1.TiProxyGroup, rev string, fg features.Gates) updater.NewFactory[*v1alpha1.TiProxy] {
+	return updater.NewFunc[*v1alpha1.TiProxy](func() *v1alpha1.TiProxy {
 		spec := proxyg.Spec.Template.Spec.DeepCopy()
 
 		proxy := &v1alpha1.TiProxy{
@@ -205,6 +205,6 @@ func TiProxyNewer(proxyg *v1alpha1.TiProxyGroup, rev string, fg features.Gates) 
 			proxy.Spec.Subdomain = coreutil.ClusterSubdomain(proxyg.Spec.Cluster.Name)
 		}
 
-		return runtime.FromTiProxy(proxy)
+		return proxy
 	})
 }

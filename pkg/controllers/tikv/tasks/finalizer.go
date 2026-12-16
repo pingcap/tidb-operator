@@ -45,7 +45,7 @@ var SubresourceLister = common.NewSubresourceLister(
 func TaskWaitCacheTTLAfterStoreRemoved(state *ReconcileContext) task.Task {
 	var remaining time.Duration
 	return task.IfBreak(task.CondFunc(func() bool {
-		remaining = cacheTTLRemaining(state.TiKV(), time.Now(), v1alpha1.StoreOfflinedConditionType)
+		remaining = cacheTTLRemaining(state.Object(), time.Now(), v1alpha1.StoreOfflinedConditionType)
 		return remaining > 0
 	}), task.NameTaskFunc("WaitCacheTTLAfterStoreRemoved", func(context.Context) task.Result {
 		return task.Retry(remaining).With("wait for TiDB region cache to refresh after store removal")

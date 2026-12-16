@@ -61,7 +61,7 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager) task
 
 		state.Initialized = true
 
-		pd := state.PD()
+		pd := state.Object()
 		m, err := pc.Members().Get(pd.Name)
 		if err != nil {
 			if errors.IsNotFound(err) {

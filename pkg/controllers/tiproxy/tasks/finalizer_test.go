@@ -34,7 +34,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -154,7 +153,7 @@ func (s *testTiProxyHealthServer) metricsCount() int {
 func runDrainPodForDeleteTask(t *testing.T, ctx context.Context, s State, c client.Client) (task.Result, bool) {
 	t.Helper()
 
-	contextRes, contextDone := task.RunTask(ctx, common.TaskContextPod[scope.TiProxy](s, c))
+	contextRes, contextDone := task.RunTask(ctx, common.TaskContextPod(s, c))
 	require.NotNil(t, contextRes)
 	require.False(t, contextDone)
 	require.NotEqual(t, task.SFail.String(), contextRes.Status().String(), contextRes.Message())
@@ -437,10 +436,10 @@ func TestDrainPodForDeleteBlocksCommonFinalizerUntilPodIsGone(t *testing.T) {
 
 	fc := client.NewFakeClient(cluster, tiproxy, pod)
 	res, done := task.RunTask(ctx, task.Block(
-		common.TaskContextPod[scope.TiProxy](s, fc),
+		common.TaskContextPod(s, fc),
 		TaskDrainPodForDelete(s, fc),
 		task.If(task.CondFunc(func() bool { return s.Pod() == nil }),
-			common.TaskInstanceFinalizerDel[scope.TiProxy](s, fc, common.DefaultInstanceSubresourceLister),
+			common.TaskInstanceFinalizerDel(s, fc, common.DefaultInstanceSubresourceLister),
 		),
 	))
 

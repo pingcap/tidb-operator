@@ -18,13 +18,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type state struct {
+	stateutil.WithScope[scope.TiFlashGroup]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -37,39 +37,22 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.TiFlashSliceStateInitializer
-	common.RevisionStateInitializer[*runtime.TiFlashGroup]
-
-	common.TiFlashGroupState
-	common.ClusterState
-	common.TiFlashSliceState
-	common.RevisionState
-
-	common.GroupState[*runtime.TiFlashGroup]
-
-	common.ContextClusterNewer[*v1alpha1.TiFlashGroup]
-	common.ContextObjectNewer[*v1alpha1.TiFlashGroup]
-	common.ContextSliceNewer[*v1alpha1.TiFlashGroup, *v1alpha1.TiFlash]
-
-	common.InstanceSliceState[*runtime.TiFlash]
-	common.SliceState[*v1alpha1.TiFlash]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.TiFlashGroup]
-
-	stateutil.IFeatureGates
+	stateutil.Scope[scope.TiFlashGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiFlashGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.TiFlash]
+	stateutil.RWRevision
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TiFlashGroup](s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -84,24 +67,8 @@ func (s *state) SetObject(fg *v1alpha1.TiFlashGroup) {
 	s.fg = fg
 }
 
-func (s *state) TiFlashGroup() *v1alpha1.TiFlashGroup {
-	return s.fg
-}
-
-func (s *state) Group() *runtime.TiFlashGroup {
-	return runtime.FromTiFlashGroup(s.fg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) TiFlashSlice() []*v1alpha1.TiFlash {
-	return s.fs
-}
-
-func (s *state) Slice() []*runtime.TiFlash {
-	return runtime.FromTiFlashSlice(s.fs)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiFlash {
@@ -124,44 +91,12 @@ func (s *state) SetStatusChanged() {
 	s.statusChanged = true
 }
 
-func (s *state) TiFlashSliceInitializer() common.TiFlashSliceInitializer {
-	return common.NewResourceSlice(func(fs []*v1alpha1.TiFlash) { s.fs = fs }).
-		WithNamespace(common.Namespace(s.key.Namespace)).
-		WithLabels(s.Labels()).
-		Initializer()
-}
-
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TiFlashGroup] {
-	return common.NewRevision[*runtime.TiFlashGroup](
-		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
-			s.updateRevision = update
-			s.currentRevision = current
-			s.collisionCount = collisionCount
-		})).
-		WithCurrentRevision(common.Lazy[string](func() string {
-			return s.fg.Status.CurrentRevision
-		})).
-		WithCollisionCount(common.Lazy[*int32](func() *int32 {
-			return s.fg.Status.CollisionCount
-		})).
-		WithParent(common.Lazy[*runtime.TiFlashGroup](func() *runtime.TiFlashGroup {
-			return s.Group()
-		})).
-		WithLabels(s.Labels()).
-		Initializer()
+func (s *state) SetRevision(update, current string, collisionCount int32) {
+	s.updateRevision = update
+	s.currentRevision = current
+	s.collisionCount = collisionCount
 }
 
 func (s *state) Revision() (update, current string, collisionCount int32) {
 	return s.updateRevision, s.currentRevision, s.collisionCount
-}
-
-func (s *state) Labels() common.LabelsOption {
-	return common.Lazy[map[string]string](func() map[string]string {
-		return map[string]string{
-			v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
-			v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTiFlash,
-			v1alpha1.LabelKeyCluster:   s.cluster.Name,
-			v1alpha1.LabelKeyGroup:     s.fg.Name,
-		}
-	})
 }

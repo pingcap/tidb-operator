@@ -28,16 +28,12 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/metrics"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/k8s"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
-func TaskFinalizerAdd[
-	S scope.Object[F, T],
-	F Object[O],
-	T runtime.Object,
-	O any,
-](state ObjectState[F], c client.Client) task.Task {
+func TaskFinalizerAdd[F client.Object](state stateutil.Object[F], c client.Client) task.Task {
 	return task.NameTaskFunc("FinalizerAdd", func(ctx context.Context) task.Result {
 		obj := state.Object()
 		if err := apicall.EnsureFinalizer(ctx, c, obj); err != nil {
@@ -47,44 +43,15 @@ func TaskFinalizerAdd[
 	})
 }
 
-// Deprecated: prefer TaskFinalizerAdd, remove it
-func TaskGroupFinalizerAdd[
-	GT runtime.GroupTuple[OG, RG],
-	OG client.Object,
-	RG runtime.Group,
-](state GroupState[RG], c client.Client) task.Task {
-	return task.NameTaskFunc("FinalizerAdd", func(ctx context.Context) task.Result {
-		var t GT
-		if err := apicall.EnsureFinalizer(ctx, c, t.To(state.Group())); err != nil {
-			return task.Fail().With("failed to ensure finalizer has been added: %v", err)
-		}
-		return task.Complete().With("finalizer is added")
-	})
-}
-
-// Deprecated: prefer TaskFinalizerAdd, remove it
-func TaskInstanceFinalizerAdd[
-	IT runtime.InstanceTuple[OI, RI],
-	OI client.Object,
-	RI runtime.Instance,
-](state InstanceState[RI], c client.Client) task.Task {
-	return task.NameTaskFunc("FinalizerAdd", func(ctx context.Context) task.Result {
-		var t IT
-		if err := apicall.EnsureFinalizer(ctx, c, t.To(state.Instance())); err != nil {
-			return task.Fail().With("failed to ensure finalizer has been added: %v", err)
-		}
-		return task.Complete().With("finalizer is added")
-	})
-}
-
 const defaultDelWaitTime = 10 * time.Second
 
-type GroupFinalizerDelState[
+type taskGroupFinalizerDelState[
+	S scope.Scheme,
 	GF client.Object,
 	I client.Object,
 ] interface {
-	ObjectState[GF]
-	SliceState[I]
+	stateutil.ScopedObject[S, GF]
+	stateutil.InstanceSlice[I]
 }
 
 func TaskGroupFinalizerDel[
@@ -92,7 +59,7 @@ func TaskGroupFinalizerDel[
 	GF client.Object,
 	GT runtime.Group,
 	I client.Object,
-](state GroupFinalizerDelState[GF, I], c client.Client) task.Task {
+](state taskGroupFinalizerDelState[S, GF, I], c client.Client) task.Task {
 	return task.NameTaskFunc("FinalizerDel", func(ctx context.Context) task.Result {
 		var errList []error
 		var names []string
@@ -118,7 +85,7 @@ func TaskGroupFinalizerDel[
 		}
 
 		obj := state.Object()
-		wait, err := k8s.DeleteGroupSubresource(ctx, c, scope.From[S](obj), &corev1.ServiceList{})
+		wait, err := k8s.DeleteGroupSubresource[S](ctx, c, obj, &corev1.ServiceList{})
 		if err != nil {
 			return task.Fail().With("cannot delete subresources: %v", err)
 		}
@@ -134,34 +101,12 @@ func TaskGroupFinalizerDel[
 	})
 }
 
-func TaskJobFinalizerAdd[
-	J runtime.Job,
-](state JobState[J], c client.Client) task.Task {
-	return task.NameTaskFunc("FinalizerAdd", func(ctx context.Context) task.Result {
-		if err := apicall.EnsureFinalizer(ctx, c, state.Job().Object()); err != nil {
-			return task.Fail().With("failed to ensure finalizer has been added: %v", err)
-		}
-		return task.Complete().With("finalizer is added")
-	})
-}
-
-func TaskJobFinalizerDel[
-	J runtime.Job,
-](state JobState[J], c client.Client) task.Task {
-	return task.NameTaskFunc("FinalizerDel", func(ctx context.Context) task.Result {
-		if err := apicall.RemoveFinalizer(ctx, c, state.Job().Object()); err != nil {
-			return task.Fail().With("failed to ensure finalizer has been removed: %v", err)
-		}
-		return task.Complete().With("finalizer is removed")
-	})
-}
-
 type Subresource interface {
 	List() client.ObjectList
 	Options() []client.DeleteOption
 }
 
-type subresource[T any, PT ObjectList[T]] struct {
+type subresource[T any, PT runtime.ClientObjectList[T]] struct {
 	opts []client.DeleteOption
 }
 
@@ -174,7 +119,7 @@ func (s *subresource[T, PT]) Options() []client.DeleteOption {
 	return s.opts
 }
 
-func NewSubresource[T any, PT ObjectList[T]](opts ...client.DeleteOption) Subresource {
+func NewSubresource[T any, PT runtime.ClientObjectList[T]](opts ...client.DeleteOption) Subresource {
 	return &subresource[T, PT]{
 		opts: opts,
 	}
@@ -209,11 +154,11 @@ func TaskInstanceFinalizerDel[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state ObjectState[F], c client.Client, l SubresourceLister) task.Task {
+](state stateutil.ScopedObject[S, F], c client.Client, l SubresourceLister) task.Task {
 	return task.NameTaskFunc("FinalizerDel", func(ctx context.Context) task.Result {
 		var wait bool
 		for _, res := range l.Subresources() {
-			w, err := k8s.DeleteInstanceSubresource(ctx, c, scope.From[S](state.Object()), res.List(), res.Options()...)
+			w, err := k8s.DeleteInstanceSubresource[S](ctx, c, state.Object(), res.List(), res.Options()...)
 			if err != nil {
 				return task.Fail().With("cannot delete subresources: %v", err)
 			}

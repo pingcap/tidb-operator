@@ -17,7 +17,7 @@ package tasks
 import (
 	"fmt"
 
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 )
 
@@ -25,9 +25,9 @@ func InternalServiceName(groupName string) string {
 	return fmt.Sprintf("%s-pd", groupName)
 }
 
-func NotLeaderPolicy() updater.PreferPolicy[*runtime.PD] {
-	return updater.PreferPolicyFunc[*runtime.PD](func(pds []*runtime.PD) []*runtime.PD {
-		var notLeader []*runtime.PD
+func NotLeaderPolicy() updater.PreferPolicy[*v1alpha1.PD] {
+	return updater.PreferPolicyFunc[*v1alpha1.PD](func(pds []*v1alpha1.PD) []*v1alpha1.PD {
+		var notLeader []*v1alpha1.PD
 		for _, pd := range pds {
 			if !pd.Status.IsLeader {
 				notLeader = append(notLeader, pd)

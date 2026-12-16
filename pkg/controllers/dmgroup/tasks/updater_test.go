@@ -27,9 +27,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
@@ -111,11 +109,10 @@ func TestTaskUpdater(t *testing.T) {
 		t.Run(c.desc, func(t *testing.T) {
 			t.Parallel()
 
-			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates[scope.DMGroup](s)
-			objs := []client.Object{c.state.DMGroup(), c.state.Cluster()}
+			task.RunTask(context.Background(), common.TaskContextFeatureGates(c.state))
+			objs := []client.Object{c.state.Object(), c.state.Cluster()}
 			fc := client.NewFakeClient(objs...)
-			for _, dm := range c.state.DMSlice() {
+			for _, dm := range c.state.InstanceSlice() {
 				require.NoError(t, fc.Apply(context.Background(), dm.DeepCopy()))
 				require.NoError(t, fc.Status().Update(context.Background(), dm.DeepCopy()))
 			}
@@ -161,7 +158,7 @@ func newDMGroupReconcileContext(dmg *v1alpha1.DMGroup, dms []*v1alpha1.DM, rev s
 
 func fakeAvailableDM(name string, dmg *v1alpha1.DMGroup, rev string) *v1alpha1.DM {
 	return fake.FakeObj(name, func(obj *v1alpha1.DM) *v1alpha1.DM {
-		dm := runtime.ToDM(DMNewer(dmg, rev, nil).New())
+		dm := DMNewer(dmg, rev, nil).New()
 		dm.Name = name
 		dm.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = rev
 		dm.Status.Conditions = []metav1.Condition{{

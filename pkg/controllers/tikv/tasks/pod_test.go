@@ -30,11 +30,10 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	pdapi "github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
@@ -548,7 +547,7 @@ func TestTaskPod(t *testing.T) {
 
 			ctx := context.Background()
 			var objs []client.Object
-			objs = append(objs, c.state.TiKV(), c.state.Cluster())
+			objs = append(objs, c.state.Object(), c.state.Cluster())
 			if c.state.Pod() != nil {
 				objs = append(objs, c.state.Pod())
 			}
@@ -556,19 +555,19 @@ func TestTaskPod(t *testing.T) {
 			for _, obj := range c.objs {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
 			}
-			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](s)
+			task.RunTask(ctx, common.TaskContextFeatureGates(c.state))
 
 			ctrl := gomock.NewController(tt)
+			var manager pdm.PDClientManager
 			if c.pdClientReady {
 				mockPDClient := pdm.NewMockPDClient(ctrl)
 				mockUnderlay := pdapi.NewMockPDClient(ctrl)
 				mockPDClient.EXPECT().Underlay().Return(mockUnderlay).AnyTimes()
-				s.IPDClient = &stubPDClientState{client: mockPDClient}
+				manager = syncedPDManager(ctrl, mockPDClient)
 
 				shouldQueryDownPeer := c.state.Pod() != nil &&
 					c.state.Pod().GetDeletionTimestamp().IsZero() &&
-					!reloadable.CheckTiKVPod(c.state.TiKV(), c.state.Pod())
+					!reloadable.CheckTiKVPod(c.state.Object(), c.state.Pod())
 				if shouldQueryDownPeer {
 					mockUnderlay.EXPECT().
 						GetDownPeerRegions(gomock.Any()).
@@ -580,7 +579,9 @@ func TestTaskPod(t *testing.T) {
 						}(), nil)
 				}
 			} else {
-				s.IPDClient = &stubPDClientUnavailableState{}
+				unavailable := pdm.NewMockPDClientManager[*v1alpha1.Cluster, pdm.PDClient](ctrl)
+				unavailable.EXPECT().Get(gomock.Any()).Return(nil, false).AnyTimes()
+				manager = unavailable
 			}
 
 			if c.unexpectedErr {
@@ -589,7 +590,7 @@ func TestTaskPod(t *testing.T) {
 				fc.WithError("delete", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			res, done := task.RunTask(ctx, TaskPod(c.state, fc, nil))
+			res, done := task.RunTask(ctx, TaskPod(c.state, fc, manager))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), res.Message())
 			assert.False(tt, done, c.desc)
 
@@ -597,7 +598,7 @@ func TestTaskPod(t *testing.T) {
 			assert.Equal(tt, c.expectedShouldEvict, c.state.ShouldEvictLeader, c.desc)
 
 			if c.expectUpdatedPod {
-				expectedPod := newPod(c.state.Cluster(), c.state.TiKV(), nil, c.state.FeatureGates())
+				expectedPod := newPod(c.state.Cluster(), c.state.Object(), nil, c.state.FeatureGates())
 				actual := c.state.Pod().DeepCopy()
 				actual.Kind = ""
 				actual.APIVersion = ""

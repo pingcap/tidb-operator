@@ -35,26 +35,6 @@ type (
 	DM v1alpha1.DM
 )
 
-type DMTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.DM, *DM] = DMTuple{}
-
-func (DMTuple) From(t *v1alpha1.DM) *DM {
-	return FromDM(t)
-}
-
-func (DMTuple) FromSlice(t []*v1alpha1.DM) []*DM {
-	return FromDMSlice(t)
-}
-
-func (DMTuple) To(t *DM) *v1alpha1.DM {
-	return ToDM(t)
-}
-
-func (DMTuple) ToSlice(t []*DM) []*v1alpha1.DM {
-	return ToDMSlice(t)
-}
-
 func FromDM(in *v1alpha1.DM) *DM {
 	return (*DM)(in)
 }
@@ -242,26 +222,6 @@ func (in *DM) SupportsOffline() bool {
 type (
 	DMGroup v1alpha1.DMGroup
 )
-
-type DMGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.DMGroup, *DMGroup] = DMGroupTuple{}
-
-func (DMGroupTuple) From(t *v1alpha1.DMGroup) *DMGroup {
-	return FromDMGroup(t)
-}
-
-func (DMGroupTuple) FromSlice(t []*v1alpha1.DMGroup) []*DMGroup {
-	return FromDMGroupSlice(t)
-}
-
-func (DMGroupTuple) To(t *DMGroup) *v1alpha1.DMGroup {
-	return ToDMGroup(t)
-}
-
-func (DMGroupTuple) ToSlice(t []*DMGroup) []*v1alpha1.DMGroup {
-	return ToDMGroupSlice(t)
-}
 
 func FromDMGroup(g *v1alpha1.DMGroup) *DMGroup {
 	return (*DMGroup)(g)

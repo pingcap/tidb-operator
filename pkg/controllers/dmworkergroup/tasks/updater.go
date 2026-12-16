@@ -26,7 +26,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/action"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -41,7 +40,7 @@ const (
 func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFactory) task.Task {
 	return task.NameTaskFunc("Updater", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
-		dwg := state.DMWorkerGroup()
+		dwg := state.Object()
 
 		checker := action.NewUpgradeChecker[scope.DMWorkerGroup](c, state.Cluster(), logger)
 
@@ -66,8 +65,8 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		dws := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, dws...)
+		dws := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.DMWorker](topos, updateRevision, dws...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
@@ -79,16 +78,16 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		allocator := af.New(dwg.Namespace, dwg.Name, instances...)
 
-		wait, err := updater.New[runtime.DMWorkerTuple]().
+		wait, err := updater.New[scope.DMWorker]().
 			WithInstances(dws...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.DMWorkerGroup](dwg))).
 			WithClient(c).
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
 			WithNewFactory(DMWorkerNewer(dwg, updateRevision)).
 			WithAddHooks(
-				updater.AllocateName[*runtime.DMWorker](allocator),
+				updater.AllocateName[scope.DMWorker](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -111,8 +110,8 @@ func needVersionUpgrade(dwg *v1alpha1.DMWorkerGroup) bool {
 	return dwg.Spec.Template.Spec.Version != dwg.Status.Version && dwg.Status.Version != ""
 }
 
-func DMWorkerNewer(dwg *v1alpha1.DMWorkerGroup, rev string) updater.NewFactory[*runtime.DMWorker] {
-	return updater.NewFunc[*runtime.DMWorker](func() *runtime.DMWorker {
+func DMWorkerNewer(dwg *v1alpha1.DMWorkerGroup, rev string) updater.NewFactory[*v1alpha1.DMWorker] {
+	return updater.NewFunc[*v1alpha1.DMWorker](func() *v1alpha1.DMWorker {
 		spec := dwg.Spec.Template.Spec.DeepCopy()
 
 		dw := &v1alpha1.DMWorker{
@@ -135,6 +134,6 @@ func DMWorkerNewer(dwg *v1alpha1.DMWorkerGroup, rev string) updater.NewFactory[*
 			},
 		}
 
-		return runtime.FromDMWorker(dw)
+		return dw
 	})
 }

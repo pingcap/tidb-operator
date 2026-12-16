@@ -79,7 +79,7 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 		logger := logr.FromContextOrDiscard(ctx)
 		pod := state.Pod()
 		if pod == nil {
-			expected := newPod(state.Cluster(), state.TiKV(), state.Store, state.FeatureGates())
+			expected := newPod(state.Cluster(), state.Object(), state.Store, state.FeatureGates())
 			if err := c.Apply(ctx, expected); err != nil {
 				k8s.RecordFailedCreatePod(recorder, state.Object(), err)
 				return task.Fail().With("can't apply pod of tikv: %v", err)
@@ -98,10 +98,10 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 			return task.Wait().With("pod is deleting")
 		}
 
-		if !reloadable.CheckTiKVPod(state.TiKV(), pod) {
+		if !reloadable.CheckTiKVPod(state.Object(), pod) {
 			state.ShouldEvictLeader = true
 
-			pc, ok := state.GetPDClient(cm)
+			pc, ok := pdm.GetSyncedClient(cm, state.Cluster())
 			if !ok {
 				return task.Wait().With("wait if pd client is not registered")
 			}
@@ -110,10 +110,10 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 				return task.Retry(defaultTaskWaitDuration).With("cannot recreate pod, check down peer: %v", err)
 			}
 
-			if err := CheckTiKVLeadersEvicted(state.TiKV()); err != nil {
+			if err := CheckTiKVLeadersEvicted(state.Object()); err != nil {
 				return task.Retry(defaultTaskWaitDuration).With("cannot recreate pod, check leader count: %v", err)
 			}
-			if remaining := cacheTTLRemaining(state.TiKV(), time.Now(), v1alpha1.TiKVCondLeadersEvicted); remaining > 0 {
+			if remaining := cacheTTLRemaining(state.Object(), time.Now(), v1alpha1.TiKVCondLeadersEvicted); remaining > 0 {
 				return task.Retry(remaining).With("cannot recreate pod, wait for TiDB region cache to refresh")
 			}
 
@@ -131,7 +131,7 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 		}
 
 		logger.Info("will update the pod in place")
-		tikv := state.TiKV()
+		tikv := state.Object()
 		// Keep the last applied config in the template while still updating other
 		// fields. A later switch to Restart must see the unapplied config change.
 		if meta.IsStatusConditionFalse(tikv.Status.Conditions, v1alpha1.CondConfigReloaded) {

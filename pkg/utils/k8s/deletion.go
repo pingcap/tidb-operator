@@ -25,6 +25,7 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
 
 // EnsureGroupSubResourceDeleted ensures the sub resources of a group are deleted.
@@ -60,13 +61,18 @@ func EnsureGroupSubResourceDeleted(ctx context.Context, cli client.Client,
 }
 
 // DeleteInstanceSubresource try to delete a subresource of an instance, e.g. pods, cms, pvcs
-func DeleteInstanceSubresource[I runtime.Instance](
+func DeleteInstanceSubresource[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+](
 	ctx context.Context,
 	c client.Client,
-	instance I,
+	obj F,
 	objs client.ObjectList,
 	opts ...client.DeleteOption,
 ) (wait bool, _ error) {
+	instance := scope.From[S](obj)
 	wait, err := deleteSubresource(ctx, c, instance.GetNamespace(), objs, map[string]string{
 		v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
 		v1alpha1.LabelKeyInstance:  instance.GetName(),
@@ -79,13 +85,18 @@ func DeleteInstanceSubresource[I runtime.Instance](
 	return wait, nil
 }
 
-func DeleteGroupSubresource[G runtime.Group](
+func DeleteGroupSubresource[
+	S scope.Group[F, T],
+	F client.Object,
+	T runtime.Group,
+](
 	ctx context.Context,
 	c client.Client,
-	group G,
+	obj F,
 	objs client.ObjectList,
 	opts ...client.DeleteOption,
 ) (wait bool, _ error) {
+	group := scope.From[S](obj)
 	wait, err := deleteSubresource(ctx, c, group.GetNamespace(), objs, map[string]string{
 		v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
 		v1alpha1.LabelKeyCluster:   group.Cluster(),

@@ -268,7 +268,7 @@ func TestTaskInstanceConditionOffline(t *testing.T) {
 			tt.Parallel()
 
 			ctrl := gomock.NewController(tt)
-			state := NewMockInstanceCondOfflineUpdater[*v1alpha1.TiKV](ctrl)
+			state := NewMockTaskInstanceConditionOfflineState[scope.TiKV, *v1alpha1.TiKV](ctrl)
 			state.EXPECT().Object().Return(c.obj)
 			state.EXPECT().GetStoreState().Return(c.storeState)
 			if c.expectedStatusChanged {
@@ -276,7 +276,7 @@ func TestTaskInstanceConditionOffline(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			res, done := task.RunTask(ctx, TaskInstanceConditionOffline[scope.TiKV](state))
+			res, done := task.RunTask(ctx, TaskInstanceConditionOffline(state))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), c.desc)
 			assert.False(tt, done, c.desc)
 			// ignore time

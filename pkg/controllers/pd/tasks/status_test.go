@@ -405,7 +405,7 @@ func TestTaskStatus(t *testing.T) {
 			tt.Parallel()
 
 			var objs []client.Object
-			objs = append(objs, c.state.PD())
+			objs = append(objs, c.state.Object())
 			if c.state.Pod() != nil {
 				objs = append(objs, c.state.Pod())
 			}

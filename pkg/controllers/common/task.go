@@ -21,12 +21,13 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
@@ -38,7 +39,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
 )
 
-func TaskSuspendPod(state PodState, c client.Client) task.Task {
+func TaskSuspendPod(state stateutil.Pod, c client.Client) task.Task {
 	return task.NameTaskFunc("SuspendPod", func(ctx context.Context) task.Result {
 		pod := state.Pod()
 		if pod == nil {
@@ -58,19 +59,12 @@ func TaskSuspendPod(state PodState, c client.Client) task.Task {
 	})
 }
 
-type ContextObjectNewer[
-	F client.Object,
-] interface {
-	Key() types.NamespacedName
-	SetObject(f F)
+type taskContextObjectState[F client.Object] interface {
+	stateutil.Key
+	stateutil.WObject[F]
 }
 
-func TaskContextObject[
-	S scope.Object[F, T],
-	F Object[O],
-	T runtime.Object,
-	O any,
-](state ContextObjectNewer[F], c client.Client) task.Task {
+func TaskContextObject[F runtime.ClientObject[O], O any](state taskContextObjectState[F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextObject", func(ctx context.Context) task.Result {
 		key := state.Key()
 		var obj F = new(O)
@@ -90,12 +84,9 @@ func TaskContextObject[
 	})
 }
 
-type ContextSliceNewer[
-	GF client.Object,
-	IF client.Object,
-] interface {
-	ObjectState[GF]
-	SetInstanceSlice(f []IF)
+type InstanceSliceNewer[S scope.Scheme, F, I client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.WInstanceSlice[I]
 }
 
 // TaskContextSlice init instance slice in state by the group
@@ -106,7 +97,7 @@ func TaskContextSlice[
 	GT runtime.Group,
 	IL client.ObjectList,
 	I client.Object,
-](state ContextSliceNewer[GF, I], c client.Client) task.Task {
+](state InstanceSliceNewer[S, GF, I], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextSlice", func(ctx context.Context) task.Result {
 		g := state.Object()
 		objs, err := apicall.ListInstances[S](ctx, c, g)
@@ -125,7 +116,7 @@ func TaskContextPeerSlice[
 	F client.Object,
 	T runtime.Instance,
 	L client.ObjectList,
-](state ContextSliceNewer[F, F], c client.Client) task.Task {
+](state InstanceSliceNewer[S, F, F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextPeerSlice", func(ctx context.Context) task.Result {
 		in := state.Object()
 		objs, err := apicall.ListPeerInstances[S](ctx, c, in)
@@ -138,18 +129,16 @@ func TaskContextPeerSlice[
 	})
 }
 
-type ContextClusterNewer[
-	F client.Object,
-] interface {
-	ObjectState[F]
-	SetCluster(c *v1alpha1.Cluster)
+type taskContextClusterState[S scope.Scheme, F client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.WCluster
 }
 
 func TaskContextCluster[
 	S scope.Object[F, T],
 	F client.Object,
 	T runtime.Object,
-](state ContextClusterNewer[F], c client.Client) task.Task {
+](state taskContextClusterState[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextCluster", func(ctx context.Context) task.Result {
 		cluster, err := apicall.GetCluster[S](ctx, c, state.Object())
 		if err != nil {
@@ -160,15 +149,30 @@ func TaskContextCluster[
 	})
 }
 
-type ContextPodNewer[
+type taskContextFeatureGatesState[S scope.Scheme, F client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.Cluster
+	stateutil.WFeatureGates
+}
+
+// TaskContextFeatureGates resolves the effective feature gates once the object and cluster are loaded.
+func TaskContextFeatureGates[
+	S scope.Object[F, T],
 	F client.Object,
-] interface {
-	ObjectState[F]
-	SetPod(pod *corev1.Pod)
+	T runtime.Object,
+](state taskContextFeatureGatesState[S, F]) task.Task {
+	return task.NameTaskFunc("ContextFeatureGates", func(context.Context) task.Result {
+		gates := features.NewFromObject[S](state.Object())
+		if !gates.Enabled(metav1alpha1.FeatureModification) {
+			gates = features.NewFromCluster(state.Cluster().Spec.FeatureGates)
+		}
+		state.SetFeatureGates(gates)
+		return task.Complete().With("feature gates are set")
+	})
 }
 
 // TaskValidateInstanceName guards tasks that derive names or addresses from an instance name.
-func TaskValidateInstanceName[F client.Object](state ObjectState[F]) task.Task {
+func TaskValidateInstanceName[F client.Object](state stateutil.Object[F]) task.Task {
 	return task.NameTaskFunc("ValidateInstanceName", func(ctx context.Context) task.Result {
 		if err := coreutil.ValidateInstanceName(state.Object().GetName()); err != nil {
 			return task.Fail().With("invalid instance: %v", err)
@@ -177,11 +181,16 @@ func TaskValidateInstanceName[F client.Object](state ObjectState[F]) task.Task {
 	})
 }
 
+type taskContextPodState[S scope.Scheme, F client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.WPod
+}
+
 func TaskContextPod[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state ContextPodNewer[F], c client.Client) task.Task {
+](state taskContextPodState[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("ContextPod", func(ctx context.Context) task.Result {
 		pod, err := apicall.GetPod[S](ctx, c, state.Object())
 		if err != nil {
@@ -196,12 +205,10 @@ func TaskContextPod[
 	})
 }
 
-type ServerLabelsUpdater[T client.Object] interface {
-	PodState
-	ObjectState[T]
-	HealthyState
-
-	stateutil.IPDClient
+type taskServerLabelsState[S scope.Scheme, F client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.Pod
+	stateutil.Cluster
 }
 
 func TaskServerLabels[
@@ -209,13 +216,13 @@ func TaskServerLabels[
 	F client.Object,
 	T runtime.Instance,
 ](
-	state ServerLabelsUpdater[F],
+	state taskServerLabelsState[S, F],
 	c client.Client,
 	m pdm.PDClientManager,
 	setLabelsFunc func(context.Context, map[string]string) error,
 ) task.Task {
 	return task.NameTaskFunc("ServerLabels", func(ctx context.Context) task.Result {
-		pdc, ok := state.GetPDClient(m)
+		pdc, ok := pdm.GetSyncedClient(m, state.Cluster())
 		if !ok {
 			// TiDB and TiProxy do not watch PD cache events, so sync completion
 			// must not depend on another resource change to trigger reconciliation.
@@ -281,17 +288,12 @@ func getPDConfig(ctx context.Context, pdClient pdapi.PDClient) (*pdapi.PDConfigF
 	return pdCfg, nil
 }
 
-type TrackState[F client.Object] interface {
-	Key() types.NamespacedName
-	ObjectState[F]
-}
-
 func TaskTrack[
 	S scope.Instance[F, T],
-	F Object[P],
+	F runtime.ClientObject[P],
 	T runtime.Instance,
 	P any,
-](state TrackState[F], t tracker.Tracker) task.Task {
+](state stateutil.ScopedObjectKey[S, F], t tracker.Tracker) task.Task {
 	return task.NameTaskFunc("Track", func(context.Context) task.Result {
 		obj := state.Object()
 		if obj == nil {
@@ -313,7 +315,7 @@ func TaskDeleteOfflinedStore[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state ObjectState[F], c client.Client) task.Task {
+](state stateutil.ScopedObject[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("DeleteOfflinedStore", func(ctx context.Context) task.Result {
 		obj := state.Object()
 		if !obj.GetDeletionTimestamp().IsZero() {

@@ -27,7 +27,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
@@ -192,7 +191,7 @@ GRANT ALL PRIVILEGES ON *.* TO '%s'@'%s';`, sub, iss, email, sub, "%")
 				change(dbg)
 				f.Must(f.Client.Patch(ctx, dbg, patch))
 
-				f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiDBGroup(dbg), *changeTime, waiter.LongTaskTimeout))
+				f.Must(waiter.WaitForPodsRecreated[scope.TiDBGroup](ctx, f.Client, dbg, *changeTime, waiter.LongTaskTimeout))
 				f.WaitForTiDBGroupReady(ctx, dbg)
 			},
 			ginkgo.Entry("change config file", func(g *v1alpha1.TiDBGroup) { g.Spec.Template.Spec.Config = changedConfig }),
@@ -241,7 +240,7 @@ GRANT ALL PRIVILEGES ON *.* TO '%s'@'%s';`, sub, iss, email, sub, "%")
 
 				ginkgo.By("Patch TiDBGroup")
 				f.Must(f.Client.Patch(ctx, dbg, patch))
-				f.Must(waiter.WaitForPodsCondition(ctx, f.Client, runtime.FromTiDBGroup(dbg), func(pod *corev1.Pod) error {
+				f.Must(waiter.WaitForPodsCondition[scope.TiDBGroup](ctx, f.Client, dbg, func(pod *corev1.Pod) error {
 					revision, ok := pod.Labels[v1alpha1.LabelKeyInstanceRevisionHash]
 					if !ok {
 						return fmt.Errorf("no revision found for pod %s/%s", pod.Namespace, pod.Name)
@@ -299,7 +298,7 @@ GRANT ALL PRIVILEGES ON *.* TO '%s'@'%s';`, sub, iss, email, sub, "%")
 			dbg.Spec.Template.Spec.Config = changedConfig
 			f.Must(f.Client.Patch(ctx, dbg, patch))
 
-			f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiDBGroup(dbg), *changeTime, waiter.LongTaskTimeout))
+			f.Must(waiter.WaitForPodsRecreated[scope.TiDBGroup](ctx, f.Client, dbg, *changeTime, waiter.LongTaskTimeout))
 			f.WaitForTiDBGroupReady(ctx, dbg)
 		})
 	})

@@ -18,13 +18,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type state struct {
+	stateutil.WithScope[scope.DMWorkerGroup]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -37,39 +37,22 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.DMWorkerSliceStateInitializer
-	common.RevisionStateInitializer[*runtime.DMWorkerGroup]
-
-	common.DMWorkerGroupState
-	common.ClusterState
-	common.DMWorkerSliceState
-	common.RevisionState
-
-	common.GroupState[*runtime.DMWorkerGroup]
-
-	common.ContextClusterNewer[*v1alpha1.DMWorkerGroup]
-	common.ContextObjectNewer[*v1alpha1.DMWorkerGroup]
-	common.ContextSliceNewer[*v1alpha1.DMWorkerGroup, *v1alpha1.DMWorker]
-
-	common.InstanceSliceState[*runtime.DMWorker]
-	common.SliceState[*v1alpha1.DMWorker]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.DMWorkerGroup]
-
-	stateutil.IFeatureGates
+	stateutil.Scope[scope.DMWorkerGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.DMWorkerGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.DMWorker]
+	stateutil.RWRevision
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.DMWorkerGroup](s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -84,24 +67,8 @@ func (s *state) SetObject(dwg *v1alpha1.DMWorkerGroup) {
 	s.dwg = dwg
 }
 
-func (s *state) DMWorkerGroup() *v1alpha1.DMWorkerGroup {
-	return s.dwg
-}
-
-func (s *state) Group() *runtime.DMWorkerGroup {
-	return runtime.FromDMWorkerGroup(s.dwg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) DMWorkerSlice() []*v1alpha1.DMWorker {
-	return s.dws
-}
-
-func (s *state) Slice() []*runtime.DMWorker {
-	return runtime.FromDMWorkerSlice(s.dws)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.DMWorker {
@@ -124,44 +91,12 @@ func (s *state) SetStatusChanged() {
 	s.statusChanged = true
 }
 
-func (s *state) DMWorkerSliceInitializer() common.DMWorkerSliceInitializer {
-	return common.NewResourceSlice(func(dws []*v1alpha1.DMWorker) { s.dws = dws }).
-		WithNamespace(common.Namespace(s.key.Namespace)).
-		WithLabels(s.Labels()).
-		Initializer()
-}
-
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.DMWorkerGroup] {
-	return common.NewRevision[*runtime.DMWorkerGroup](
-		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
-			s.updateRevision = update
-			s.currentRevision = current
-			s.collisionCount = collisionCount
-		})).
-		WithCurrentRevision(common.Lazy[string](func() string {
-			return s.dwg.Status.CurrentRevision
-		})).
-		WithCollisionCount(common.Lazy[*int32](func() *int32 {
-			return s.dwg.Status.CollisionCount
-		})).
-		WithParent(common.Lazy[*runtime.DMWorkerGroup](func() *runtime.DMWorkerGroup {
-			return runtime.FromDMWorkerGroup(s.dwg)
-		})).
-		WithLabels(s.Labels()).
-		Initializer()
+func (s *state) SetRevision(update, current string, collisionCount int32) {
+	s.updateRevision = update
+	s.currentRevision = current
+	s.collisionCount = collisionCount
 }
 
 func (s *state) Revision() (update, current string, collisionCount int32) {
 	return s.updateRevision, s.currentRevision, s.collisionCount
-}
-
-func (s *state) Labels() common.LabelsOption {
-	return common.Lazy[map[string]string](func() map[string]string {
-		return map[string]string{
-			v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
-			v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentDMWorker,
-			v1alpha1.LabelKeyCluster:   s.cluster.Name,
-			v1alpha1.LabelKeyGroup:     s.dwg.Name,
-		}
-	})
 }

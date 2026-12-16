@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework/workload"
@@ -42,7 +41,7 @@ func TestPDAvailability(ctx context.Context, f *framework.Framework, pdg *v1alph
 
 	MustRollingRestart[scope.PDGroup](ctx, f, pdg)
 
-	f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromPDGroup(pdg), changeTime, waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsRecreated[scope.PDGroup](ctx, f.Client, pdg, changeTime, waiter.LongTaskTimeout))
 	f.WaitForPDGroupReady(ctx, pdg)
 }
 
@@ -63,7 +62,7 @@ func TestTSOAvailability(ctx context.Context, f *framework.Framework, tg *v1alph
 	changeTime := time.Now()
 	MustRollingRestart[scope.TSOGroup](ctx, f, tg)
 
-	f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTSOGroup(tg), changeTime, waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsRecreated[scope.TSOGroup](ctx, f.Client, tg, changeTime, waiter.LongTaskTimeout))
 	f.WaitForTSOGroupReady(ctx, tg)
 }
 
@@ -84,7 +83,7 @@ func TestResourceManagerAvailability(ctx context.Context, f *framework.Framework
 	changeTime := time.Now()
 	MustRollingRestart[scope.ResourceManagerGroup](ctx, f, rmg)
 
-	f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromResourceManagerGroup(rmg), changeTime, waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsRecreated[scope.ResourceManagerGroup](ctx, f.Client, rmg, changeTime, waiter.LongTaskTimeout))
 	f.WaitForResourceManagerGroupReady(ctx, rmg)
 }
 
@@ -100,6 +99,6 @@ func TestTiDBAvailability(ctx context.Context, f *framework.Framework, ep string
 	changeTime := time.Now()
 	MustRollingRestart[scope.TiDBGroup](ctx, f, dbg)
 
-	f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromTiDBGroup(dbg), changeTime, waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsRecreated[scope.TiDBGroup](ctx, f.Client, dbg, changeTime, waiter.LongTaskTimeout))
 	f.WaitForTiDBGroupReady(ctx, dbg)
 }

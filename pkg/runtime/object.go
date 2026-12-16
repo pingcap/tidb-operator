@@ -16,7 +16,6 @@ package runtime
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 )
@@ -62,17 +61,6 @@ type ObjectT[T ObjectSet] interface {
 
 type ObjectSet interface {
 	GroupSet | InstanceSet
-}
-
-type Tuple[T any, U any] interface {
-	From(T) U
-	FromSlice([]T) []U
-	To(U) T
-	ToSlice([]U) []T
-}
-
-type ObjectTuple[PT client.Object, PU Object] interface {
-	Tuple[PT, PU]
 }
 
 func Component[T ObjectSet, O ObjectT[T]]() string {

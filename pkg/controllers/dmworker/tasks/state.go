@@ -19,13 +19,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type state struct {
+	stateutil.WithScope[scope.DMWorker]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -38,36 +38,22 @@ type state struct {
 
 	healthy bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.DMWorkerState
-	common.ClusterState
-
-	common.PodState
-	common.PodStateUpdater
-
-	common.InstanceState[*runtime.DMWorker]
-
-	common.ContextClusterNewer[*v1alpha1.DMWorker]
-	common.ContextObjectNewer[*v1alpha1.DMWorker]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.DMWorker]
-
-	common.HealthyState
-	common.HealthyStateUpdater
-
-	stateutil.IFeatureGates
+	stateutil.Scope[scope.DMWorker]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.DMWorker]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.RWHealth
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.DMWorker](s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -82,10 +68,6 @@ func (s *state) SetObject(dw *v1alpha1.DMWorker) {
 	s.dw = dw
 }
 
-func (s *state) DMWorker() *v1alpha1.DMWorker {
-	return s.dw
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
@@ -96,10 +78,6 @@ func (s *state) Pod() *corev1.Pod {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.DMWorker {
-	return runtime.FromDMWorker(s.dw)
 }
 
 func (s *state) SetPod(pod *corev1.Pod) {

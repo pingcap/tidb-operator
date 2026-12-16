@@ -27,10 +27,8 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
@@ -256,13 +254,12 @@ func TestTaskUpdater(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates[scope.TiProxyGroup](s)
+			task.RunTask(context.Background(), common.TaskContextFeatureGates(c.state))
 
 			ctx := context.Background()
-			c.objs = append(c.objs, c.state.TiProxyGroup(), c.state.Cluster())
+			c.objs = append(c.objs, c.state.Object(), c.state.Cluster())
 			fc := client.NewFakeClient(c.objs...)
-			for _, obj := range c.state.TiProxySlice() {
+			for _, obj := range c.state.InstanceSlice() {
 				require.NoError(tt, fc.Apply(ctx, obj.DeepCopy()), c.desc)
 				require.NoError(tt, fc.Status().Update(ctx, obj.DeepCopy()), c.desc)
 			}
@@ -288,7 +285,7 @@ func TestTaskUpdater(t *testing.T) {
 
 func fakeAvailableTiProxy(name string, proxyg *v1alpha1.TiProxyGroup, rev string) *v1alpha1.TiProxy {
 	return fake.FakeObj(name, func(obj *v1alpha1.TiProxy) *v1alpha1.TiProxy {
-		tiproxy := runtime.ToTiProxy(TiProxyNewer(proxyg, rev, features.NewFromFeatures(nil)).New())
+		tiproxy := TiProxyNewer(proxyg, rev, features.NewFromFeatures(nil)).New()
 		tiproxy.Name = ""
 		tiproxy.Status.Conditions = append(tiproxy.Status.Conditions, metav1.Condition{
 			Type:               v1alpha1.CondReady,

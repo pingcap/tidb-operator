@@ -18,56 +18,56 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/client"
 )
 
-type State[R runtime.Instance] interface {
-	Add(obj R)
-	Del(name string) R
-	Get(name string) R
-	List() []R
+type State[F client.Object] interface {
+	Add(obj F)
+	Del(name string) F
+	Get(name string) F
+	List() []F
 	Len() int
 }
 
-type state[R runtime.Instance] struct {
-	nameToObj map[string]R
+type state[F client.Object] struct {
+	nameToObj map[string]F
 }
 
-func NewState[R runtime.Instance](instances []R) State[R] {
-	nameToObj := make(map[string]R)
+func NewState[F client.Object](instances []F) State[F] {
+	nameToObj := make(map[string]F)
 	for _, instance := range instances {
 		nameToObj[instance.GetName()] = instance
 	}
-	return &state[R]{
+	return &state[F]{
 		nameToObj: nameToObj,
 	}
 }
 
-func (s *state[R]) Add(obj R) {
+func (s *state[F]) Add(obj F) {
 	s.nameToObj[obj.GetName()] = obj
 }
 
-func (s *state[R]) Del(name string) R {
+func (s *state[F]) Del(name string) F {
 	obj := s.nameToObj[name]
 	delete(s.nameToObj, name)
 	return obj
 }
 
-func (s *state[R]) Get(name string) R {
+func (s *state[F]) Get(name string) F {
 	return s.nameToObj[name]
 }
 
-func (s *state[R]) List() []R {
-	l := make([]R, 0, len(s.nameToObj))
+func (s *state[F]) List() []F {
+	l := make([]F, 0, len(s.nameToObj))
 	for _, obj := range s.nameToObj {
 		l = append(l, obj)
 	}
-	slices.SortFunc(l, func(a, b R) int {
+	slices.SortFunc(l, func(a, b F) int {
 		return cmp.Compare(a.GetName(), b.GetName())
 	})
 	return l
 }
 
-func (s *state[R]) Len() int {
+func (s *state[F]) Len() int {
 	return len(s.nameToObj)
 }

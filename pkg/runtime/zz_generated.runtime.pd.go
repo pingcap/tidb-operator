@@ -35,26 +35,6 @@ type (
 	PD v1alpha1.PD
 )
 
-type PDTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.PD, *PD] = PDTuple{}
-
-func (PDTuple) From(t *v1alpha1.PD) *PD {
-	return FromPD(t)
-}
-
-func (PDTuple) FromSlice(t []*v1alpha1.PD) []*PD {
-	return FromPDSlice(t)
-}
-
-func (PDTuple) To(t *PD) *v1alpha1.PD {
-	return ToPD(t)
-}
-
-func (PDTuple) ToSlice(t []*PD) []*v1alpha1.PD {
-	return ToPDSlice(t)
-}
-
 func FromPD(in *v1alpha1.PD) *PD {
 	return (*PD)(in)
 }
@@ -242,26 +222,6 @@ func (in *PD) SupportsOffline() bool {
 type (
 	PDGroup v1alpha1.PDGroup
 )
-
-type PDGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.PDGroup, *PDGroup] = PDGroupTuple{}
-
-func (PDGroupTuple) From(t *v1alpha1.PDGroup) *PDGroup {
-	return FromPDGroup(t)
-}
-
-func (PDGroupTuple) FromSlice(t []*v1alpha1.PDGroup) []*PDGroup {
-	return FromPDGroupSlice(t)
-}
-
-func (PDGroupTuple) To(t *PDGroup) *v1alpha1.PDGroup {
-	return ToPDGroup(t)
-}
-
-func (PDGroupTuple) ToSlice(t []*PDGroup) []*v1alpha1.PDGroup {
-	return ToPDGroupSlice(t)
-}
 
 func FromPDGroup(g *v1alpha1.PDGroup) *PDGroup {
 	return (*PDGroup)(g)

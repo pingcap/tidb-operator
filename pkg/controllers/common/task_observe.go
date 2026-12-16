@@ -21,6 +21,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/metrics"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
@@ -37,10 +38,10 @@ import (
 // any other path that lands in the watch stream.
 func TaskObserveInstance[
 	S scope.Instance[F, T],
-	F Object[P],
+	F runtime.ClientObject[P],
 	T runtime.Instance,
 	P any,
-](state TrackState[F]) task.Task {
+](state stateutil.ScopedObjectKey[S, F]) task.Task {
 	return task.NameTaskFunc("ObserveInstance", func(context.Context) task.Result {
 		obj := state.Object()
 		if obj == nil {

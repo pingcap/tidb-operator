@@ -55,9 +55,10 @@ func (r *ReconcileContext) StoreNotExists() bool {
 
 func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager, fcm fm.TiFlashClientManager) task.Task {
 	return task.NameTaskFunc("ContextInfoFromPD", func(ctx context.Context) task.Result {
-		c, ok := state.GetPDClient(cm)
+		ck := state.Cluster()
+		c, ok := pdm.GetSyncedClient(cm, ck)
 		if !ok {
-			if coreutil.ShouldSuspendCompute(state.Cluster()) && state.Pod() == nil {
+			if coreutil.ShouldSuspendCompute(ck) && state.Pod() == nil {
 				return task.Complete().With("suspended instance does not need a pd client")
 			}
 			// We have to retry here because the store may be removed and cannot trigger the changes
@@ -66,7 +67,6 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager, fcm 
 
 		state.PDSynced = true
 
-		ck := state.Cluster()
 		f := state.Object()
 		if err := fcm.Register(f); err != nil {
 			return task.Fail().With("cannot register tiflash client")

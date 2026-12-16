@@ -174,6 +174,21 @@ func InstanceAnnotations[
 	return maps.Clone(obj.TemplateAnnotations())
 }
 
+// GroupSelectorLabels identifies instances and controller revisions belonging to a group.
+func GroupSelectorLabels[
+	S scope.Group[F, T],
+	F client.Object,
+	T runtime.Group,
+](f F) labels.Set {
+	obj := scope.From[S](f)
+	return labels.Set{
+		v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
+		v1alpha1.LabelKeyComponent: obj.Component(),
+		v1alpha1.LabelKeyCluster:   obj.Cluster(),
+		v1alpha1.LabelKeyGroup:     f.GetName(),
+	}
+}
+
 func SetStatusSelector[
 	S scope.Group[F, T],
 	F client.Object,
@@ -183,12 +198,7 @@ func SetStatusSelector[
 
 	l := obj.StatusSelector()
 
-	changed := compare.SetIfNotEmptyAndChanged(&l, labels.Set{
-		v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
-		v1alpha1.LabelKeyComponent: obj.Component(),
-		v1alpha1.LabelKeyCluster:   obj.Cluster(),
-		v1alpha1.LabelKeyGroup:     f.GetName(),
-	}.String())
+	changed := compare.SetIfNotEmptyAndChanged(&l, GroupSelectorLabels[S](f).String())
 
 	if changed {
 		obj.SetStatusSelector(l)

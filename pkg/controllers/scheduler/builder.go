@@ -24,56 +24,57 @@ import (
 func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.TaskReporter) task.TaskRunner {
 	runner := task.NewTaskRunner(reporter,
 		// get scheduler
-		common.TaskContextObject[scope.Scheduler](state, r.Client),
-		common.TaskTrack[scope.Scheduler](state, r.Tracker),
+		common.TaskContextObject(state, r.Client),
+		common.TaskTrack(state, r.Tracker),
 		// refresh the abnormal_instance gauge, or clear it if the CR is gone
-		common.TaskObserveInstance[scope.Scheduler](state),
+		common.TaskObserveInstance(state),
 		// if it's gone just return
-		task.IfBreak(common.CondObjectHasBeenDeleted[scope.Scheduler](state)),
+		task.IfBreak(common.CondObjectHasBeenDeleted(state)),
 
 		// get cluster
-		common.TaskContextCluster[scope.Scheduler](state, r.Client),
+		common.TaskContextCluster(state, r.Client),
+		common.TaskContextFeatureGates(state),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
 		// if the cluster is deleting, del all subresources and remove the finalizer directly
 		task.IfBreak(common.CondClusterIsDeleting(state),
-			common.TaskInstanceFinalizerDel[scope.Scheduler](state, r.Client, common.DefaultInstanceSubresourceLister),
+			common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),
 		),
 		// return if cluster's status is not updated
 		task.IfBreak(common.CondClusterPDAddrIsNotRegistered(state)),
 
 		// get info from pd
 		// tasks.TaskContextInfoFromPD(state, r.PDClientManager),
-		task.IfBreak(common.CondObjectIsDeleting[scope.Scheduler](state),
-			common.TaskInstanceFinalizerDel[scope.Scheduler](state, r.Client, common.DefaultInstanceSubresourceLister),
-			common.TaskInstanceConditionSynced[scope.Scheduler](state),
-			common.TaskInstanceConditionReady[scope.Scheduler](state),
-			common.TaskInstanceConditionRunning[scope.Scheduler](state),
-			common.TaskStatusPersister[scope.Scheduler](state, r.Client),
+		task.IfBreak(common.CondObjectIsDeleting(state),
+			common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			common.TaskStatusPersister(state, r.Client),
 		),
-		common.TaskFinalizerAdd[scope.Scheduler](state, r.Client),
+		common.TaskFinalizerAdd(state, r.Client),
 
 		// get pod
 		common.TaskValidateInstanceName(state),
-		common.TaskContextPod[scope.Scheduler](state, r.Client),
-		common.TaskInstanceConditionVolumeCapacityExceedsRequest[scope.Scheduler](state, r.Client),
-		common.TaskInstanceConditionSuspended[scope.Scheduler](state),
+		common.TaskContextPod(state, r.Client),
+		common.TaskInstanceConditionVolumeCapacityExceedsRequest(state, r.Client),
+		common.TaskInstanceConditionSuspended(state),
 
 		task.IfBreak(
 			common.CondClusterIsSuspending(state),
-			common.TaskInstanceConditionSynced[scope.Scheduler](state),
-			common.TaskInstanceConditionReady[scope.Scheduler](state),
-			common.TaskInstanceConditionRunning[scope.Scheduler](state),
-			common.TaskStatusPersister[scope.Scheduler](state, r.Client),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			common.TaskStatusPersister(state, r.Client),
 			common.TaskSuspendPod(state, r.Client),
 		),
 
 		tasks.TaskConfigMap(state, r.Client),
-		common.TaskPVC[scope.Scheduler](state, r.Client, r.VolumeModifierFactory, common.DefaultPVCNewer[scope.Scheduler]()),
+		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, common.DefaultPVCBuilder[scope.Scheduler]()),
 		tasks.TaskPod(state, r.Client, r.EventRecorder),
-		common.TaskInstanceConditionSynced[scope.Scheduler](state),
-		common.TaskInstanceConditionReady[scope.Scheduler](state),
-		common.TaskInstanceConditionRunning[scope.Scheduler](state),
+		common.TaskInstanceConditionSynced(state),
+		common.TaskInstanceConditionReady(state),
+		common.TaskInstanceConditionRunning(state),
 		tasks.TaskStatus(state, r.Client),
 	)
 

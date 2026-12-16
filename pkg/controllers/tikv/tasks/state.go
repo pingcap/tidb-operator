@@ -19,8 +19,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
@@ -37,6 +35,8 @@ const (
 )
 
 type state struct {
+	stateutil.WithScope[scope.TiKV]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -55,43 +55,23 @@ type state struct {
 
 	healthy bool
 
-	stateutil.IFeatureGates
-	stateutil.IPDClient
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.TiKVState
-	common.ClusterState
-	common.ObjectState[*v1alpha1.TiKV]
-
-	common.PodState
-	common.PodStateUpdater
-
-	common.InstanceState[*runtime.TiKV]
-
-	common.ContextClusterNewer[*v1alpha1.TiKV]
-	common.ContextObjectNewer[*v1alpha1.TiKV]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.TiKV]
-
-	common.StoreState
-	common.StoreStateUpdater
-
-	common.HealthyState
-	common.HealthyStateUpdater
-
-	stateutil.IFeatureGates
-	stateutil.IPDClient
+	stateutil.Scope[scope.TiKV]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiKV]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.RWHealth
+	stateutil.RWStore
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TiKV](s)
-	s.IPDClient = stateutil.NewPDClientState(s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -106,10 +86,6 @@ func (s *state) SetObject(tikv *v1alpha1.TiKV) {
 	s.tikv = tikv
 }
 
-func (s *state) TiKV() *v1alpha1.TiKV {
-	return s.tikv
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
@@ -120,10 +96,6 @@ func (s *state) Pod() *corev1.Pod {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.TiKV {
-	return runtime.FromTiKV(s.tikv)
 }
 
 func (s *state) SetPod(pod *corev1.Pod) {

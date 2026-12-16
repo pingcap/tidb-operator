@@ -19,13 +19,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type state struct {
+	stateutil.WithScope[scope.PD]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -41,39 +41,23 @@ type state struct {
 
 	healthy bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.PDState
-	common.ClusterState
-	common.PDSliceState
-
-	common.PodState
-	common.PodStateUpdater
-
-	common.InstanceState[*runtime.PD]
-
-	common.ContextClusterNewer[*v1alpha1.PD]
-	common.ContextObjectNewer[*v1alpha1.PD]
-	common.ContextSliceNewer[*v1alpha1.PD, *v1alpha1.PD]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.PD]
-
-	common.HealthyState
-	common.HealthyStateUpdater
-
-	stateutil.IFeatureGates
+	stateutil.Scope[scope.PD]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.PD]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWPod
+	stateutil.RWHealth
+	stateutil.RWInstanceSlice[*v1alpha1.PD]
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.PD](s)
-
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -88,10 +72,6 @@ func (s *state) SetObject(pd *v1alpha1.PD) {
 	s.pd = pd
 }
 
-func (s *state) PD() *v1alpha1.PD {
-	return s.pd
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
 }
@@ -102,10 +82,6 @@ func (s *state) Pod() *corev1.Pod {
 
 func (s *state) IsPodTerminating() bool {
 	return s.isPodTerminating
-}
-
-func (s *state) Instance() *runtime.PD {
-	return runtime.FromPD(s.pd)
 }
 
 func (s *state) SetPod(pod *corev1.Pod) {
@@ -132,7 +108,7 @@ func (s *state) SetStatusChanged() {
 	s.statusChanged = true
 }
 
-func (s *state) PDSlice() []*v1alpha1.PD {
+func (s *state) InstanceSlice() []*v1alpha1.PD {
 	return s.pds
 }
 

@@ -27,8 +27,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -145,7 +144,7 @@ func TestTaskConfigMap(t *testing.T) {
 
 			ctx := context.Background()
 			var objs []client.Object
-			objs = append(objs, c.state.TiDB(), c.state.Cluster())
+			objs = append(objs, c.state.Object(), c.state.Cluster())
 			fc := client.NewFakeClient(objs...)
 			for _, obj := range c.objs {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
@@ -156,8 +155,7 @@ func TestTaskConfigMap(t *testing.T) {
 				fc.WithError("patch", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			s := c.state.State.(*state)
-			s.IFeatureGates = stateutil.NewFeatureGates[scope.TiDB](s)
+			task.RunTask(context.Background(), common.TaskContextFeatureGates(c.state))
 			res, done := task.RunTask(ctx, TaskConfigMap(c.state, fc))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), res.Message())
 			assert.False(tt, done, c.desc)

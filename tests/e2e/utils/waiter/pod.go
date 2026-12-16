@@ -292,8 +292,12 @@ func sortPodInfos(infos []podInfo) {
 	})
 }
 
-func WaitForPodsReady[G runtime.Group](ctx context.Context, c client.Client, g G, timeout time.Duration) error {
-	return WaitForPodsCondition(ctx, c, g, func(pod *corev1.Pod) error {
+func WaitForPodsReady[
+	S scope.Group[F, T],
+	F client.Object,
+	T runtime.Group,
+](ctx context.Context, c client.Client, g F, timeout time.Duration) error {
+	return WaitForPodsCondition[S](ctx, c, g, func(pod *corev1.Pod) error {
 		if pod.Status.Phase != corev1.PodRunning {
 			return fmt.Errorf("%s/%s pod %s is not running, current phase: %s", g.GetNamespace(), g.GetName(), pod.Name, pod.Status.Phase)
 		}
@@ -319,14 +323,18 @@ func WaitForPodsReady[G runtime.Group](ctx context.Context, c client.Client, g G
 
 // WaitForPodsRecreated check all pods are created after change time
 // TODO(liubo02): changeTime should be changed to pods, check all input pods not exist
-func WaitForPodsRecreated[G runtime.Group](
+func WaitForPodsRecreated[
+	S scope.Group[F, T],
+	F client.Object,
+	T runtime.Group,
+](
 	ctx context.Context,
 	c client.Client,
-	g G,
+	g F,
 	changeTime time.Time,
 	timeout time.Duration,
 ) error {
-	return WaitForPodsCondition(ctx, c, g, func(pod *corev1.Pod) error {
+	return WaitForPodsCondition[S](ctx, c, g, func(pod *corev1.Pod) error {
 		if pod.CreationTimestamp.Time.Before(changeTime) {
 			return fmt.Errorf("pod %s/%s is created at %v before change time %v", pod.Namespace, pod.Name, pod.CreationTimestamp, changeTime)
 		}
@@ -334,13 +342,18 @@ func WaitForPodsRecreated[G runtime.Group](
 	}, timeout)
 }
 
-func WaitForPodsCondition[G runtime.Group](
+func WaitForPodsCondition[
+	S scope.Group[F, T],
+	F client.Object,
+	T runtime.Group,
+](
 	ctx context.Context,
 	c client.Client,
-	g G,
+	obj F,
 	cond func(pod *corev1.Pod) error,
 	timeout time.Duration,
 ) error {
+	g := scope.From[S](obj)
 	list := corev1.PodList{}
 	return WaitForList(ctx, c, &list, func() error {
 		if len(list.Items) != int(g.Replicas()) {

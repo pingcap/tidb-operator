@@ -19,192 +19,112 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
+	"k8s.io/utils/ptr"
 
+	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
-type fakeRevisionStateInitializer[G runtime.Group] struct {
-	fakeRevisionState
-
-	currentRevision CurrentRevisionOption
-	collisionCount  CollisionCountOption
-	parent          ParentOption[G]
-	labels          LabelsOption
+type fakeRevisionState struct {
+	fakeObjectState[scope.PDGroup, *v1alpha1.PDGroup]
+	update, current string
+	collisions      int32
 }
 
-func (f *fakeRevisionStateInitializer[G]) RevisionInitializer() RevisionInitializer[G] {
-	return NewRevision[G](&f.fakeRevisionState).
-		WithCurrentRevision(f.currentRevision).
-		WithCollisionCount(f.collisionCount).
-		WithParent(f.parent).
-		WithLabels(f.labels).
-		Initializer()
+func (s *fakeRevisionState) SetRevision(update, current string, collisions int32) {
+	s.update, s.current, s.collisions = update, current, collisions
 }
-
-const (
-	fakeOldRevision = "aaa-pd-68cf8745d6"
-	fakeNewRevision = "aaa-pd-68cf8745d7"
-)
 
 func TestTaskRevision(t *testing.T) {
+	const (
+		first  = "aaa-pd-68cf8745d6"
+		second = "aaa-pd-68cf8745d7"
+	)
 	cases := []struct {
-		desc  string
-		state *fakeRevisionStateInitializer[*runtime.PDGroup]
-		objs  []client.Object
-
-		expectedResult          task.Status
-		expectedUpdateRevision  string
-		expectedCurrentRevision string
-		expectedCollisionCount  int32
+		desc                    string
+		current                 string
+		existing                []string
+		collisions              *int32
+		wantUpdate, wantCurrent string
+		wantCollisions          int32
 	}{
 		{
-			desc: "no revisions",
-			state: &fakeRevisionStateInitializer[*runtime.PDGroup]{
-				currentRevision: Lazy[string](func() string {
-					return ""
-				}),
-				collisionCount: Lazy[*int32](func() *int32 {
-					return nil
-				}),
-				parent: Lazy[*runtime.PDGroup](func() *runtime.PDGroup {
-					return fake.Fake(func(obj *runtime.PDGroup) *runtime.PDGroup {
-						obj.SetName("aaa")
-						obj.Labels = map[string]string{
-							"aaa": "bbb",
-						}
-						return obj
-					})
-				}),
-				labels: Labels{
-					"ccc": "ddd",
-				},
-			},
-			expectedUpdateRevision:  fakeOldRevision,
-			expectedCurrentRevision: fakeOldRevision,
+			desc:        "no revisions",
+			wantUpdate:  first,
+			wantCurrent: first,
 		},
 		{
-			desc: "has a revision",
-			state: &fakeRevisionStateInitializer[*runtime.PDGroup]{
-				currentRevision: Lazy[string](func() string {
-					return "xxx"
-				}),
-				collisionCount: Lazy[*int32](func() *int32 {
-					return nil
-				}),
-				parent: Lazy[*runtime.PDGroup](func() *runtime.PDGroup {
-					return fake.Fake(func(obj *runtime.PDGroup) *runtime.PDGroup {
-						obj.SetName("aaa")
-						obj.Labels = map[string]string{
-							"aaa": "bbb",
-						}
-						return obj
-					})
-				}),
-				labels: Labels{
-					"ccc": "ddd",
-				},
-			},
-			objs: []client.Object{
-				fake.FakeObj("xxx", fake.Label[appsv1.ControllerRevision]("ccc", "ddd")),
-			},
-			expectedUpdateRevision:  fakeOldRevision,
-			expectedCurrentRevision: "xxx",
+			desc:        "existing current revision",
+			current:     "xxx",
+			existing:    []string{"xxx"},
+			wantUpdate:  first,
+			wantCurrent: "xxx",
 		},
 		{
-			desc: "has a coflict revision",
-			state: &fakeRevisionStateInitializer[*runtime.PDGroup]{
-				currentRevision: Lazy[string](func() string {
-					return fakeOldRevision
-				}),
-				collisionCount: Lazy[*int32](func() *int32 {
-					return nil
-				}),
-				parent: Lazy[*runtime.PDGroup](func() *runtime.PDGroup {
-					return fake.Fake(func(obj *runtime.PDGroup) *runtime.PDGroup {
-						obj.SetName("aaa")
-						obj.Labels = map[string]string{
-							"aaa": "bbb",
-						}
-						return obj
-					})
-				}),
-				labels: Labels{
-					"ccc": "ddd",
-				},
-			},
-			objs: []client.Object{
-				fake.FakeObj(fakeOldRevision, fake.Label[appsv1.ControllerRevision]("ccc", "ddd")),
-			},
-			expectedUpdateRevision:  fakeNewRevision,
-			expectedCurrentRevision: fakeOldRevision,
-			expectedCollisionCount:  1,
+			desc:           "use persisted collision count",
+			collisions:     ptr.To[int32](1),
+			wantUpdate:     second,
+			wantCurrent:    second,
+			wantCollisions: 1,
 		},
 		{
-			desc: "has two coflict revision",
-			state: &fakeRevisionStateInitializer[*runtime.PDGroup]{
-				currentRevision: Lazy[string](func() string {
-					return fakeOldRevision
-				}),
-				collisionCount: Lazy[*int32](func() *int32 {
-					return nil
-				}),
-				parent: Lazy[*runtime.PDGroup](func() *runtime.PDGroup {
-					return fake.Fake(func(obj *runtime.PDGroup) *runtime.PDGroup {
-						obj.SetName("aaa")
-						obj.Labels = map[string]string{
-							"aaa": "bbb",
-						}
-						return obj
-					})
-				}),
-				labels: Labels{
-					"ccc": "ddd",
-				},
-			},
-			objs: []client.Object{
-				fake.FakeObj(fakeOldRevision, fake.Label[appsv1.ControllerRevision]("ccc", "ddd")),
-				fake.FakeObj(fakeNewRevision, fake.Label[appsv1.ControllerRevision]("ccc", "ddd")),
-			},
-			expectedUpdateRevision:  "aaa-pd-68cf8745d4",
-			expectedCurrentRevision: fakeOldRevision,
-			expectedCollisionCount:  2,
+			desc:           "one collision",
+			current:        first,
+			existing:       []string{first},
+			wantUpdate:     second,
+			wantCurrent:    first,
+			wantCollisions: 1,
+		},
+		{
+			desc:           "two collisions",
+			current:        first,
+			existing:       []string{first, second},
+			wantUpdate:     "aaa-pd-68cf8745d4",
+			wantCurrent:    first,
+			wantCollisions: 2,
 		},
 	}
 
-	for i := range cases {
-		c := &cases[i]
-		t.Run(c.desc, func(tt *testing.T) {
-			tt.Parallel()
+	for _, tc := range cases {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Parallel()
+			var objs []client.Object
+			for _, name := range tc.existing {
+				rev := fake.FakeObj[appsv1.ControllerRevision](name)
+				rev.Labels = map[string]string{
+					v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
+					v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentPD,
+					v1alpha1.LabelKeyCluster:   "",
+					v1alpha1.LabelKeyGroup:     "aaa",
+				}
+				objs = append(objs, rev)
+			}
+			fc := client.NewFakeClient(objs...)
+			s := &fakeRevisionState{}
+			// The runner is built before the group is loaded.
+			run := TaskRevision(s, fc)
+			s.obj = fake.FakeObj("aaa", fake.Label[v1alpha1.PDGroup]("aaa", "bbb"))
+			s.obj.Status.CurrentRevision = tc.current
+			s.obj.Status.CollisionCount = tc.collisions
 
-			fc := client.NewFakeClient(c.objs...)
+			for range 2 {
+				res, done := task.RunTask(context.Background(), run)
+				require.Equal(t, task.SComplete, res.Status())
+				require.False(t, done)
+				assert.Equal(t, tc.wantUpdate, s.update)
+				assert.Equal(t, tc.wantCurrent, s.current)
+				assert.Equal(t, tc.wantCollisions, s.collisions)
 
-			res, done := task.RunTask(context.Background(), TaskRevision[runtime.PDGroupTuple](c.state, fc))
-			assert.Equal(tt, c.expectedResult.String(), res.Status().String(), c.desc)
-			assert.False(tt, done, c.desc)
-			update, current, collisionCount := c.state.Revision()
-			assert.Equal(tt, c.expectedUpdateRevision, update, c.desc)
-			assert.Equal(tt, c.expectedCurrentRevision, current, c.desc)
-			assert.Equal(tt, c.expectedCollisionCount, collisionCount, c.desc)
-
-			// record currentRevision and collisionCount
-			c.state.currentRevision = Lazy[string](func() string {
-				return current
-			})
-			c.state.collisionCount = Lazy[*int32](func() *int32 {
-				return &collisionCount
-			})
-
-			// rerun Revision task and make sure that status is unchanged
-			res2, _ := task.RunTask(context.Background(), TaskRevision[runtime.PDGroupTuple](c.state, fc))
-			assert.Equal(tt, c.expectedResult.String(), res2.Status().String(), c.desc)
-			update, current, collisionCount = c.state.Revision()
-			assert.Equal(tt, c.expectedUpdateRevision, update, c.desc)
-			assert.Equal(tt, c.expectedCurrentRevision, current, c.desc)
-			assert.Equal(tt, c.expectedCollisionCount, collisionCount, c.desc)
+				// Reconcile again with the previous result persisted in status.
+				s.obj.Status.CurrentRevision = s.current
+				s.obj.Status.CollisionCount = ptr.To(s.collisions)
+				s.update, s.current, s.collisions = "", "", 0
+			}
 		})
 	}
 }

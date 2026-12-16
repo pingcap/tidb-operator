@@ -56,7 +56,7 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 	return task.NameTaskFunc("Pod", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
 
-		expected := newPod(state.Cluster(), state.TiCDC(), state.FeatureGates())
+		expected := newPod(state.Cluster(), state.Object(), state.FeatureGates())
 		pod := state.Pod()
 		if pod == nil {
 			// Pod needs PD address as a parameter
@@ -72,7 +72,7 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 			return task.Complete().With("pod is created")
 		}
 
-		if !reloadable.CheckTiCDCPod(state.TiCDC(), pod) {
+		if !reloadable.CheckTiCDCPod(state.Object(), pod) {
 			if state.IsHealthy() || statefulset.IsPodReady(pod) {
 				wait, err := preDeleteCheck(ctx, logger, state.TiCDCClient)
 				if err != nil {

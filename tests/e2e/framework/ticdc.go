@@ -21,7 +21,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/utils/waiter"
@@ -47,7 +46,7 @@ func (f *Framework) WaitForTiCDCGroupReady(ctx context.Context, cg *v1alpha1.TiC
 		waiter.LongTaskTimeout,
 	))
 	f.Must(waiter.WaitForTiCDCsHealthy(ctx, f.Client, cg, waiter.LongTaskTimeout))
-	f.Must(waiter.WaitForPodsReady(ctx, f.Client, runtime.FromTiCDCGroup(cg), waiter.LongTaskTimeout))
+	f.Must(waiter.WaitForPodsReady[scope.TiCDCGroup](ctx, f.Client, cg, waiter.LongTaskTimeout))
 }
 
 func (f *Framework) WaitTiCDCPreStopHookSuccess(ctx context.Context, cdc *v1alpha1.TiCDC) {

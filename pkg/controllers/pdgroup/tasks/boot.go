@@ -29,7 +29,7 @@ import (
 
 func TaskBoot(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("Boot", func(ctx context.Context) task.Result {
-		pdg := state.PDGroup()
+		pdg := state.Object()
 		if !state.IsBootstrapped && !pdg.Spec.Bootstrapped {
 			return task.Wait().With("skip the task and wait until the pd svc is available")
 		}

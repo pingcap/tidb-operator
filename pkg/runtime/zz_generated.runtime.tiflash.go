@@ -35,26 +35,6 @@ type (
 	TiFlash v1alpha1.TiFlash
 )
 
-type TiFlashTuple struct{}
-
-var _ InstanceTuple[*v1alpha1.TiFlash, *TiFlash] = TiFlashTuple{}
-
-func (TiFlashTuple) From(t *v1alpha1.TiFlash) *TiFlash {
-	return FromTiFlash(t)
-}
-
-func (TiFlashTuple) FromSlice(t []*v1alpha1.TiFlash) []*TiFlash {
-	return FromTiFlashSlice(t)
-}
-
-func (TiFlashTuple) To(t *TiFlash) *v1alpha1.TiFlash {
-	return ToTiFlash(t)
-}
-
-func (TiFlashTuple) ToSlice(t []*TiFlash) []*v1alpha1.TiFlash {
-	return ToTiFlashSlice(t)
-}
-
 func FromTiFlash(in *v1alpha1.TiFlash) *TiFlash {
 	return (*TiFlash)(in)
 }
@@ -242,26 +222,6 @@ func (in *TiFlash) SupportsOffline() bool {
 type (
 	TiFlashGroup v1alpha1.TiFlashGroup
 )
-
-type TiFlashGroupTuple struct{}
-
-var _ GroupTuple[*v1alpha1.TiFlashGroup, *TiFlashGroup] = TiFlashGroupTuple{}
-
-func (TiFlashGroupTuple) From(t *v1alpha1.TiFlashGroup) *TiFlashGroup {
-	return FromTiFlashGroup(t)
-}
-
-func (TiFlashGroupTuple) FromSlice(t []*v1alpha1.TiFlashGroup) []*TiFlashGroup {
-	return FromTiFlashGroupSlice(t)
-}
-
-func (TiFlashGroupTuple) To(t *TiFlashGroup) *v1alpha1.TiFlashGroup {
-	return ToTiFlashGroup(t)
-}
-
-func (TiFlashGroupTuple) ToSlice(t []*TiFlashGroup) []*v1alpha1.TiFlashGroup {
-	return ToTiFlashGroupSlice(t)
-}
 
 func FromTiFlashGroup(g *v1alpha1.TiFlashGroup) *TiFlashGroup {
 	return (*TiFlashGroup)(g)

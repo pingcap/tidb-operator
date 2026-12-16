@@ -30,7 +30,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
@@ -47,20 +46,20 @@ func TestPreferNewer(t *testing.T) {
 
 	cases := []struct {
 		name            string
-		input, expected []*runtime.PD
+		input, expected []*v1alpha1.PD
 	}{
 		{name: "empty"},
-		{name: "single", input: []*runtime.PD{older}, expected: []*runtime.PD{older}},
-		{name: "newest last", input: []*runtime.PD{older, newer}, expected: []*runtime.PD{newer}},
-		{name: "newest first", input: []*runtime.PD{newer, older}, expected: []*runtime.PD{newer}},
-		{name: "equal timestamps", input: []*runtime.PD{newer, older, tied}, expected: []*runtime.PD{newer, tied}},
-		{name: "missing timestamp", input: []*runtime.PD{unknown, newer}, expected: []*runtime.PD{newer}},
-		{name: "all timestamps missing", input: []*runtime.PD{unknown, unknown2}, expected: []*runtime.PD{unknown, unknown2}},
+		{name: "single", input: []*v1alpha1.PD{older}, expected: []*v1alpha1.PD{older}},
+		{name: "newest last", input: []*v1alpha1.PD{older, newer}, expected: []*v1alpha1.PD{newer}},
+		{name: "newest first", input: []*v1alpha1.PD{newer, older}, expected: []*v1alpha1.PD{newer}},
+		{name: "equal timestamps", input: []*v1alpha1.PD{newer, older, tied}, expected: []*v1alpha1.PD{newer, tied}},
+		{name: "missing timestamp", input: []*v1alpha1.PD{unknown, newer}, expected: []*v1alpha1.PD{newer}},
+		{name: "all timestamps missing", input: []*v1alpha1.PD{unknown, unknown2}, expected: []*v1alpha1.PD{unknown, unknown2}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			original := append([]*runtime.PD(nil), tc.input...)
-			assert.Equal(t, tc.expected, PreferNewer[*runtime.PD]().Prefer(tc.input))
+			original := append([]*v1alpha1.PD(nil), tc.input...)
+			assert.Equal(t, tc.expected, PreferNewer[scope.PD]().Prefer(tc.input))
 			assert.Equal(t, original, tc.input)
 		})
 	}
@@ -69,26 +68,26 @@ func TestPreferNewer(t *testing.T) {
 func TestSelector(t *testing.T) {
 	cases := []struct {
 		desc     string
-		filters  []FilterPolicy[*runtime.PD]
-		ps       []PreferPolicy[*runtime.PD]
-		allowed  []*runtime.PD
+		filters  []FilterPolicy[*v1alpha1.PD]
+		ps       []PreferPolicy[*v1alpha1.PD]
+		allowed  []*v1alpha1.PD
 		expected string
 	}{
 		{
 			desc: "filter rejects when no eligible instance",
-			filters: []FilterPolicy[*runtime.PD]{
-				FilterPolicyFunc[*runtime.PD](func([]*runtime.PD) []*runtime.PD {
-					return []*runtime.PD{}
+			filters: []FilterPolicy[*v1alpha1.PD]{
+				FilterPolicyFunc[*v1alpha1.PD](func([]*v1alpha1.PD) []*v1alpha1.PD {
+					return []*v1alpha1.PD{}
 				}),
 			},
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePD("aaa", true, true),
 			},
 			expected: "",
 		},
 		{
 			desc: "no policy",
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePD("aaa", true, true),
 				fakePD("bbb", true, false),
 				fakePD("ccc", true, true),
@@ -98,11 +97,11 @@ func TestSelector(t *testing.T) {
 		},
 		{
 			desc: "prefer unready",
-			ps: []PreferPolicy[*runtime.PD]{
-				PreferUnready[*runtime.PD](),
-				PreferNotRunning[*runtime.PD](),
+			ps: []PreferPolicy[*v1alpha1.PD]{
+				PreferUnready[scope.PD](),
+				PreferNotRunning[scope.PD](),
 			},
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePD("aaa", true, true),
 				fakePD("bbb", true, false),
 				fakePD("ccc", true, true),
@@ -112,11 +111,11 @@ func TestSelector(t *testing.T) {
 		},
 		{
 			desc: "prefer not running",
-			ps: []PreferPolicy[*runtime.PD]{
-				PreferUnready[*runtime.PD](),
-				PreferNotRunning[*runtime.PD](),
+			ps: []PreferPolicy[*v1alpha1.PD]{
+				PreferUnready[scope.PD](),
+				PreferNotRunning[scope.PD](),
 			},
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePD("aaa", true, true),
 				fakePD("bbb", true, false),
 				fakePD("ccc", false, true),
@@ -126,11 +125,11 @@ func TestSelector(t *testing.T) {
 		},
 		{
 			desc: "prefer unready and not running",
-			ps: []PreferPolicy[*runtime.PD]{
-				PreferUnready[*runtime.PD](),
-				PreferNotRunning[*runtime.PD](),
+			ps: []PreferPolicy[*v1alpha1.PD]{
+				PreferUnready[scope.PD](),
+				PreferNotRunning[scope.PD](),
 			},
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePD("aaa", true, true),
 				fakePD("bbb", true, false),
 				fakePD("ccc", false, true),
@@ -140,10 +139,10 @@ func TestSelector(t *testing.T) {
 		},
 		{
 			desc: "prefer priority - single priority",
-			ps: []PreferPolicy[*runtime.PD]{
-				PreferPriority[*runtime.PD](),
+			ps: []PreferPolicy[*v1alpha1.PD]{
+				PreferPriority[scope.PD](),
 			},
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePDWithPriority("aaa", true, true, "1"),
 				fakePDWithPriority("bbb", true, true, "5"),
 				fakePDWithPriority("ccc", true, true, "3"),
@@ -153,10 +152,10 @@ func TestSelector(t *testing.T) {
 		},
 		{
 			desc: "prefer priority - multiple with same priority",
-			ps: []PreferPolicy[*runtime.PD]{
-				PreferPriority[*runtime.PD](),
+			ps: []PreferPolicy[*v1alpha1.PD]{
+				PreferPriority[scope.PD](),
 			},
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePDWithPriority("aaa", true, true, "0"),
 				fakePDWithPriority("bbb", true, true, "0"),
 				fakePDWithPriority("ccc", true, true, "3"),
@@ -166,10 +165,10 @@ func TestSelector(t *testing.T) {
 		},
 		{
 			desc: "prefer priority - no priority annotations",
-			ps: []PreferPolicy[*runtime.PD]{
-				PreferPriority[*runtime.PD](),
+			ps: []PreferPolicy[*v1alpha1.PD]{
+				PreferPriority[scope.PD](),
 			},
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePD("aaa", true, true),
 				fakePD("bbb", true, true),
 				fakePD("ccc", true, true),
@@ -178,10 +177,10 @@ func TestSelector(t *testing.T) {
 		},
 		{
 			desc: "prefer priority - invalid priority values ignored",
-			ps: []PreferPolicy[*runtime.PD]{
-				PreferPriority[*runtime.PD](),
+			ps: []PreferPolicy[*v1alpha1.PD]{
+				PreferPriority[scope.PD](),
 			},
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePDWithPriority("aaa", true, true, "-1"),
 				fakePDWithPriority("bbb", true, true, "invalid"),
 				fakePDWithPriority("ccc", true, true, "2"),
@@ -191,10 +190,10 @@ func TestSelector(t *testing.T) {
 		},
 		{
 			desc: "prefer priority - negative priority ignored",
-			ps: []PreferPolicy[*runtime.PD]{
-				PreferPriority[*runtime.PD](),
+			ps: []PreferPolicy[*v1alpha1.PD]{
+				PreferPriority[scope.PD](),
 			},
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePDWithPriority("aaa", true, true, "-100"),
 				fakePDWithPriority("bbb", true, true, "0"),
 				fakePD("ccc", true, true),
@@ -203,11 +202,11 @@ func TestSelector(t *testing.T) {
 		},
 		{
 			desc: "prefer priority combined with prefer unready",
-			ps: []PreferPolicy[*runtime.PD]{
-				PreferUnready[*runtime.PD](),
-				PreferPriority[*runtime.PD](),
+			ps: []PreferPolicy[*v1alpha1.PD]{
+				PreferUnready[scope.PD](),
+				PreferPriority[scope.PD](),
 			},
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePDWithPriority("aaa", true, true, "0"),
 				fakePDWithPriority("bbb", true, false, "5"),
 				fakePDWithPriority("ccc", true, false, "8"),
@@ -217,12 +216,12 @@ func TestSelector(t *testing.T) {
 		},
 		{
 			desc: "priority, unready, not running",
-			ps: []PreferPolicy[*runtime.PD]{
-				PreferPriority[*runtime.PD](),
-				PreferUnready[*runtime.PD](),
-				PreferNotRunning[*runtime.PD](),
+			ps: []PreferPolicy[*v1alpha1.PD]{
+				PreferPriority[scope.PD](),
+				PreferUnready[scope.PD](),
+				PreferNotRunning[scope.PD](),
 			},
-			allowed: []*runtime.PD{
+			allowed: []*v1alpha1.PD{
 				fakePDWithPriority("aaa", true, true, "0"),
 				fakePDWithPriority("bbb", true, false, "10"),
 				fakePDWithPriority("ccc", false, true, "10"),
@@ -245,8 +244,8 @@ func TestSelector(t *testing.T) {
 	}
 }
 
-func fakePD(name string, running, ready bool) *runtime.PD {
-	return runtime.FromPD(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+func fakePD(name string, running, ready bool) *v1alpha1.PD {
+	return fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 		obj.UID = types.UID(name)
 		obj.Generation = 2
 		obj.Labels = map[string]string{
@@ -261,11 +260,11 @@ func fakePD(name string, running, ready bool) *runtime.PD {
 			coreutil.SetStatusCondition[scope.PD](obj, *coreutil.Ready())
 		}
 		return obj
-	}))
+	})
 }
 
-func fakePDWithPriority(name string, running, ready bool, priority string) *runtime.PD {
-	return runtime.FromPD(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+func fakePDWithPriority(name string, running, ready bool, priority string) *v1alpha1.PD {
+	return fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 		obj.Generation = 2
 		obj.Labels = map[string]string{
 			v1alpha1.LabelKeyInstanceRevisionHash: "test",
@@ -282,18 +281,18 @@ func fakePDWithPriority(name string, running, ready bool, priority string) *runt
 			coreutil.SetStatusCondition[scope.PD](obj, *coreutil.Ready())
 		}
 		return obj
-	}))
+	})
 }
 
 func TestPreferPriority(t *testing.T) {
 	cases := []struct {
 		desc     string
-		input    []*runtime.PD
+		input    []*v1alpha1.PD
 		expected []string
 	}{
 		{
 			desc: "single instance with highest priority",
-			input: []*runtime.PD{
+			input: []*v1alpha1.PD{
 				fakePDWithPriority("pd-0", true, true, "1"),
 				fakePDWithPriority("pd-1", true, true, "10"),
 				fakePDWithPriority("pd-2", true, true, "5"),
@@ -302,7 +301,7 @@ func TestPreferPriority(t *testing.T) {
 		},
 		{
 			desc: "multiple instances with same highest priority",
-			input: []*runtime.PD{
+			input: []*v1alpha1.PD{
 				fakePDWithPriority("pd-0", true, true, "10"),
 				fakePDWithPriority("pd-1", true, true, "10"),
 				fakePDWithPriority("pd-2", true, true, "5"),
@@ -311,7 +310,7 @@ func TestPreferPriority(t *testing.T) {
 		},
 		{
 			desc: "no priority annotations returns all",
-			input: []*runtime.PD{
+			input: []*v1alpha1.PD{
 				fakePD("pd-0", true, true),
 				fakePD("pd-1", true, true),
 				fakePD("pd-2", true, true),
@@ -320,7 +319,7 @@ func TestPreferPriority(t *testing.T) {
 		},
 		{
 			desc: "invalid priorities are ignored",
-			input: []*runtime.PD{
+			input: []*v1alpha1.PD{
 				fakePDWithPriority("pd-0", true, true, "invalid"),
 				fakePDWithPriority("pd-1", true, true, "3.14"),
 				fakePDWithPriority("pd-2", true, true, "5"),
@@ -329,7 +328,7 @@ func TestPreferPriority(t *testing.T) {
 		},
 		{
 			desc: "negative priorities are ignored",
-			input: []*runtime.PD{
+			input: []*v1alpha1.PD{
 				fakePDWithPriority("pd-0", true, true, "-1"),
 				fakePDWithPriority("pd-1", true, true, "-100"),
 				fakePDWithPriority("pd-2", true, true, "0"),
@@ -338,7 +337,7 @@ func TestPreferPriority(t *testing.T) {
 		},
 		{
 			desc: "mix of valid, invalid, and missing priorities",
-			input: []*runtime.PD{
+			input: []*v1alpha1.PD{
 				fakePD("pd-0", true, true),
 				fakePDWithPriority("pd-1", true, true, "invalid"),
 				fakePDWithPriority("pd-2", true, true, "3"),
@@ -349,7 +348,7 @@ func TestPreferPriority(t *testing.T) {
 		},
 		{
 			desc: "all invalid or missing priorities returns all",
-			input: []*runtime.PD{
+			input: []*v1alpha1.PD{
 				fakePD("pd-0", true, true),
 				fakePDWithPriority("pd-1", true, true, "invalid"),
 				fakePDWithPriority("pd-2", true, true, "-1"),
@@ -358,7 +357,7 @@ func TestPreferPriority(t *testing.T) {
 		},
 		{
 			desc: "priority zero is valid",
-			input: []*runtime.PD{
+			input: []*v1alpha1.PD{
 				fakePDWithPriority("pd-0", true, true, "0"),
 				fakePDWithPriority("pd-1", true, true, "0"),
 			},
@@ -366,7 +365,7 @@ func TestPreferPriority(t *testing.T) {
 		},
 		{
 			desc: "large priority values",
-			input: []*runtime.PD{
+			input: []*v1alpha1.PD{
 				fakePDWithPriority("pd-0", true, true, "1000000"),
 				fakePDWithPriority("pd-1", true, true, "999999"),
 				fakePDWithPriority("pd-2", true, true, "999999"),
@@ -380,7 +379,7 @@ func TestPreferPriority(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			policy := PreferPriority[*runtime.PD]()
+			policy := PreferPriority[scope.PD]()
 			result := policy.Prefer(c.input)
 
 			// Extract names from result
@@ -398,7 +397,7 @@ func TestFilterOutdated(t *testing.T) {
 	t.Parallel()
 
 	const rev = "rev-current"
-	filter := FilterOutdated[*runtime.PD](rev)
+	filter := FilterOutdated[scope.PD](rev)
 
 	current := fakePD("pd-a", true, true)
 	current.Labels = map[string]string{
@@ -409,8 +408,8 @@ func TestFilterOutdated(t *testing.T) {
 		v1alpha1.LabelKeyInstanceRevisionHash: "rev-old",
 	}
 
-	assert.Equal(t, []*runtime.PD{current}, filter.Filter([]*runtime.PD{current, outdated}))
-	assert.Empty(t, filter.Filter([]*runtime.PD{outdated}))
+	assert.Equal(t, []*v1alpha1.PD{current}, filter.Filter([]*v1alpha1.PD{current, outdated}))
+	assert.Empty(t, filter.Filter([]*v1alpha1.PD{outdated}))
 }
 
 func TestFilterOutdatedCancelOfflineSelector(t *testing.T) {
@@ -418,8 +417,8 @@ func TestFilterOutdatedCancelOfflineSelector(t *testing.T) {
 
 	const rev = "rev-current"
 	selector := NewSelectorWithFilter(
-		[]FilterPolicy[*runtime.PD]{
-			FilterOutdated[*runtime.PD](rev),
+		[]FilterPolicy[*v1alpha1.PD]{
+			FilterOutdated[scope.PD](rev),
 		},
 	)
 
@@ -432,21 +431,21 @@ func TestFilterOutdatedCancelOfflineSelector(t *testing.T) {
 		v1alpha1.LabelKeyInstanceRevisionHash: "rev-old",
 	}
 
-	assert.Equal(t, "pd-a", selector.Choose([]*runtime.PD{current, outdated}))
-	assert.Empty(t, selector.Choose([]*runtime.PD{outdated}))
+	assert.Equal(t, "pd-a", selector.Choose([]*v1alpha1.PD{current, outdated}))
+	assert.Empty(t, selector.Choose([]*v1alpha1.PD{outdated}))
 }
 
 func TestFilterAnnotationAbsent(t *testing.T) {
 	t.Parallel()
 
-	filter := FilterAnnotationAbsent[*runtime.TiProxy](v1alpha1.AnnoKeyTiProxyReviveAbandoned)
+	filter := FilterAnnotationAbsent[scope.TiProxy](v1alpha1.AnnoKeyTiProxyReviveAbandoned)
 
-	revivable := &runtime.TiProxy{
+	revivable := &v1alpha1.TiProxy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "tiproxy-a",
 		},
 	}
-	abandoned := &runtime.TiProxy{
+	abandoned := &v1alpha1.TiProxy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "tiproxy-b",
 			Annotations: map[string]string{
@@ -455,16 +454,16 @@ func TestFilterAnnotationAbsent(t *testing.T) {
 		},
 	}
 
-	assert.Equal(t, []*runtime.TiProxy{revivable}, filter.Filter([]*runtime.TiProxy{revivable, abandoned}))
-	assert.Empty(t, filter.Filter([]*runtime.TiProxy{abandoned}))
+	assert.Equal(t, []*v1alpha1.TiProxy{revivable}, filter.Filter([]*v1alpha1.TiProxy{revivable, abandoned}))
+	assert.Empty(t, filter.Filter([]*v1alpha1.TiProxy{abandoned}))
 }
 
 func TestPreferVolumeCapacityExceedsRequest(t *testing.T) {
-	makeInstance := func(name string, status metav1.ConditionStatus, generation int64) *runtime.PD {
+	makeInstance := func(name string, status metav1.ConditionStatus, generation int64) *v1alpha1.PD {
 		in := fakePD(name, true, true)
 		in.Generation = 7
 		if status != "" {
-			coreutil.SetStatusCondition[scope.PD](runtime.ToPD(in), metav1.Condition{
+			coreutil.SetStatusCondition[scope.PD](in, metav1.Condition{
 				Type: v1alpha1.CondVolumeCapacityExceedsRequest, Status: status, Reason: "CapacityObserved",
 			})
 			for i := range in.Status.Conditions {
@@ -481,18 +480,18 @@ func TestPreferVolumeCapacityExceedsRequest(t *testing.T) {
 	stale := makeInstance("stale", metav1.ConditionTrue, 6)
 	matched := makeInstance("matched", metav1.ConditionFalse, 7)
 	unknown := makeInstance("unknown", metav1.ConditionUnknown, 7)
-	policy := PreferVolumeCapacityExceedsRequest[*runtime.PD]()
-	assert.Equal(t, []*runtime.PD{current, other}, policy.Prefer([]*runtime.PD{absent, stale, matched, current, unknown, other}))
-	assert.Empty(t, policy.Prefer([]*runtime.PD{absent, stale, matched, unknown}))
-	selector := NewSelector(PreferPriority[*runtime.PD](), PreferUnready[*runtime.PD](), PreferNotRunning[*runtime.PD](), policy)
+	policy := PreferVolumeCapacityExceedsRequest[scope.PD]()
+	assert.Equal(t, []*v1alpha1.PD{current, other}, policy.Prefer([]*v1alpha1.PD{absent, stale, matched, current, unknown, other}))
+	assert.Empty(t, policy.Prefer([]*v1alpha1.PD{absent, stale, matched, unknown}))
+	selector := NewSelector(PreferPriority[scope.PD](), PreferUnready[scope.PD](), PreferNotRunning[scope.PD](), policy)
 	absent.Annotations = map[string]string{v1alpha1.AnnoKeyPriority: "0"}
-	assert.Equal(t, "current", selector.Choose([]*runtime.PD{absent, current}))
-	assert.Equal(t, "absent", selector.Choose([]*runtime.PD{absent, stale}))
+	assert.Equal(t, "current", selector.Choose([]*v1alpha1.PD{absent, current}))
+	assert.Equal(t, "absent", selector.Choose([]*v1alpha1.PD{absent, stale}))
 	other.Annotations = map[string]string{v1alpha1.AnnoKeyPriority: "0"}
-	assert.Equal(t, "other", selector.Choose([]*runtime.PD{current, other}))
+	assert.Equal(t, "other", selector.Choose([]*v1alpha1.PD{current, other}))
 	// A group-specific policy appended by the builder retains higher priority.
-	topology := PreferPolicyFunc[*runtime.PD](func(in []*runtime.PD) []*runtime.PD { return in[:1] })
-	assert.Equal(t, "absent", NewSelector(policy, topology).Choose([]*runtime.PD{absent, current}))
+	topology := PreferPolicyFunc[*v1alpha1.PD](func(in []*v1alpha1.PD) []*v1alpha1.PD { return in[:1] })
+	assert.Equal(t, "absent", NewSelector(policy, topology).Choose([]*v1alpha1.PD{absent, current}))
 }
 
 func TestPodDeletionCost(t *testing.T) {
@@ -546,9 +545,9 @@ func TestPreferPodDeletionCost(t *testing.T) {
 			if tc.readError {
 				cli.WithError("list", "pods", fmt.Errorf("pod read failed"))
 			}
-			policy := PreferPodDeletionCost[*runtime.PD](cli)
+			policy := PreferPodDeletionCost[scope.PD](cli)
 			var names []string
-			for _, in := range policy.Prefer([]*runtime.PD{first, second}) {
+			for _, in := range policy.Prefer([]*v1alpha1.PD{first, second}) {
 				names = append(names, in.GetName())
 			}
 			assert.ElementsMatch(t, tc.expected, names)
@@ -565,8 +564,8 @@ func TestPreferPodDeletionCostCachesReads(t *testing.T) {
 				cli.WithError("list", "pods", fmt.Errorf("pod read failed"))
 			}
 			counted := &podListCountingClient{Client: cli}
-			instances := []*runtime.PD{first, second}
-			policy := PreferPodDeletionCost[*runtime.PD](counted)
+			instances := []*v1alpha1.PD{first, second}
+			policy := PreferPodDeletionCost[scope.PD](counted)
 			want := policy.Prefer(instances)
 			assert.Equal(t, want, policy.Prefer(instances))
 			expectedReads := 2
@@ -575,7 +574,7 @@ func TestPreferPodDeletionCostCachesReads(t *testing.T) {
 			}
 			assert.Equal(t, expectedReads, counted.lists)
 			// A new policy must read Pods again on the next updater execution.
-			assert.Equal(t, want, PreferPodDeletionCost[*runtime.PD](counted).Prefer(instances))
+			assert.Equal(t, want, PreferPodDeletionCost[scope.PD](counted).Prefer(instances))
 			assert.Equal(t, expectedReads+2, counted.lists)
 		})
 	}
@@ -591,13 +590,13 @@ func (c *podListCountingClient) List(ctx context.Context, list ctrlclient.Object
 	return c.Client.List(ctx, list, opts...)
 }
 
-func podWithDeletionCost(in runtime.Instance, cost string) *corev1.Pod {
+func podWithDeletionCost(in *v1alpha1.PD, cost string) *corev1.Pod {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		// A non-default name also covers adopted Pods.
 		Name: "adopted-" + in.GetName(), Namespace: in.GetNamespace(),
 		Labels: map[string]string{
 			v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
-			v1alpha1.LabelKeyComponent: in.Component(),
+			v1alpha1.LabelKeyComponent: scope.Component[scope.PD](),
 			v1alpha1.LabelKeyInstance:  in.GetName(),
 		},
 		OwnerReferences: []metav1.OwnerReference{{

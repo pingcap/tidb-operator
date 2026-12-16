@@ -85,7 +85,7 @@ func TestTaskConfigMap(t *testing.T) {
 			t.Parallel()
 
 			ctx := context.Background()
-			fc := client.NewFakeClient(c.state.DMWorker(), c.state.Cluster())
+			fc := client.NewFakeClient(c.state.Object(), c.state.Cluster())
 			for _, obj := range c.objs {
 				require.NoError(t, fc.Apply(ctx, obj))
 			}

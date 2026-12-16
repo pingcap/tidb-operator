@@ -33,10 +33,10 @@ func TaskConfigMap(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("ConfigMap", func(ctx context.Context) task.Result {
 		cfg := tiproxycfg.Config{}
 		decoder, encoder := toml.Codec[tiproxycfg.Config]()
-		if err := decoder.Decode([]byte(state.TiProxy().Spec.Config), &cfg); err != nil {
+		if err := decoder.Decode([]byte(state.Object().Spec.Config), &cfg); err != nil {
 			return task.Fail().With("tiproxy config cannot be decoded: %v", err)
 		}
-		if err := cfg.Overlay(state.Cluster(), state.TiProxy()); err != nil {
+		if err := cfg.Overlay(state.Cluster(), state.Object()); err != nil {
 			return task.Fail().With("cannot generate tiproxy config: %v", err)
 		}
 
@@ -45,7 +45,7 @@ func TaskConfigMap(state *ReconcileContext, c client.Client) task.Task {
 			return task.Fail().With("tiproxy config cannot be encoded: %v", err)
 		}
 
-		expected := newConfigMap(state.TiProxy(), data)
+		expected := newConfigMap(state.Object(), data)
 		if e := c.Apply(ctx, expected); e != nil {
 			return task.Fail().With("can't create/update cm of tiproxy: %v", e)
 		}

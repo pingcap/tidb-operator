@@ -28,7 +28,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 )
@@ -56,21 +55,21 @@ func newGracefulExecutor(
 	t *testing.T,
 	cli client.Client,
 	desired int,
-	instances ...*runtime.TiProxy,
+	instances ...*v1alpha1.TiProxy,
 ) updater.Executor {
 	t.Helper()
-	return updater.New[runtime.TiProxyTuple]().
+	return updater.New[scope.TiProxy]().
 		WithInstances(instances...).
 		WithDesired(desired).
 		WithClient(cli).
 		WithRevision(testUpdateRevision).
 		WithCancelOfflineFilterPolicy(
-			updater.FilterOutdated[*runtime.TiProxy](testUpdateRevision),
-			updater.FilterAnnotationAbsent[*runtime.TiProxy](v1alpha1.AnnoKeyTiProxyReviveAbandoned),
+			updater.FilterOutdated[scope.TiProxy](testUpdateRevision),
+			updater.FilterAnnotationAbsent[scope.TiProxy](v1alpha1.AnnoKeyTiProxyReviveAbandoned),
 		).
 		WithDirectDeleteOutdated(true).
-		WithNewFactory(updater.NewFunc[*runtime.TiProxy](func() *runtime.TiProxy {
-			return &runtime.TiProxy{
+		WithNewFactory(updater.NewFunc[*v1alpha1.TiProxy](func() *v1alpha1.TiProxy {
+			return &v1alpha1.TiProxy{
 				ObjectMeta: metav1.ObjectMeta{Namespace: "ns"},
 				Spec:       v1alpha1.TiProxySpec{Offline: ptr.To(false)},
 			}
@@ -85,7 +84,7 @@ func TestExecutorScaleInUpdateMarksOffline(t *testing.T) {
 	obj := gracefulTiProxy("tiproxy-a", testUpdateRevision)
 	cli := client.NewFakeClient(obj)
 
-	_, err := newGracefulExecutor(t, cli, 0, runtime.FromTiProxy(obj)).Do(ctx)
+	_, err := newGracefulExecutor(t, cli, 0, obj).Do(ctx)
 	require.NoError(t, err)
 
 	actual := &v1alpha1.TiProxy{}
@@ -104,9 +103,9 @@ func TestExecutorScaleInUpdateMarksOfflineDuringRollingReplace(t *testing.T) {
 	cli := client.NewFakeClient(currentA, currentB, outdated)
 
 	_, err := newGracefulExecutor(t, cli, 1,
-		runtime.FromTiProxy(currentA),
-		runtime.FromTiProxy(currentB),
-		runtime.FromTiProxy(outdated),
+		currentA,
+		currentB,
+		outdated,
 	).Do(ctx)
 	require.NoError(t, err)
 
@@ -135,7 +134,7 @@ func TestExecutorScaleOutRevivesGracefulOfflineInstance(t *testing.T) {
 	obj.Spec.Offline = ptr.To(true)
 	cli := client.NewFakeClient(obj)
 
-	_, err := newGracefulExecutor(t, cli, 2, runtime.FromTiProxy(obj)).Do(ctx)
+	_, err := newGracefulExecutor(t, cli, 2, obj).Do(ctx)
 	require.NoError(t, err)
 
 	actual := &v1alpha1.TiProxy{}
@@ -153,8 +152,8 @@ func TestExecutorScaleOutSkipsOutdatedOfflineInstance(t *testing.T) {
 	cli := client.NewFakeClient(outdated, current)
 
 	_, err := newGracefulExecutor(t, cli, 3,
-		runtime.FromTiProxy(outdated),
-		runtime.FromTiProxy(current),
+		outdated,
+		current,
 	).Do(ctx)
 	require.NoError(t, err)
 
@@ -178,8 +177,8 @@ func TestExecutorScaleOutSkipsReviveAbandonedInstance(t *testing.T) {
 	cli := client.NewFakeClient(abandoned, current)
 
 	_, err := newGracefulExecutor(t, cli, 3,
-		runtime.FromTiProxy(abandoned),
-		runtime.FromTiProxy(current),
+		abandoned,
+		current,
 	).Do(ctx)
 	require.NoError(t, err)
 

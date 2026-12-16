@@ -20,27 +20,37 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/topology"
 )
 
-type topologyPolicy[R runtime.Instance] struct {
+type topologyPolicy[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+] struct {
 	all     topology.Scheduler
 	updated topology.Scheduler
 
 	rev string
 }
 
-type TopologyPolicy[R runtime.Instance] interface {
-	updater.AddHook[R]
-	updater.DelHook[R]
-	updater.UpdateHook[R]
-	PolicyScaleIn() updater.PreferPolicy[R]
-	PolicyUpdate() updater.PreferPolicy[R]
+type TopologyPolicy[F client.Object] interface {
+	updater.AddHook[F]
+	updater.DelHook[F]
+	updater.UpdateHook[F]
+	PolicyScaleIn() updater.PreferPolicy[F]
+	PolicyUpdate() updater.PreferPolicy[F]
 }
 
-func NewTopologyPolicy[R runtime.Instance](ts []v1alpha1.ScheduleTopology, rev string, rs ...R) (TopologyPolicy[R], error) {
+func NewTopologyPolicy[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+](ts []v1alpha1.ScheduleTopology, rev string, rs ...F) (TopologyPolicy[F], error) {
 	all, err := topology.New(ts)
 	if err != nil {
 		return nil, err
@@ -49,12 +59,13 @@ func NewTopologyPolicy[R runtime.Instance](ts []v1alpha1.ScheduleTopology, rev s
 	if err != nil {
 		return nil, err
 	}
-	p := &topologyPolicy[R]{
+	p := &topologyPolicy[S, F, T]{
 		all:     all,
 		updated: updated,
 		rev:     rev,
 	}
-	for _, r := range rs {
+	for _, obj := range rs {
+		r := scope.From[S](obj)
 		// skip deleting instance, now all deleting instances are ignored in updater
 		if coreutil.IsDeleting(r) {
 			continue
@@ -68,7 +79,8 @@ func NewTopologyPolicy[R runtime.Instance](ts []v1alpha1.ScheduleTopology, rev s
 	return p, nil
 }
 
-func (p *topologyPolicy[R]) Add(update R) R {
+func (p *topologyPolicy[S, F, T]) Add(obj F) F {
+	update := scope.From[S](obj)
 	topo := update.GetTopology()
 	// topology is not set
 	if len(topo) == 0 {
@@ -83,42 +95,47 @@ func (p *topologyPolicy[R]) Add(update R) R {
 		p.updated.Add(update.GetName(), update.GetTopology())
 	}
 
-	return update
+	return obj
 }
 
-func (p *topologyPolicy[R]) Update(update, outdated R) R {
-	update.SetTopology(outdated.GetTopology())
+func (p *topologyPolicy[S, F, T]) Update(obj, outdated F) F {
+	update := scope.From[S](obj)
+	update.SetTopology(coreutil.Topology[S](outdated))
 
 	p.all.Add(update.GetName(), update.GetTopology())
 	if update.GetUpdateRevision() == p.rev {
 		p.updated.Add(update.GetName(), update.GetTopology())
 	}
 
-	return update
+	return obj
 }
 
-func (p *topologyPolicy[R]) Delete(name string) {
+func (p *topologyPolicy[S, F, T]) Delete(name string) {
 	p.all.Del(name)
 	p.updated.Del(name)
 }
 
-func (p *topologyPolicy[R]) PolicyScaleIn() updater.PreferPolicy[R] {
-	return &deletePreferPolicy[R]{
+func (p *topologyPolicy[S, F, T]) PolicyScaleIn() updater.PreferPolicy[F] {
+	return &deletePreferPolicy[S, F, T]{
 		p: p,
 	}
 }
 
-func (p *topologyPolicy[R]) PolicyUpdate() updater.PreferPolicy[R] {
-	return &updatePreferPolicy[R]{
+func (p *topologyPolicy[S, F, T]) PolicyUpdate() updater.PreferPolicy[F] {
+	return &updatePreferPolicy[S, F, T]{
 		p: p,
 	}
 }
 
-type deletePreferPolicy[R runtime.Instance] struct {
-	p *topologyPolicy[R]
+type deletePreferPolicy[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+] struct {
+	p *topologyPolicy[S, F, T]
 }
 
-func (p *deletePreferPolicy[R]) Prefer(allowed []R) []R {
+func (p *deletePreferPolicy[S, F, T]) Prefer(allowed []F) []F {
 	if len(allowed) == 0 {
 		return nil
 	}
@@ -126,7 +143,7 @@ func (p *deletePreferPolicy[R]) Prefer(allowed []R) []R {
 
 	fmt.Println("preferred delete, next del:", names)
 
-	var preferred []R
+	var preferred []F
 	for _, item := range allowed {
 		for _, name := range names {
 			if item.GetName() == name {
@@ -140,23 +157,27 @@ func (p *deletePreferPolicy[R]) Prefer(allowed []R) []R {
 	return preferred
 }
 
-type updatePreferPolicy[R runtime.Instance] struct {
-	p *topologyPolicy[R]
+type updatePreferPolicy[
+	S scope.Instance[F, T],
+	F client.Object,
+	T runtime.Instance,
+] struct {
+	p *topologyPolicy[S, F, T]
 }
 
 // Choose a preferred item to update
 // Update will not change topology spreads of "all" set.
 // However, spreads of "update" set will be changed.
-func (p *updatePreferPolicy[R]) Prefer(allowed []R) []R {
+func (p *updatePreferPolicy[S, F, T]) Prefer(allowed []F) []F {
 	if len(allowed) == 0 {
 		return nil
 	}
 	topos := p.p.updated.NextAdd()
 
-	var preferred []R
+	var preferred []F
 	for _, item := range allowed {
 		for _, topo := range topos {
-			if maps.Equal(topo, item.GetTopology()) {
+			if maps.Equal(topo, coreutil.Topology[S](item)) {
 				preferred = append(preferred, item)
 			}
 		}

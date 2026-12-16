@@ -27,7 +27,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/action"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater"
 	"github.com/pingcap/tidb-operator/v2/pkg/updater/policy"
@@ -43,7 +42,7 @@ const (
 func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFactory) task.Task {
 	return task.NameTaskFunc("Updater", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
-		dmg := state.DMGroup()
+		dmg := state.Object()
 
 		checker := action.NewUpgradeChecker[scope.DMGroup](c, state.Cluster(), logger)
 
@@ -67,8 +66,8 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		updateRevision, _, _ := state.Revision()
 
-		dms := state.Slice()
-		topoPolicy, err := policy.NewTopologyPolicy(topos, updateRevision, dms...)
+		dms := state.InstanceSlice()
+		topoPolicy, err := policy.NewTopologyPolicy[scope.DM](topos, updateRevision, dms...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
 		}
@@ -80,16 +79,16 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		allocator := af.New(dmg.Namespace, dmg.Name, instances...)
 
-		wait, err := updater.New[runtime.DMTuple]().
+		wait, err := updater.New[scope.DM]().
 			WithInstances(dms...).
-			WithDesired(int(state.Group().Replicas())).
+			WithDesired(int(coreutil.Replicas[scope.DMGroup](dmg))).
 			WithClient(c).
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(DMNewer(dmg, updateRevision, state.InstanceSlice())).
+			WithNewFactory(DMNewer(dmg, updateRevision, dms)).
 			WithAddHooks(
-				updater.AllocateName[*runtime.DM](allocator),
+				updater.AllocateName[scope.DM](allocator),
 				topoPolicy,
 			).
 			WithDelHooks(topoPolicy).
@@ -112,7 +111,7 @@ func needVersionUpgrade(dmg *v1alpha1.DMGroup) bool {
 	return dmg.Spec.Template.Spec.Version != dmg.Status.Version && dmg.Status.Version != ""
 }
 
-func DMNewer(dmg *v1alpha1.DMGroup, rev string, currentDMs []*v1alpha1.DM) updater.NewFactory[*runtime.DM] {
+func DMNewer(dmg *v1alpha1.DMGroup, rev string, currentDMs []*v1alpha1.DM) updater.NewFactory[*v1alpha1.DM] {
 	// Derive bootstrap state: if any existing instance lacks the boot annotation,
 	// the cluster has already bootstrapped and new instances should use join.
 	alreadyBootstrapped := false
@@ -123,7 +122,7 @@ func DMNewer(dmg *v1alpha1.DMGroup, rev string, currentDMs []*v1alpha1.DM) updat
 		}
 	}
 
-	return updater.NewFunc[*runtime.DM](func() *runtime.DM {
+	return updater.NewFunc[*v1alpha1.DM](func() *v1alpha1.DM {
 		spec := dmg.Spec.Template.Spec.DeepCopy()
 
 		var bootAnno map[string]string
@@ -159,6 +158,6 @@ func DMNewer(dmg *v1alpha1.DMGroup, rev string, currentDMs []*v1alpha1.DM) updat
 
 		dm.Annotations = maputil.MergeTo(dm.Annotations, bootAnno)
 
-		return runtime.FromDM(dm)
+		return dm
 	})
 }

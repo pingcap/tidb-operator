@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:generate ${GOBIN}/mockgen -write_command_comment=false -copyright_file ${BOILERPLATE_FILE} -destination mock_generated.go -package=common ${GO_MODULE}/pkg/controllers/common StatusPersister,InstanceCondSuspendedUpdater,InstanceCondReadyUpdater,InstanceCondSyncedUpdater,InstanceCondOfflineUpdater,GroupCondSuspendedUpdater,GroupCondReadyUpdater,GroupCondSyncedUpdater,GroupStatusSelectorUpdater,StatusRevisionAndReplicasUpdater
+//go:generate ${GOBIN}/mockgen -write_command_comment=false -copyright_file ${BOILERPLATE_FILE} -destination mock_generated.go -package=common -mock_names=taskStatusPersisterState=MockTaskStatusPersisterState,taskInstanceConditionOfflineState=MockTaskInstanceConditionOfflineState ${GO_MODULE}/pkg/controllers/common taskStatusPersisterState,ObjectStatusUpdater,InstanceStatusUpdater,taskInstanceConditionOfflineState,GroupStatusUpdater
 package common
 
 import (
@@ -26,21 +26,22 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/metrics"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/podutil"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/third_party/kubernetes/pkg/controller/statefulset"
 )
 
-type StatusPersister[T client.Object] interface {
-	Object() T
-	IsStatusChanged() bool
+type taskStatusPersisterState[S scope.Scheme, F client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.StatusChanged
 }
 
 func TaskStatusPersister[
 	S scope.Object[F, T],
 	F client.Object,
 	T runtime.Object,
-](state StatusPersister[F], c client.Client) task.Task {
+](state taskStatusPersisterState[S, F], c client.Client) task.Task {
 	return task.NameTaskFunc("UpdateStatus", func(ctx context.Context) task.Result {
 		obj := state.Object()
 		needUpdate := coreutil.SetStatusObservedGeneration[S](obj)
@@ -55,22 +56,23 @@ func TaskStatusPersister[
 	})
 }
 
-type StatusUpdater interface {
-	SetStatusChanged()
+type ObjectStatusUpdater[S scope.Scheme, F client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.WStatusChanged
 }
 
-type InstanceCondSuspendedUpdater[T client.Object] interface {
-	StatusUpdater
-	PodState
-	ClusterState
-	Object() T
+type InstanceStatusUpdater[S scope.Scheme, F client.Object] interface {
+	ObjectStatusUpdater[S, F]
+	stateutil.Pod
+	stateutil.Cluster
+	stateutil.Health
 }
 
 func TaskInstanceConditionSuspended[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state InstanceCondSuspendedUpdater[F]) task.Task {
+](state InstanceStatusUpdater[S, F]) task.Task {
 	return task.NameTaskFunc("CondSuspended", func(context.Context) task.Result {
 		instance := state.Object()
 		pod := state.Pod()
@@ -109,7 +111,7 @@ func TaskInstanceConditionSuspended[
 	})
 }
 
-func isPodRunning(state PodState, comp string) (isRunning bool, reason, msg string) {
+func isPodRunning(state stateutil.Pod, comp string) (isRunning bool, reason, msg string) {
 	pod := state.Pod()
 	switch {
 	case pod == nil:
@@ -126,17 +128,11 @@ func isPodRunning(state PodState, comp string) (isRunning bool, reason, msg stri
 	return isRunning, reason, ""
 }
 
-type InstanceCondRunningUpdater[T client.Object] interface {
-	StatusUpdater
-	PodState
-	Object() T
-}
-
 func TaskInstanceConditionRunning[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state InstanceCondRunningUpdater[F]) task.Task {
+](state InstanceStatusUpdater[S, F]) task.Task {
 	return task.NameTaskFunc("CondRunning", func(context.Context) task.Result {
 		instance := state.Object()
 
@@ -167,18 +163,11 @@ func TaskInstanceConditionRunning[
 	})
 }
 
-type InstanceCondReadyUpdater[T client.Object] interface {
-	StatusUpdater
-	PodState
-	HealthyState
-	Object() T
-}
-
 func TaskInstanceConditionReady[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state InstanceCondReadyUpdater[F]) task.Task {
+](state InstanceStatusUpdater[S, F]) task.Task {
 	return task.NameTaskFunc("CondReady", func(context.Context) task.Result {
 		instance := state.Object()
 		pod := state.Pod()
@@ -237,18 +226,11 @@ func TaskInstanceConditionReady[
 	})
 }
 
-type InstanceCondSyncedUpdater[T client.Object] interface {
-	StatusUpdater
-	PodState
-	ClusterState
-	Object() T
-}
-
 func TaskInstanceConditionSynced[
 	S scope.Instance[F, T],
 	F client.Object,
 	T runtime.Instance,
-](state InstanceCondSyncedUpdater[F]) task.Task {
+](state InstanceStatusUpdater[S, F]) task.Task {
 	return task.NameTaskFunc("CondSynced", func(context.Context) task.Result {
 		instance := state.Object()
 		pod := state.Pod()
@@ -305,16 +287,11 @@ func TaskInstanceConditionSynced[
 	})
 }
 
-type GroupCondSuspendedUpdater[
-	G client.Object,
-	I client.Object,
-] interface {
-	StatusUpdater
-	ClusterState
-
-	SliceState[I]
-
-	Object() G
+type GroupStatusUpdater[S scope.Scheme, G, I client.Object] interface {
+	ObjectStatusUpdater[S, G]
+	stateutil.InstanceSlice[I]
+	stateutil.Cluster
+	stateutil.Revision
 }
 
 func TaskGroupConditionSuspended[
@@ -324,7 +301,7 @@ func TaskGroupConditionSuspended[
 	T runtime.Group,
 	IF client.Object,
 	IT runtime.Instance,
-](state GroupCondSuspendedUpdater[F, IF]) task.Task {
+](state GroupStatusUpdater[S, F, IF]) task.Task {
 	return task.NameTaskFunc("CondSuspended", func(context.Context) task.Result {
 		g := state.Object()
 		objs := state.InstanceSlice()
@@ -374,16 +351,6 @@ func TaskGroupConditionSuspended[
 	})
 }
 
-type GroupCondReadyUpdater[
-	G client.Object,
-	I client.Object,
-] interface {
-	StatusUpdater
-	SliceState[I]
-
-	Object() G
-}
-
 func TaskGroupConditionReady[
 	S scope.GroupInstance[F, T, IS],
 	IS scope.Instance[IF, IT],
@@ -391,7 +358,7 @@ func TaskGroupConditionReady[
 	T runtime.Group,
 	IF client.Object,
 	IT runtime.Instance,
-](state GroupCondReadyUpdater[F, IF]) task.Task {
+](state GroupStatusUpdater[S, F, IF]) task.Task {
 	return task.NameTaskFunc("CondReady", func(context.Context) task.Result {
 		g := state.Object()
 		var needUpdate bool
@@ -418,17 +385,6 @@ func TaskGroupConditionReady[
 	})
 }
 
-type GroupCondSyncedUpdater[
-	G client.Object,
-	I client.Object,
-] interface {
-	StatusUpdater
-	SliceState[I]
-	RevisionState
-
-	Object() G
-}
-
 func TaskGroupConditionSynced[
 	S scope.GroupInstance[F, T, IS],
 	IS scope.Instance[IF, IT],
@@ -436,7 +392,7 @@ func TaskGroupConditionSynced[
 	T runtime.Group,
 	IF client.Object,
 	IT runtime.Instance,
-](state GroupCondSyncedUpdater[F, IF]) task.Task {
+](state GroupStatusUpdater[S, F, IF]) task.Task {
 	return task.NameTaskFunc("CondSynced", func(context.Context) task.Result {
 		g := state.Object()
 		var needUpdate bool
@@ -467,19 +423,11 @@ func TaskGroupConditionSynced[
 	})
 }
 
-type GroupStatusSelectorUpdater[
-	G client.Object,
-] interface {
-	StatusUpdater
-
-	Object() G
-}
-
 func TaskGroupStatusSelector[
 	S scope.Group[F, T],
 	F client.Object,
 	T runtime.Group,
-](state GroupStatusSelectorUpdater[F]) task.Task {
+](state ObjectStatusUpdater[S, F]) task.Task {
 	return task.NameTaskFunc("GroupStatusSelector", func(context.Context) task.Result {
 		g := state.Object()
 
@@ -494,17 +442,6 @@ func TaskGroupStatusSelector[
 	})
 }
 
-type StatusRevisionAndReplicasUpdater[
-	G client.Object,
-	I client.Object,
-] interface {
-	StatusUpdater
-	SliceState[I]
-	RevisionState
-
-	Object() G
-}
-
 func TaskStatusRevisionAndReplicas[
 	S scope.GroupInstance[F, T, IS],
 	IS scope.Instance[IF, IT],
@@ -512,7 +449,7 @@ func TaskStatusRevisionAndReplicas[
 	T runtime.Group,
 	IF client.Object,
 	IT runtime.Instance,
-](state StatusRevisionAndReplicasUpdater[F, IF]) task.Task {
+](state GroupStatusUpdater[S, F, IF]) task.Task {
 	return task.NameTaskFunc("Status", func(context.Context) task.Result {
 		g := state.Object()
 

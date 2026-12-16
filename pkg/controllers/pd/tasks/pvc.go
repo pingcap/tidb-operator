@@ -25,8 +25,8 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
 
-func PVCNewer() common.PVCNewer[*v1alpha1.PD] {
-	return common.PVCNewerFunc[*v1alpha1.PD](
+func PVCBuilder() common.PVCBuilder[*v1alpha1.PD] {
+	return common.PVCBuilderFunc[*v1alpha1.PD](
 		func(cluster *v1alpha1.Cluster, pd *v1alpha1.PD, fg features.Gates) []*corev1.PersistentVolumeClaim {
 			pvcs := coreutil.PVCs[scope.PD](
 				cluster,

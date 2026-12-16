@@ -17,60 +17,60 @@ package pd
 import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/pd/tasks"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
 func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.TaskReporter) task.TaskRunner {
 	runner := task.NewTaskRunner(reporter,
 		// get pd
-		common.TaskContextObject[scope.PD](state, r.Client),
-		common.TaskTrack[scope.PD](state, r.Tracker),
+		common.TaskContextObject(state, r.Client),
+		common.TaskTrack(state, r.Tracker),
 		// refresh the abnormal_instance gauge, or clear it if the CR is gone
-		common.TaskObserveInstance[scope.PD](state),
+		common.TaskObserveInstance(state),
 		// if it's gone just return
-		task.IfBreak(common.CondObjectHasBeenDeleted[scope.PD](state)),
+		task.IfBreak(common.CondObjectHasBeenDeleted(state)),
 
 		// get cluster
-		common.TaskContextCluster[scope.PD](state, r.Client),
+		common.TaskContextCluster(state, r.Client),
+		common.TaskContextFeatureGates(state),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
 
 		// get info from pd
 		tasks.TaskContextInfoFromPD(state, r.PDClientManager),
-		task.IfBreak(common.CondObjectIsDeleting[scope.PD](state),
+		task.IfBreak(common.CondObjectIsDeleting(state),
 			tasks.TaskDeleteMember(state),
-			common.TaskInstanceFinalizerDel[scope.PD](state, r.Client, common.DefaultInstanceSubresourceLister),
+			common.TaskInstanceFinalizerDel(state, r.Client, common.DefaultInstanceSubresourceLister),
 			// TODO(liubo02): if the finalizer has been removed, no need to update status
-			common.TaskInstanceConditionSynced[scope.PD](state),
-			common.TaskInstanceConditionReady[scope.PD](state),
-			common.TaskInstanceConditionRunning[scope.PD](state),
-			common.TaskStatusPersister[scope.PD](state, r.Client),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			common.TaskStatusPersister(state, r.Client),
 		),
-		common.TaskFinalizerAdd[scope.PD](state, r.Client),
+		common.TaskFinalizerAdd(state, r.Client),
 
 		// get pod
 		common.TaskValidateInstanceName(state),
-		common.TaskContextPod[scope.PD](state, r.Client),
-		common.TaskInstanceConditionVolumeCapacityExceedsRequest[scope.PD](state, r.Client),
-		common.TaskInstanceConditionSuspended[scope.PD](state),
+		common.TaskContextPod(state, r.Client),
+		common.TaskInstanceConditionVolumeCapacityExceedsRequest(state, r.Client),
+		common.TaskInstanceConditionSuspended(state),
 
 		task.IfBreak(
 			common.CondClusterIsSuspending(state),
-			common.TaskInstanceConditionSynced[scope.PD](state),
-			common.TaskInstanceConditionReady[scope.PD](state),
-			common.TaskInstanceConditionRunning[scope.PD](state),
-			common.TaskStatusPersister[scope.PD](state, r.Client),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			common.TaskStatusPersister(state, r.Client),
 			common.TaskSuspendPod(state, r.Client),
 		),
 
-		common.TaskContextPeerSlice[scope.PD](state, r.Client),
+		common.TaskContextPeerSlice(state, r.Client),
 		tasks.TaskConfigMap(state, r.Client),
-		common.TaskPVC[scope.PD](state, r.Client, r.VolumeModifierFactory, tasks.PVCNewer()),
+		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, tasks.PVCBuilder()),
 		tasks.TaskPod(state, r.Client, r.EventRecorder),
-		common.TaskInstanceConditionSynced[scope.PD](state),
-		common.TaskInstanceConditionReady[scope.PD](state),
-		common.TaskInstanceConditionRunning[scope.PD](state),
+		common.TaskInstanceConditionSynced(state),
+		common.TaskInstanceConditionReady(state),
+		common.TaskInstanceConditionRunning(state),
 		tasks.TaskStatus(state, r.Client),
 	)
 

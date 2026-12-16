@@ -18,13 +18,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type state struct {
+	stateutil.WithScope[scope.TSOGroup]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -42,27 +42,18 @@ type state struct {
 	statusChanged bool
 	pdmsProtected bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.ContextObjectNewer[*v1alpha1.TSOGroup]
-	common.ContextClusterNewer[*v1alpha1.TSOGroup]
-	common.ContextSliceNewer[*v1alpha1.TSOGroup, *v1alpha1.TSO]
-
-	common.RevisionStateInitializer[*runtime.TSOGroup]
-
-	common.ClusterState
-	common.InstanceSliceState[*runtime.TSO]
-	common.SliceState[*v1alpha1.TSO]
-	common.RevisionState
-
-	common.GroupState[*runtime.TSOGroup]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.TSOGroup]
-
-	stateutil.IFeatureGates
+	stateutil.Scope[scope.TSOGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TSOGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.TSO]
+	stateutil.RWRevision
+	stateutil.RWFeatureGates
 
 	SetPDMSProtected(bool)
 	PDMSProtected() bool
@@ -73,11 +64,7 @@ type State interface {
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TSOGroup](s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -92,20 +79,8 @@ func (s *state) SetObject(tg *v1alpha1.TSOGroup) {
 	s.tg = tg
 }
 
-func (s *state) TSOGroup() *v1alpha1.TSOGroup {
-	return s.tg
-}
-
-func (s *state) Group() *runtime.TSOGroup {
-	return runtime.FromTSOGroup(s.tg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) TSOSlice() []*v1alpha1.TSO {
-	return s.ts
 }
 
 func (s *state) PDMSProtectionPDGroups() []*v1alpha1.PDGroup {
@@ -118,10 +93,6 @@ func (s *state) PDMSProtectionPDs() []*v1alpha1.PD {
 
 func (s *state) PDMSProtectionTSOGroups() []*v1alpha1.TSOGroup {
 	return s.tsoGroups
-}
-
-func (s *state) Slice() []*runtime.TSO {
-	return runtime.FromTSOSlice(s.ts)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TSO {
@@ -158,37 +129,12 @@ func (s *state) PDMSProtected() bool {
 	return s.pdmsProtected
 }
 
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TSOGroup] {
-	return common.NewRevision[*runtime.TSOGroup](
-		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
-			s.updateRevision = update
-			s.currentRevision = current
-			s.collisionCount = collisionCount
-		})).
-		WithCurrentRevision(common.Lazy[string](func() string {
-			return s.tg.Status.CurrentRevision
-		})).
-		WithCollisionCount(common.Lazy[*int32](func() *int32 {
-			return s.tg.Status.CollisionCount
-		})).
-		WithParent(common.Lazy[*runtime.TSOGroup](func() *runtime.TSOGroup {
-			return s.Group()
-		})).
-		WithLabels(s.Labels()).
-		Initializer()
+func (s *state) SetRevision(update, current string, collisionCount int32) {
+	s.updateRevision = update
+	s.currentRevision = current
+	s.collisionCount = collisionCount
 }
 
 func (s *state) Revision() (update, current string, collisionCount int32) {
 	return s.updateRevision, s.currentRevision, s.collisionCount
-}
-
-func (s *state) Labels() common.LabelsOption {
-	return common.Lazy[map[string]string](func() map[string]string {
-		return map[string]string{
-			v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
-			v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTSO,
-			v1alpha1.LabelKeyCluster:   s.cluster.Name,
-			v1alpha1.LabelKeyGroup:     s.tg.Name,
-		}
-	})
 }

@@ -25,8 +25,8 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -75,14 +75,14 @@ func TestState(t *testing.T) {
 			fc := client.NewFakeClient(c.objs...)
 
 			s := NewState(c.key)
-			expected := c.expected.(*state)
-			expected.IFeatureGates = stateutil.NewFeatureGates[scope.TiCDC](expected)
+			c.expected.SetFeatureGates(features.NewFromCluster(c.expected.Cluster().Spec.FeatureGates))
 
 			ctx := context.Background()
 			res, done := task.RunTask(ctx, task.Block(
-				common.TaskContextObject[scope.TiCDC](s, fc),
-				common.TaskContextCluster[scope.TiCDC](s, fc),
-				common.TaskContextPod[scope.TiCDC](s, fc),
+				common.TaskContextObject(s, fc),
+				common.TaskContextCluster(s, fc),
+				common.TaskContextFeatureGates(s),
+				common.TaskContextPod(s, fc),
 			))
 			assert.Equal(tt, task.SComplete, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)

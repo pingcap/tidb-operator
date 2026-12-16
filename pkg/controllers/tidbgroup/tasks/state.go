@@ -18,13 +18,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
 
 type state struct {
+	stateutil.WithScope[scope.TiDBGroup]
+
 	key types.NamespacedName
 
 	cluster *v1alpha1.Cluster
@@ -37,39 +37,22 @@ type state struct {
 
 	statusChanged bool
 
-	stateutil.IFeatureGates
+	stateutil.WithFeatureGates
 }
 
 type State interface {
-	common.TiDBSliceStateInitializer
-	common.RevisionStateInitializer[*runtime.TiDBGroup]
-
-	common.TiDBGroupState
-	common.ClusterState
-	common.TiDBSliceState
-	common.RevisionState
-
-	common.GroupState[*runtime.TiDBGroup]
-
-	common.ContextClusterNewer[*v1alpha1.TiDBGroup]
-	common.ContextObjectNewer[*v1alpha1.TiDBGroup]
-	common.ContextSliceNewer[*v1alpha1.TiDBGroup, *v1alpha1.TiDB]
-
-	common.InstanceSliceState[*runtime.TiDB]
-	common.SliceState[*v1alpha1.TiDB]
-
-	common.StatusUpdater
-	common.StatusPersister[*v1alpha1.TiDBGroup]
-
-	stateutil.IFeatureGates
+	stateutil.Scope[scope.TiDBGroup]
+	stateutil.Key
+	stateutil.RWObject[*v1alpha1.TiDBGroup]
+	stateutil.RWCluster
+	stateutil.RWStatusChanged
+	stateutil.RWInstanceSlice[*v1alpha1.TiDB]
+	stateutil.RWRevision
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{
-		key: key,
-	}
-	s.IFeatureGates = stateutil.NewFeatureGates[scope.TiDBGroup](s)
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {
@@ -84,24 +67,8 @@ func (s *state) SetObject(dbg *v1alpha1.TiDBGroup) {
 	s.dbg = dbg
 }
 
-func (s *state) TiDBGroup() *v1alpha1.TiDBGroup {
-	return s.dbg
-}
-
-func (s *state) Group() *runtime.TiDBGroup {
-	return runtime.FromTiDBGroup(s.dbg)
-}
-
 func (s *state) Cluster() *v1alpha1.Cluster {
 	return s.cluster
-}
-
-func (s *state) TiDBSlice() []*v1alpha1.TiDB {
-	return s.dbs
-}
-
-func (s *state) Slice() []*runtime.TiDB {
-	return runtime.FromTiDBSlice(s.dbs)
 }
 
 func (s *state) InstanceSlice() []*v1alpha1.TiDB {
@@ -124,44 +91,12 @@ func (s *state) SetStatusChanged() {
 	s.statusChanged = true
 }
 
-func (s *state) TiDBSliceInitializer() common.TiDBSliceInitializer {
-	return common.NewResourceSlice(func(dbs []*v1alpha1.TiDB) { s.dbs = dbs }).
-		WithNamespace(common.Namespace(s.key.Namespace)).
-		WithLabels(s.Labels()).
-		Initializer()
-}
-
-func (s *state) RevisionInitializer() common.RevisionInitializer[*runtime.TiDBGroup] {
-	return common.NewRevision[*runtime.TiDBGroup](
-		common.RevisionSetterFunc(func(update, current string, collisionCount int32) {
-			s.updateRevision = update
-			s.currentRevision = current
-			s.collisionCount = collisionCount
-		})).
-		WithCurrentRevision(common.Lazy[string](func() string {
-			return s.dbg.Status.CurrentRevision
-		})).
-		WithCollisionCount(common.Lazy[*int32](func() *int32 {
-			return s.dbg.Status.CollisionCount
-		})).
-		WithParent(common.Lazy[*runtime.TiDBGroup](func() *runtime.TiDBGroup {
-			return s.Group()
-		})).
-		WithLabels(s.Labels()).
-		Initializer()
+func (s *state) SetRevision(update, current string, collisionCount int32) {
+	s.updateRevision = update
+	s.currentRevision = current
+	s.collisionCount = collisionCount
 }
 
 func (s *state) Revision() (update, current string, collisionCount int32) {
 	return s.updateRevision, s.currentRevision, s.collisionCount
-}
-
-func (s *state) Labels() common.LabelsOption {
-	return common.Lazy[map[string]string](func() map[string]string {
-		return map[string]string{
-			v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
-			v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTiDB,
-			v1alpha1.LabelKeyCluster:   s.cluster.Name,
-			v1alpha1.LabelKeyGroup:     s.dbg.Name,
-		}
-	})
 }

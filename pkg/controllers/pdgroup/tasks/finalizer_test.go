@@ -216,7 +216,7 @@ func TestTaskFinalizerDel(t *testing.T) {
 			tt.Parallel()
 
 			objs := []client.Object{
-				c.state.PDGroup(), c.state.Cluster(),
+				c.state.Object(), c.state.Cluster(),
 			}
 
 			objs = append(objs, c.subresources...)

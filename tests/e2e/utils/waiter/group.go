@@ -358,7 +358,7 @@ func WatchUntilInstanceList[
 	GF client.Object,
 	GT runtime.Group,
 	IL client.ObjectList,
-	PI scope.ClientObject[I],
+	PI runtime.ClientObject[I],
 	I any,
 ](
 	ctx context.Context,

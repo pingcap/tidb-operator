@@ -25,7 +25,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
@@ -66,7 +65,7 @@ var _ = ginkgo.Describe("PD", label.PD, func() {
 			pdg.Spec.Template.Spec.Config = `log.level = 'warn'`
 			f.Must(f.Client.Patch(ctx, pdg, patch))
 
-			f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromPDGroup(pdg), changeTime, waiter.LongTaskTimeout))
+			f.Must(waiter.WaitForPodsRecreated[scope.PDGroup](ctx, f.Client, pdg, changeTime, waiter.LongTaskTimeout))
 			f.WaitForPDGroupReady(ctx, pdg)
 		})
 	})
@@ -141,7 +140,7 @@ var _ = ginkgo.Describe("PD", label.PD, func() {
 				patch := client.MergeFrom(pdg.DeepCopy())
 				pdg.Spec.Template.Spec.Config = `log.level = 'warn'`
 				f.Must(f.Client.Patch(ctx, pdg, patch))
-				f.Must(waiter.WaitForPodsRecreated(ctx, f.Client, runtime.FromPDGroup(pdg), time.Now(), waiter.LongTaskTimeout))
+				f.Must(waiter.WaitForPodsRecreated[scope.PDGroup](ctx, f.Client, pdg, time.Now(), waiter.LongTaskTimeout))
 				f.WaitForPDGroupReady(ctx, pdg)
 			})
 		},

@@ -17,54 +17,53 @@ package tiflashgroup
 import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tiflashgroup/tasks"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
 func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.TaskReporter) task.TaskRunner {
 	runner := task.NewTaskRunner(reporter,
 		// get tiflashgroup
-		common.TaskContextObject[scope.TiFlashGroup](state, r.Client),
+		common.TaskContextObject(state, r.Client),
 		// if it's gone just return
-		task.IfBreak(common.CondObjectHasBeenDeleted[scope.TiFlashGroup](state)),
+		task.IfBreak(common.CondObjectHasBeenDeleted(state)),
 
 		// get cluster
-		common.TaskContextCluster[scope.TiFlashGroup](state, r.Client),
+		common.TaskContextCluster(state, r.Client),
+		common.TaskContextFeatureGates(state),
 		// if it's paused just return
 		task.IfBreak(common.CondClusterIsPaused(state)),
 		task.IfBreak(common.CondGroupIsNotProgressing(state)),
-		task.IfBreak(common.CondFeatureGatesIsNotSynced[scope.TiFlashGroup](state)),
+		task.IfBreak(common.CondFeatureGatesIsNotSynced(state)),
 
 		// get all tiflashes
-		common.TaskContextSlice[scope.TiFlashGroup](state, r.Client),
+		common.TaskContextSlice(state, r.Client),
 
-		task.IfBreak(common.CondObjectIsDeleting[scope.TiFlashGroup](state),
-			common.TaskGroupFinalizerDel[scope.TiFlashGroup](state, r.Client),
-			common.TaskGroupConditionReady[scope.TiFlashGroup](state),
-			common.TaskGroupConditionSynced[scope.TiFlashGroup](state),
-			common.TaskStatusRevisionAndReplicas[scope.TiFlashGroup](state),
-			common.TaskStatusPersister[scope.TiFlashGroup](state, r.Client),
+		task.IfBreak(common.CondObjectIsDeleting(state),
+			common.TaskGroupFinalizerDel(state, r.Client),
+			common.TaskGroupConditionReady(state),
+			common.TaskGroupConditionSynced(state),
+			common.TaskStatusRevisionAndReplicas(state),
+			common.TaskStatusPersister(state, r.Client),
 		),
-		common.TaskFinalizerAdd[scope.TiFlashGroup](state, r.Client),
+		common.TaskFinalizerAdd(state, r.Client),
 
 		task.IfBreak(
 			common.CondClusterIsSuspending(state),
-			common.TaskGroupConditionSuspended[scope.TiFlashGroup](state),
-			common.TaskGroupConditionReady[scope.TiFlashGroup](state),
-			common.TaskGroupConditionSynced[scope.TiFlashGroup](state),
-			common.TaskStatusPersister[scope.TiFlashGroup](state, r.Client),
+			common.TaskGroupConditionSuspended(state),
+			common.TaskGroupConditionReady(state),
+			common.TaskGroupConditionSynced(state),
+			common.TaskStatusPersister(state, r.Client),
 		),
 
-		common.TaskRevision[runtime.TiFlashGroupTuple](state, r.Client),
+		common.TaskRevision(state, r.Client),
 		tasks.TaskService(state, r.Client),
 		tasks.TaskUpdater(state, r.Client, r.AllocateFactory),
-		common.TaskGroupStatusSelector[scope.TiFlashGroup](state),
-		common.TaskGroupConditionSuspended[scope.TiFlashGroup](state),
-		common.TaskGroupConditionReady[scope.TiFlashGroup](state),
-		common.TaskGroupConditionSynced[scope.TiFlashGroup](state),
-		common.TaskStatusRevisionAndReplicas[scope.TiFlashGroup](state),
-		common.TaskStatusPersister[scope.TiFlashGroup](state, r.Client),
+		common.TaskGroupStatusSelector(state),
+		common.TaskGroupConditionSuspended(state),
+		common.TaskGroupConditionReady(state),
+		common.TaskGroupConditionSynced(state),
+		common.TaskStatusRevisionAndReplicas(state),
+		common.TaskStatusPersister(state, r.Client),
 	)
 
 	return runner

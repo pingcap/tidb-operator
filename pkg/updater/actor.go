@@ -27,6 +27,7 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
 
 // NewFactory try to New a object to scale out
@@ -36,28 +37,27 @@ import (
 // The adopting obj will be locked until apply is done
 // If apply is failed, we should call unlock to release the adopting object,
 // so that it can be adopted by others.
-type NewFactory[R runtime.Instance] interface {
+type NewFactory[F client.Object] interface {
 	// New will generate a new object for scaling out and update.
-	New() R
+	New() F
 	// Adopt is only called when scaling out.
 	// UnlockFunc will be called if apply is failed.
 	// If no obj can be adopted, obj is nil and exists is false.
 	//
-	// This interface cannot ensure that R is a pointer(of course it is), so a
+	// This interface cannot ensure that F is a pointer(of course it is), so a
 	// return val 'exists' is added to check whether the obj is nil.
-	// We can add a new generic type param(runtime.InstanceSet) to ensure that R is a pointer, but it changes too much.
-	Adopt() (obj R, fn UnlockFunc, exists bool)
+	Adopt() (obj F, fn UnlockFunc, exists bool)
 }
 
 type UnlockFunc func()
 
-type NewFunc[R runtime.Instance] func() R
+type NewFunc[F client.Object] func() F
 
-func (f NewFunc[R]) New() R {
+func (f NewFunc[F]) New() F {
 	return f()
 }
 
-func (f NewFunc[R]) Adopt() (obj R, fn UnlockFunc, exists bool) {
+func (f NewFunc[F]) Adopt() (obj F, fn UnlockFunc, exists bool) {
 	return
 }
 
@@ -76,31 +76,29 @@ const (
 	actionCancelOffline
 )
 
-type actor[T runtime.Tuple[O, R], O client.Object, R runtime.Instance] struct {
+type actor[S scope.Instance[F, T], F client.Object, T runtime.Instance] struct {
 	c client.Client
 
 	noInPlaceUpdate      bool
 	directDeleteOutdated bool
 
-	f NewFactory[R]
+	f NewFactory[F]
 
-	converter T
-
-	update   State[R]
-	outdated State[R]
+	update   State[F]
+	outdated State[F]
 	// deleted set records all instances that are marked by defer delete annotation
-	deleted State[R]
+	deleted State[F]
 	// beingOffline set records all instances that are in the process of going offline.
 	// It's used for cancel offline.
-	beingOffline State[R]
+	beingOffline State[F]
 
-	addHooks    []AddHook[R]
-	updateHooks []UpdateHook[R]
-	delHooks    []DelHook[R]
+	addHooks    []AddHook[F]
+	updateHooks []UpdateHook[F]
+	delHooks    []DelHook[F]
 
-	scaleInSelector       Selector[R]
-	updateSelector        Selector[R]
-	cancelOfflineSelector Selector[R]
+	scaleInSelector       Selector[F]
+	updateSelector        Selector[F]
+	cancelOfflineSelector Selector[F]
 
 	actions []action
 }
@@ -108,7 +106,7 @@ type actor[T runtime.Tuple[O, R], O client.Object, R runtime.Instance] struct {
 // chooseToUpdate selects an outdated instance for update operation.
 // Uses the updateSelector to determine which instance should be updated next.
 // Returns the name of the selected instance or an error if no instance can be updated.
-func (act *actor[T, O, R]) chooseToUpdate(s []R) (string, error) {
+func (act *actor[S, F, T]) chooseToUpdate(s []F) (string, error) {
 	name := act.updateSelector.Choose(s)
 	if name == "" {
 		return "", fmt.Errorf("no instance can be updated")
@@ -120,7 +118,7 @@ func (act *actor[T, O, R]) chooseToUpdate(s []R) (string, error) {
 // chooseToScaleIn selects an instance for scale-in operation.
 // Uses the scaleInSelector to determine which instance should be scaled in next.
 // Returns the name of the selected instance or an error if no instance can be scaled in.
-func (act *actor[T, O, R]) chooseToScaleIn(s []R) (string, error) {
+func (act *actor[S, F, T]) chooseToScaleIn(s []F) (string, error) {
 	name := act.scaleInSelector.Choose(s)
 	if name == "" {
 		return "", fmt.Errorf("no instance can be scale in")
@@ -130,7 +128,7 @@ func (act *actor[T, O, R]) chooseToScaleIn(s []R) (string, error) {
 }
 
 // chooseToCancelOffline selects a being-offline instance to revive during scale-out.
-func (act *actor[T, O, R]) chooseToCancelOffline(s []R) (string, bool) {
+func (act *actor[S, F, T]) chooseToCancelOffline(s []F) (string, bool) {
 	name := act.cancelOfflineSelector.Choose(s)
 	if name == "" {
 		return "", false
@@ -139,7 +137,7 @@ func (act *actor[T, O, R]) chooseToCancelOffline(s []R) (string, bool) {
 }
 
 // cancelOneOfflining cancels offline operation for one beingOffline instance and moves it back to update state
-func (act *actor[T, O, R]) cancelOneOfflining(ctx context.Context, obj R) error {
+func (act *actor[S, F, T]) cancelOneOfflining(ctx context.Context, obj F) error {
 	logger := logr.FromContextOrDiscard(ctx)
 
 	act.beingOffline.Del(obj.GetName())
@@ -154,7 +152,7 @@ func (act *actor[T, O, R]) cancelOneOfflining(ctx context.Context, obj R) error 
 	return act.updateOutdated(ctx, obj)
 }
 
-func (act *actor[T, O, R]) ScaleOut(ctx context.Context) error {
+func (act *actor[S, F, T]) ScaleOut(ctx context.Context) error {
 	logger := logr.FromContextOrDiscard(ctx)
 
 	if act.beingOffline.Len() > 0 {
@@ -178,7 +176,7 @@ func (act *actor[T, O, R]) ScaleOut(ctx context.Context) error {
 	logger.Info("act scale out", "namespace", obj.GetNamespace(), "name", obj.GetName())
 	act.actions = append(act.actions, actionScaleOut)
 
-	if err := act.c.Apply(ctx, act.converter.To(obj)); err != nil {
+	if err := act.c.Apply(ctx, obj); err != nil {
 		if unlock != nil {
 			unlock()
 		}
@@ -193,7 +191,7 @@ func (act *actor[T, O, R]) ScaleOut(ctx context.Context) error {
 // ScaleInUpdate scales in an updated instance (already running the latest version).
 // This is used for cluster scaling down when the total number of instances exceeds the desired count.
 // It operates on the "update" state collection which contains instances with the current revision.
-func (act *actor[T, O, R]) ScaleInUpdate(ctx context.Context) (bool, error) {
+func (act *actor[S, F, T]) ScaleInUpdate(ctx context.Context) (bool, error) {
 	logger := logr.FromContextOrDiscard(ctx)
 	name, err := act.chooseToScaleIn(act.update.List())
 	if err != nil {
@@ -202,7 +200,8 @@ func (act *actor[T, O, R]) ScaleInUpdate(ctx context.Context) (bool, error) {
 
 	obj := act.update.Del(name)
 
-	isUnavailable := !obj.IsReady() || !obj.IsUpToDate()
+	instance := scope.From[S](obj)
+	isUnavailable := !instance.IsReady() || !instance.IsUpToDate()
 
 	logger.Info("act scale in update",
 		"namespace", obj.GetNamespace(),
@@ -227,11 +226,11 @@ func (act *actor[T, O, R]) ScaleInUpdate(ctx context.Context) (bool, error) {
 // This is used during rolling updates to clean up old instances after new ones are ready.
 // It operates on the "outdated" state collection which contains instances with older revisions.
 // Uses deferred deletion by default to ensure data safety during rolling updates.
-func (act *actor[T, O, R]) ScaleInOutdated(ctx context.Context) (bool, error) {
+func (act *actor[S, F, T]) ScaleInOutdated(ctx context.Context) (bool, error) {
 	return act.scaleInOutdated(ctx, "", true)
 }
 
-func (act *actor[T, O, R]) scaleInOutdated(ctx context.Context, name string, deferDel bool) (bool, error) {
+func (act *actor[S, F, T]) scaleInOutdated(ctx context.Context, name string, deferDel bool) (bool, error) {
 	logger := logr.FromContextOrDiscard(ctx)
 	if name == "" {
 		chosen, err := act.chooseToScaleIn(act.outdated.List())
@@ -243,7 +242,7 @@ func (act *actor[T, O, R]) scaleInOutdated(ctx context.Context, name string, def
 	}
 
 	obj := act.outdated.Del(name)
-	isUnavailable := obj.IsNotRunning()
+	isUnavailable := scope.From[S](obj).IsNotRunning()
 
 	logger.Info("act scale in outdated",
 		"selected", name, "defer", deferDel, "isUnavailable", isUnavailable, "remain", act.outdated.Len())
@@ -285,11 +284,10 @@ type Spec struct {
 // This is a safety mechanism used during rolling updates to prevent data loss and ensure
 // cluster stability. The marked instance will be moved to the "deleted" state collection
 // and will be actually deleted later by the Cleanup() method after the new instance is ready.
-func (act *actor[T, O, R]) deferDelete(ctx context.Context, obj R) error {
-	o := act.converter.To(obj)
+func (act *actor[S, F, T]) deferDelete(ctx context.Context, obj F) error {
 	p := Patch{
 		Metadata: Metadata{
-			ResourceVersion: o.GetResourceVersion(),
+			ResourceVersion: obj.GetResourceVersion(),
 			Annotations: map[string]*string{
 				v1alpha1.AnnoKeyDeferDelete: ptr.To(v1alpha1.AnnoValTrue),
 			},
@@ -301,7 +299,7 @@ func (act *actor[T, O, R]) deferDelete(ctx context.Context, obj R) error {
 		return fmt.Errorf("invalid patch: %w", err)
 	}
 
-	if err := act.c.Patch(ctx, o, client.RawPatch(types.MergePatchType, data)); err != nil {
+	if err := act.c.Patch(ctx, obj, client.RawPatch(types.MergePatchType, data)); err != nil {
 		return fmt.Errorf("cannot mark obj %s/%s as defer delete: %w", obj.GetNamespace(), obj.GetName(), err)
 	}
 
@@ -318,7 +316,7 @@ func (act *actor[T, O, R]) deferDelete(ctx context.Context, obj R) error {
 // Recreate update strategy (noInPlaceUpdate=true):
 // - Scales in an outdated instance (immediate deletion)
 // - Scales out a new instance to replace it
-func (act *actor[T, O, R]) Update(ctx context.Context, unavailable bool) error {
+func (act *actor[S, F, T]) Update(ctx context.Context, unavailable bool) error {
 	logger := logr.FromContextOrDiscard(ctx)
 
 	name, err := act.chooseToUpdate(act.outdated.List())
@@ -328,7 +326,7 @@ func (act *actor[T, O, R]) Update(ctx context.Context, unavailable bool) error {
 	chosen := act.outdated.Get(name)
 	// 1. need an unavailable outdated
 	// 2. the chosen one is not unavailable outdated
-	if unavailable && !chosen.IsNotRunning() {
+	if unavailable && !scope.From[S](chosen).IsNotRunning() {
 		if act.noInPlaceUpdate {
 			if _, err := act.scaleInOutdated(ctx, name, false); err != nil {
 				return err
@@ -355,14 +353,14 @@ func (act *actor[T, O, R]) Update(ctx context.Context, unavailable bool) error {
 	return act.updateOutdated(ctx, outdated)
 }
 
-func (act *actor[T, O, R]) updateOutdated(ctx context.Context, outdated R) error {
+func (act *actor[S, F, T]) updateOutdated(ctx context.Context, outdated F) error {
 	update := act.f.New()
 
 	for _, hook := range act.updateHooks {
 		update = hook.Update(update, outdated)
 	}
 
-	if err := act.c.Apply(ctx, act.converter.To(update)); err != nil {
+	if err := act.c.Apply(ctx, update); err != nil {
 		return err
 	}
 
@@ -375,7 +373,7 @@ func (act *actor[T, O, R]) updateOutdated(ctx context.Context, outdated R) error
 // This is called after rolling updates are complete to remove the old instances
 // that were safely marked for deletion. It ensures data safety by only removing
 // instances after the new instances are fully operational.
-func (act *actor[T, O, R]) Cleanup(ctx context.Context) error {
+func (act *actor[S, F, T]) Cleanup(ctx context.Context) error {
 	logger := logr.FromContextOrDiscard(ctx)
 	for _, item := range act.deleted.List() {
 		logger.Info("act cleanup", "namespace", item.GetNamespace(), "name", item.GetName())
@@ -389,7 +387,7 @@ func (act *actor[T, O, R]) Cleanup(ctx context.Context) error {
 
 // RecordedActions returns all actions recorded by the actor.
 // This is used for testing purposes to verify that the actor performed expected actions.
-func (act *actor[T, O, R]) RecordedActions() []action {
+func (act *actor[S, F, T]) RecordedActions() []action {
 	return act.actions
 }
 
@@ -397,11 +395,12 @@ func (act *actor[T, O, R]) RecordedActions() []action {
 // (scaleInOutdated / Cleanup). When directDeleteOutdated is also set, those paths
 // skip offline-before-delete. Scale-in of updated instances always passes outdated=false
 // so SupportsOffline() still controls graceful drain.
-func (act *actor[T, O, R]) deleteInstance(ctx context.Context, obj R, outdated bool) error {
+func (act *actor[S, F, T]) deleteInstance(ctx context.Context, obj F, outdated bool) error {
+	instance := scope.From[S](obj)
 	if (!outdated || !act.directDeleteOutdated) &&
-		obj.SupportsOffline() &&
-		!obj.IsOffline() &&
-		!meta.IsStatusConditionTrue(obj.Conditions(), v1alpha1.StoreOfflinedConditionType) {
+		instance.SupportsOffline() &&
+		!instance.IsOffline() &&
+		!meta.IsStatusConditionTrue(instance.Conditions(), v1alpha1.StoreOfflinedConditionType) {
 		if err := act.setOffline(ctx, obj); err != nil {
 			return fmt.Errorf("failed to set instance %s/%s offline: %w", obj.GetNamespace(), obj.GetName(), err)
 		}
@@ -416,7 +415,7 @@ func (act *actor[T, O, R]) deleteInstance(ctx context.Context, obj R, outdated b
 		},
 	}
 
-	if err := act.c.Delete(ctx, act.converter.To(obj), opts...); err != nil {
+	if err := act.c.Delete(ctx, obj, opts...); err != nil {
 		return err
 	}
 
@@ -424,7 +423,7 @@ func (act *actor[T, O, R]) deleteInstance(ctx context.Context, obj R, outdated b
 }
 
 // TODO: use apicall.SetOffline
-func (act *actor[T, O, R]) setOffline(ctx context.Context, obj R) error {
+func (act *actor[S, F, T]) setOffline(ctx context.Context, obj F) error {
 	p := Patch{
 		Metadata: Metadata{
 			ResourceVersion: obj.GetResourceVersion(),
@@ -444,5 +443,5 @@ func (act *actor[T, O, R]) setOffline(ctx context.Context, obj R) error {
 		return fmt.Errorf("invalid patch: %w", err)
 	}
 
-	return act.c.Patch(ctx, act.converter.To(obj), client.RawPatch(types.MergePatchType, data))
+	return act.c.Patch(ctx, obj, client.RawPatch(types.MergePatchType, data))
 }

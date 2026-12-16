@@ -28,36 +28,37 @@ import (
 func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.TaskReporter) task.TaskRunner {
 	runner := task.NewTaskRunner(reporter,
 		// get tikv
-		common.TaskContextObject[scope.TiKV](state, r.Client),
-		common.TaskTrack[scope.TiKV](state, r.Tracker),
+		common.TaskContextObject(state, r.Client),
+		common.TaskTrack(state, r.Tracker),
 		// refresh the abnormal_instance gauge, or clear it if the CR is gone
-		common.TaskObserveInstance[scope.TiKV](state),
+		common.TaskObserveInstance(state),
 		// if it's deleted just return
-		task.IfBreak(common.CondObjectHasBeenDeleted[scope.TiKV](state),
+		task.IfBreak(common.CondObjectHasBeenDeleted(state),
 			tasks.TaskDeregisterTiKVClient(state, r.TiKVClientManager, r.ConfigReloadCache)),
 
 		// get cluster info, FinalizerDel will use it
-		common.TaskContextCluster[scope.TiKV](state, r.Client),
+		common.TaskContextCluster(state, r.Client),
+		common.TaskContextFeatureGates(state),
 
 		// check whether it's paused
 		task.IfBreak(common.CondClusterIsPaused(state)),
 
 		// if the cluster is deleting, del all subresources and remove the finalizer directly
 		task.IfBreak(common.CondClusterIsDeleting(state),
-			common.TaskInstanceFinalizerDel[scope.TiKV](state, r.Client, tasks.SubresourceLister),
+			common.TaskInstanceFinalizerDel(state, r.Client, tasks.SubresourceLister),
 		),
 
 		// return if cluster's status is not updated
 		task.IfBreak(common.CondClusterPDAddrIsNotRegistered(state)),
 
 		// if instance is not deleting but store is offlined
-		task.IfBreak(common.CondObjectIsNotDeletingButOfflined[scope.TiKV](state),
-			common.TaskDeleteOfflinedStore[scope.TiKV](state, r.Client),
+		task.IfBreak(common.CondObjectIsNotDeletingButOfflined(state),
+			common.TaskDeleteOfflinedStore(state, r.Client),
 		),
 
 		// get pod and check whether the cluster is suspending
 		common.TaskValidateInstanceName(state),
-		common.TaskContextPod[scope.TiKV](state, r.Client),
+		common.TaskContextPod(state, r.Client),
 		// get info from pd
 		tasks.TaskContextInfoFromPD(state, r.PDClientManager),
 
@@ -65,28 +66,28 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		task.IfBreak(ObjectIsDeletingAndStoreIsOfflined(state),
 			tasks.TaskEndEvictLeader(state, r.PDClientManager),
 			tasks.TaskWaitCacheTTLAfterStoreRemoved(state),
-			common.TaskInstanceFinalizerDel[scope.TiKV](state, r.Client, tasks.SubresourceLister),
+			common.TaskInstanceFinalizerDel(state, r.Client, tasks.SubresourceLister),
 		),
 
 		// if instance is deleting, ensure spec.offline is set
 		task.IfBreak(ObjectIsDeletingAndNotOffline(state),
-			common.TaskSetOffline[scope.TiKV](state, r.Client),
+			common.TaskSetOffline(state, r.Client),
 		),
 
-		common.TaskFinalizerAdd[scope.TiKV](state, r.Client),
-		common.TaskInstanceConditionVolumeCapacityExceedsRequest[scope.TiKV](state, r.Client),
-		common.TaskInstanceConditionSuspended[scope.TiKV](state),
+		common.TaskFinalizerAdd(state, r.Client),
+		common.TaskInstanceConditionVolumeCapacityExceedsRequest(state, r.Client),
+		common.TaskInstanceConditionSuspended(state),
 
 		// check whether the cluster is suspending
 		// if cluster is suspending, we cannot handle any tikv deletion
 		task.IfBreak(common.CondClusterIsSuspending(state),
 			// NOTE: suspend tikv pod should delete with grace peroid
 			// TODO(liubo02): combine with the common one
-			common.TaskInstanceConditionSynced[scope.TiKV](state),
-			common.TaskInstanceConditionReady[scope.TiKV](state),
-			common.TaskInstanceConditionRunning[scope.TiKV](state),
-			task.If(PDIsSynced(state), common.TaskInstanceConditionOffline[scope.TiKV](state)),
-			common.TaskStatusPersister[scope.TiKV](state, r.Client),
+			common.TaskInstanceConditionSynced(state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionRunning(state),
+			task.If(PDIsSynced(state), common.TaskInstanceConditionOffline(state)),
+			common.TaskStatusPersister(state, r.Client),
 			tasks.TaskSuspendPod(state, r.Client),
 		),
 
@@ -94,17 +95,17 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		tasks.TaskStoreLimitAdjust(state, r.Client, r.PDClientManager),
 		tasks.TaskOfflineStore(state, r.PDClientManager, r.Client),
 		tasks.TaskConfigMap(state, r.Client, r.TiKVClientManager, r.ConfigReloadCache, r.EventRecorder),
-		common.TaskPVC[scope.TiKV](state, r.Client, r.VolumeModifierFactory, tasks.PVCNewer()),
+		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, tasks.PVCBuilder()),
 		tasks.TaskPod(state, r.Client, r.PDClientManager, r.EventRecorder),
 		tasks.TaskStoreLabels(state, r.Client, r.PDClientManager),
 		tasks.TaskEvictLeader(state, r.PDClientManager),
-		common.TaskInstanceConditionSynced[scope.TiKV](state),
+		common.TaskInstanceConditionSynced(state),
 		// only set ready if pd is synced
 		task.If(PDIsSynced(state),
-			common.TaskInstanceConditionReady[scope.TiKV](state),
-			common.TaskInstanceConditionOffline[scope.TiKV](state),
+			common.TaskInstanceConditionReady(state),
+			common.TaskInstanceConditionOffline(state),
 		),
-		common.TaskInstanceConditionRunning[scope.TiKV](state),
+		common.TaskInstanceConditionRunning(state),
 		tasks.TaskStatus(state, r.Client),
 	)
 

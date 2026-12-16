@@ -21,15 +21,19 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	gomock "go.uber.org/mock/gomock"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
+	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -89,7 +93,7 @@ func TestTaskContextObject(t *testing.T) {
 				fc.WithError("*", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			res, done := task.RunTask(context.Background(), TaskContextObject[scope.PD](c.state, fc))
+			res, done := task.RunTask(context.Background(), TaskContextObject(c.state, fc))
 			assert.Equal(tt, c.expectedResult, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)
 			assert.Equal(tt, c.expectedObj, c.state.obj, c.desc)
@@ -102,7 +106,7 @@ func TestTaskContextCluster(t *testing.T) {
 	const name = "bbb-abc"
 	cases := []struct {
 		desc          string
-		state         *fakeObjectState[*v1alpha1.PD]
+		state         *fakeObjectState[scope.PD, *v1alpha1.PD]
 		objs          []client.Object
 		unexpectedErr bool
 
@@ -111,7 +115,7 @@ func TestTaskContextCluster(t *testing.T) {
 	}{
 		{
 			desc: "success",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				obj.Namespace = ns
 				obj.Spec.Cluster.Name = name
 				return obj
@@ -124,14 +128,14 @@ func TestTaskContextCluster(t *testing.T) {
 		},
 		{
 			desc:           "legacy invalid instance can reach deletion tasks",
-			state:          newFakeObjectState(fake.FakeObj("invalid", func(obj *v1alpha1.PD) *v1alpha1.PD { obj.Namespace = ns; obj.Spec.Cluster.Name = name; return obj })),
+			state:          newFakeObjectState[scope.PD](fake.FakeObj("invalid", func(obj *v1alpha1.PD) *v1alpha1.PD { obj.Namespace = ns; obj.Spec.Cluster.Name = name; return obj })),
 			objs:           []client.Object{fake.FakeObj(name, fake.SetNamespace[v1alpha1.Cluster](ns))},
 			expectedResult: task.SComplete,
 			expectedObj:    fake.FakeObj(name, fake.SetNamespace[v1alpha1.Cluster](ns)),
 		},
 		{
 			desc: "not found",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				obj.Namespace = ns
 				obj.Spec.Cluster.Name = name
 				return obj
@@ -140,7 +144,7 @@ func TestTaskContextCluster(t *testing.T) {
 		},
 		{
 			desc: "has unexpected error",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				obj.Namespace = ns
 				obj.Spec.Cluster.Name = name
 				return obj
@@ -163,7 +167,7 @@ func TestTaskContextCluster(t *testing.T) {
 			if c.unexpectedErr {
 				fc.WithError("*", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
-			res, done := task.RunTask(context.Background(), TaskContextCluster[scope.PD](c.state, fc))
+			res, done := task.RunTask(context.Background(), TaskContextCluster(c.state, fc))
 			assert.Equal(tt, c.expectedResult, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)
 			assert.Equal(tt, c.expectedObj, c.state.cluster, c.desc)
@@ -177,8 +181,8 @@ func TestTaskContextClusterAllowsGroupName(t *testing.T) {
 	group.Spec.Cluster.Name = "cluster"
 	cluster := &v1alpha1.Cluster{}
 	cluster.Name, cluster.Namespace = "cluster", "test"
-	state := newFakeObjectState(group)
-	result, _ := task.RunTask(context.Background(), TaskContextCluster[scope.PDGroup](state, client.NewFakeClient(cluster)))
+	state := newFakeObjectState[scope.PDGroup](group)
+	result, _ := task.RunTask(context.Background(), TaskContextCluster(state, client.NewFakeClient(cluster)))
 	assert.Equal(t, task.SComplete, result.Status())
 	assert.Equal(t, cluster.Name, state.cluster.Name)
 }
@@ -186,7 +190,7 @@ func TestTaskContextClusterAllowsGroupName(t *testing.T) {
 func TestTaskValidateInstanceName(t *testing.T) {
 	for _, name := range []string{"invalid", "-suffix", "prefix-", "valid-name"} {
 		t.Run(name, func(t *testing.T) {
-			state := newFakeObjectState(fake.FakeObj[v1alpha1.PD](name))
+			state := newFakeObjectState[scope.PD](fake.FakeObj[v1alpha1.PD](name))
 			result, _ := task.RunTask(t.Context(), TaskValidateInstanceName(state))
 			expected := task.SFail
 			if name == "valid-name" {
@@ -197,11 +201,50 @@ func TestTaskValidateInstanceName(t *testing.T) {
 	}
 }
 
+func TestTaskContextFeatureGates(t *testing.T) {
+	t.Run("object features take precedence when modification is enabled", func(t *testing.T) {
+		s := &struct {
+			fakeObjectState[scope.PD, *v1alpha1.PD]
+			stateutil.WithFeatureGates
+		}{}
+		// The runner is built before the context tasks load the object and cluster.
+		initGates := TaskContextFeatureGates(s)
+		s.obj = &v1alpha1.PD{}
+		s.obj.Spec.Features = []meta.Feature{meta.FeatureModification, meta.UsePDReadyAPI}
+		s.cluster = &v1alpha1.Cluster{}
+		s.cluster.Spec.FeatureGates = []meta.FeatureGate{{Name: meta.VolumeAttributesClass}}
+
+		res, done := task.RunTask(context.Background(), initGates)
+		require.Equal(t, task.SComplete, res.Status())
+		require.False(t, done)
+		// Changing the object before the first read must not change the resolved gates.
+		s.obj.Spec.Features = nil
+		require.True(t, s.FeatureGates().Enabled(meta.UsePDReadyAPI))
+		require.False(t, s.FeatureGates().Enabled(meta.VolumeAttributesClass))
+	})
+
+	t.Run("group falls back to cluster features", func(t *testing.T) {
+		s := &struct {
+			fakeObjectState[scope.PDGroup, *v1alpha1.PDGroup]
+			stateutil.WithFeatureGates
+		}{}
+		s.obj = &v1alpha1.PDGroup{}
+		s.cluster = &v1alpha1.Cluster{}
+		s.cluster.Spec.FeatureGates = []meta.FeatureGate{{Name: meta.VolumeAttributesClass}}
+
+		res, done := task.RunTask(context.Background(), TaskContextFeatureGates(s))
+		require.Equal(t, task.SComplete, res.Status())
+		require.False(t, done)
+		s.cluster.Spec.FeatureGates = nil
+		require.True(t, s.FeatureGates().Enabled(meta.VolumeAttributesClass))
+	})
+}
+
 func TestTaskContextPod(t *testing.T) {
 	const name = "bbb-abc"
 	cases := []struct {
 		desc          string
-		state         *fakeObjectState[*v1alpha1.PD]
+		state         *fakeObjectState[scope.PD, *v1alpha1.PD]
 		objs          []client.Object
 		unexpectedErr bool
 
@@ -210,12 +253,12 @@ func TestTaskContextPod(t *testing.T) {
 	}{
 		{
 			desc:           "invalid instance name without pod",
-			state:          newFakeObjectState(fake.FakeObj[v1alpha1.PD]("invalid")),
+			state:          newFakeObjectState[scope.PD](fake.FakeObj[v1alpha1.PD]("invalid")),
 			expectedResult: task.SComplete,
 		},
 		{
 			desc: "success",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				return obj
 			})),
 			objs: []client.Object{
@@ -226,7 +269,7 @@ func TestTaskContextPod(t *testing.T) {
 		},
 		{
 			desc: "not found",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				return obj
 			})),
 			objs:           []client.Object{},
@@ -234,7 +277,7 @@ func TestTaskContextPod(t *testing.T) {
 		},
 		{
 			desc: "has unexpected error",
-			state: newFakeObjectState(fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
+			state: newFakeObjectState[scope.PD](fake.FakeObj(name, func(obj *v1alpha1.PD) *v1alpha1.PD {
 				return obj
 			})),
 			objs: []client.Object{
@@ -256,7 +299,7 @@ func TestTaskContextPod(t *testing.T) {
 				fc.WithError("*", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			res, done := task.RunTask(context.Background(), TaskContextPod[scope.PD](c.state, fc))
+			res, done := task.RunTask(context.Background(), TaskContextPod(c.state, fc))
 			assert.Equal(tt, c.expectedResult, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)
 			assert.Equal(tt, c.expectedObj, c.state.pod, c.desc)
@@ -360,27 +403,17 @@ func TestTaskServerLabels(t *testing.T) {
 		{
 			desc:           "pd client is unavailable or caches are not synced",
 			pdUnavailable:  true,
-			state:          &fakeServerLabelsState{healthy: true},
+			state:          &fakeServerLabelsState{},
 			expectedResult: task.SRetry,
 		},
 		{
-			desc: "instance is not healthy",
-			state: &fakeServerLabelsState{
-				healthy: false,
-			},
-			expectedResult: task.SWait,
-		},
-		{
-			desc: "pod is nil",
-			state: &fakeServerLabelsState{
-				healthy: true,
-			},
+			desc:           "pod is nil",
+			state:          &fakeServerLabelsState{},
 			expectedResult: task.SWait,
 		},
 		{
 			desc: "pod is terminating",
 			state: &fakeServerLabelsState{
-				healthy: true,
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.DeletionTimestamp = &metav1.Time{Time: time.Now()}
 					return obj
@@ -391,8 +424,7 @@ func TestTaskServerLabels(t *testing.T) {
 		{
 			desc: "pod is not scheduled",
 			state: &fakeServerLabelsState{
-				obj:     fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
-				healthy: true,
+				obj: fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = ""
 					return obj
@@ -403,8 +435,7 @@ func TestTaskServerLabels(t *testing.T) {
 		{
 			desc: "failed to get node",
 			state: &fakeServerLabelsState{
-				obj:     fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
-				healthy: true,
+				obj: fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = "test-node"
 					return obj
@@ -416,8 +447,7 @@ func TestTaskServerLabels(t *testing.T) {
 		{
 			desc: "failed to get pd config",
 			state: &fakeServerLabelsState{
-				obj:     fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
-				healthy: true,
+				obj: fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = "test-node"
 					return obj
@@ -441,7 +471,6 @@ func TestTaskServerLabels(t *testing.T) {
 					}
 					return obj
 				}),
-				healthy: true,
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = "test-node"
 					return obj
@@ -475,7 +504,6 @@ func TestTaskServerLabels(t *testing.T) {
 					}
 					return obj
 				}),
-				healthy: true,
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = "test-node"
 					return obj
@@ -510,7 +538,6 @@ func TestTaskServerLabels(t *testing.T) {
 					}
 					return obj
 				}),
-				healthy: true,
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = "test-node"
 					return obj
@@ -551,7 +578,8 @@ func TestTaskServerLabels(t *testing.T) {
 				fc.WithError("*", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			pdClient := pdapi.NewMockPDClient(gomock.NewController(tt))
+			ctrl := gomock.NewController(tt)
+			pdClient := pdapi.NewMockPDClient(ctrl)
 			if c.pdConfig != nil {
 				pdClient.EXPECT().GetConfig(gomock.Any()).Return(c.pdConfig, nil)
 			} else if c.pdErr != nil {
@@ -563,8 +591,14 @@ func TestTaskServerLabels(t *testing.T) {
 					},
 				}, nil).AnyTimes()
 			}
-			if !c.pdUnavailable {
-				c.state.SetPDClient(pdClient)
+			manager := pdm.NewMockPDClientManager[*v1alpha1.Cluster, pdm.PDClient](ctrl)
+			if c.pdUnavailable {
+				manager.EXPECT().Get(gomock.Any()).Return(nil, false)
+			} else {
+				pc := pdm.NewMockPDClient(ctrl)
+				manager.EXPECT().Get(gomock.Any()).Return(pc, true)
+				pc.EXPECT().HasSynced().Return(true)
+				pc.EXPECT().Underlay().Return(pdClient).AnyTimes()
 			}
 			setLabelsCalled := false
 			setLabelsFunc := func(ctx context.Context, labels map[string]string) error {
@@ -576,7 +610,7 @@ func TestTaskServerLabels(t *testing.T) {
 				return nil
 			}
 
-			res, done := task.RunTask(context.Background(), TaskServerLabels[scope.TiDB](c.state, fc, nil, setLabelsFunc))
+			res, done := task.RunTask(context.Background(), TaskServerLabels(c.state, fc, manager, setLabelsFunc))
 			assert.Equal(tt, c.expectedResult, res.Status(), c.desc)
 			assert.False(tt, done, c.desc)
 			if c.pdUnavailable {
@@ -593,7 +627,7 @@ func TestTaskServerLabels(t *testing.T) {
 }
 
 type peerSliceState struct {
-	*fakeObjectState[*v1alpha1.PD]
+	*fakeObjectState[scope.PD, *v1alpha1.PD]
 	peers []*v1alpha1.PD
 }
 
@@ -611,8 +645,8 @@ func TestTaskContextPeerSlicePreservesAllPeers(t *testing.T) {
 				v1alpha1.LabelKeyCluster:   "cluster",
 				v1alpha1.LabelKeyComponent: "pd",
 			}
-			state := &peerSliceState{fakeObjectState: newFakeObjectState(current)}
-			result, _ := task.RunTask(t.Context(), TaskContextPeerSlice[scope.PD](state, client.NewFakeClient(peer)))
+			state := &peerSliceState{fakeObjectState: newFakeObjectState[scope.PD](current)}
+			result, _ := task.RunTask(t.Context(), TaskContextPeerSlice(state, client.NewFakeClient(peer)))
 			assert.Equal(t, task.SComplete, result.Status())
 			assert.Len(t, state.peers, 1)
 			assert.Equal(t, peerName, state.peers[0].Name)
