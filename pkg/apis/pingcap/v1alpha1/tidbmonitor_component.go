@@ -13,7 +13,11 @@
 
 package v1alpha1
 
-import corev1 "k8s.io/api/core/v1"
+import (
+	corev1 "k8s.io/api/core/v1"
+
+	"github.com/pingcap/tidb-operator/pkg/apis/label"
+)
 
 type MonitorComponentAccessor interface {
 	PortName() *string
@@ -73,4 +77,15 @@ func (tm *TidbMonitor) BaseReloaderSpec() MonitorComponentAccessor {
 		MonitorComponentSpec: &tm.Spec.Reloader.MonitorContainer,
 		MonitorServiceSpec:   &tm.Spec.Reloader.Service,
 	}
+}
+
+// PodTopologySpreadConstraints converts spec.topologySpreadConstraints into
+// corev1.TopologySpreadConstraint for a monitor shard whose pods carry instanceName.
+func (tm *TidbMonitor) PodTopologySpreadConstraints(instanceName string) []corev1.TopologySpreadConstraint {
+	return buildPodTopologySpreadConstraints(
+		tm.Spec.TopologySpreadConstraints,
+		label.NewMonitor(),
+		label.TiDBMonitorVal,
+		instanceName,
+	)
 }
