@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"path"
@@ -68,8 +69,11 @@ type s3Config struct {
 	prefix                 string
 	provider               string
 	sse                    string
+	sseKMSKeyID            string
 	acl                    string
 	storageClass           string
+	roleARN                string
+	externalID             string
 	forcePathStyle         bool
 	forcePathStyleOverride bool
 }
@@ -379,33 +383,101 @@ func GetStorageCredential(ns string, provider v1alpha1.StorageProvider, secretLi
 	return &StorageCredential{}
 }
 
-// genStorageArgs returns the arg for --flag option and the remote/local path for br, default flag is storage.
-// TODO: add unit test
+type resolvedS3SSE struct {
+	algorithm         string
+	kmsKeyID          string
+	encryptionContext *v1alpha1.S3EncryptionContext
+}
+
+// ValidateS3ServerSideEncryption validates S3 server-side encryption fields and rejects conflicts
+// between deprecated fields and serverSideEncryption.
+func ValidateS3ServerSideEncryption(s3 *v1alpha1.S3StorageProvider) error {
+	_, err := resolveS3ServerSideEncryption(s3)
+	return err
+}
+
+func resolveS3ServerSideEncryption(s3 *v1alpha1.S3StorageProvider) (resolvedS3SSE, error) {
+	if s3 == nil {
+		return resolvedS3SSE{}, nil
+	}
+
+	resolved := resolvedS3SSE{algorithm: s3.SSE}
+	var nestedCtx *v1alpha1.S3EncryptionContext
+	if encryption := s3.ServerSideEncryption; encryption != nil {
+		if algo := encryption.Algorithm; algo != "" {
+			if s3.SSE != "" && s3.SSE != algo {
+				return resolvedS3SSE{}, fmt.Errorf("s3.sse (%q) conflicts with s3.serverSideEncryption.algorithm (%q)", s3.SSE, algo)
+			}
+			resolved.algorithm = algo
+		}
+		resolved.kmsKeyID = encryption.KMSKeyID
+		nestedCtx = encryption.KMSEncryptionContext
+	}
+
+	legacyCtx := s3.SSEKMSEncryptionContext
+	if legacyCtx != nil && legacyCtx.Values == nil {
+		return resolvedS3SSE{}, fmt.Errorf("s3.sseKmsEncryptionContext.values must be an object of string key-value pairs")
+	}
+	if nestedCtx != nil && nestedCtx.Values == nil {
+		return resolvedS3SSE{}, fmt.Errorf("s3.serverSideEncryption.kmsEncryptionContext.values must be an object of string key-value pairs")
+	}
+	if legacyCtx != nil && nestedCtx != nil && !maps.Equal(legacyCtx.Values, nestedCtx.Values) {
+		return resolvedS3SSE{}, fmt.Errorf("s3.sseKmsEncryptionContext conflicts with s3.serverSideEncryption.kmsEncryptionContext")
+	}
+	resolved.encryptionContext = nestedCtx
+	if resolved.encryptionContext == nil {
+		resolved.encryptionContext = legacyCtx
+	}
+	return resolved, nil
+}
+
+// GenStorageArgsForFlag returns the BR storage arguments. An empty flag defaults to storage.
 func GenStorageArgsForFlag(provider v1alpha1.StorageProvider, flag string) ([]string, error) {
 	st := GetStorageType(provider)
 	switch st {
 	case v1alpha1.BackupStorageTypeS3:
+		resolvedSSE, err := resolveS3ServerSideEncryption(provider.S3)
+		if err != nil {
+			return nil, err
+		}
 		qs := makeS3Config(provider.S3, false)
+		qs.sse = resolvedSSE.algorithm
+		qs.sseKMSKeyID = resolvedSSE.kmsKeyID
 		s := newS3StorageOptionForFlag(qs, flag)
-		if encryptionContext := provider.S3.SSEKMSEncryptionContext; encryptionContext != nil {
-			if encryptionContext.Values == nil {
-				return nil, fmt.Errorf("s3.sseKmsEncryptionContext.values must be an object of string key-value pairs")
-			}
+		primary := flag == "" || flag == defaultStorageFlag
+		var encodedContext string
+		if encryptionContext := resolvedSSE.encryptionContext; encryptionContext != nil {
 			// A map of strings contains no unsupported JSON values.
 			encoded, _ := json.Marshal(encryptionContext.Values)
-			if flag == "" || flag == defaultStorageFlag {
+			encodedContext = string(encoded)
+			if primary {
 				// exec.Command receives this JSON as one argument, without shell quoting.
-				s = append(s, "--s3.sse-kms-context="+string(encoded))
-			} else {
-				// A secondary storage (e.g. PITR's full backup) has its own URL,
-				// rather than a separate set of global S3 flags.
-				// BR treats '+' literally in storage URLs, so encode spaces as %20.
-				s[0] += "?sse-kms-context=" + strings.ReplaceAll(url.QueryEscape(string(encoded)), "+", "%20")
-				// BR rejects a context without SSE-KMS on AWS. Carry this storage's
-				// own SSE mode instead of inheriting the main storage's --s3.sse.
-				if provider.S3.SSE != "" {
-					s[0] += "&sse=" + url.QueryEscape(provider.S3.SSE)
+				s = append(s, "--s3.sse-kms-context="+encodedContext)
+			}
+		}
+		if !primary {
+			var queryParams []string
+			if provider.S3.ServerSideEncryption != nil {
+				// An explicit block clears inherited BR settings for any omitted fields.
+				queryParams = append(queryParams,
+					"sse-kms-context="+encodeBRQueryValue(encodedContext),
+					"sse-kms-key-id="+encodeBRQueryValue(resolvedSSE.kmsKeyID),
+					"sse="+encodeBRQueryValue(resolvedSSE.algorithm),
+				)
+			} else if resolvedSSE.encryptionContext != nil {
+				queryParams = append(queryParams, "sse-kms-context="+encodeBRQueryValue(encodedContext))
+				if resolvedSSE.algorithm != "" {
+					queryParams = append(queryParams, "sse="+encodeBRQueryValue(resolvedSSE.algorithm))
 				}
+			}
+			if qs.roleARN != "" {
+				queryParams = append(queryParams, "role-arn="+encodeBRQueryValue(qs.roleARN))
+			}
+			if qs.externalID != "" {
+				queryParams = append(queryParams, "external-id="+encodeBRQueryValue(qs.externalID))
+			}
+			if len(queryParams) != 0 {
+				s[0] += "?" + strings.Join(queryParams, "&")
 			}
 		}
 		return s, nil
@@ -429,6 +501,11 @@ func GenStorageArgsForFlag(provider v1alpha1.StorageProvider, flag string) ([]st
 	}
 }
 
+func encodeBRQueryValue(value string) string {
+	// BR treats '+' literally in storage URLs, so encode spaces as %20.
+	return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
+}
+
 // newLocalStorageOption constructs `--flag local://$PATH` arg for br
 func newLocalStorageOptionForFlag(conf *localConfig, flag string) ([]string, error) {
 	if flag != "" && flag != defaultStorageFlag {
@@ -443,7 +520,6 @@ func newS3StorageOptionForFlag(conf *s3Config, flag string) []string {
 	var s3options []string
 	path := fmt.Sprintf("s3://%s", path.Join(conf.bucket, conf.prefix))
 	if flag != "" && flag != defaultStorageFlag {
-		// now just set path to special flag
 		s3options = append(s3options, fmt.Sprintf("--%s=%s", flag, path))
 		return s3options
 	}
@@ -466,11 +542,20 @@ func newS3StorageOptionForFlag(conf *s3Config, flag string) []string {
 	if conf.sse != "" {
 		s3options = append(s3options, fmt.Sprintf("--s3.sse=%s", conf.sse))
 	}
+	if conf.sseKMSKeyID != "" {
+		s3options = append(s3options, "--s3.sse-kms-key-id="+conf.sseKMSKeyID)
+	}
 	if conf.acl != "" {
 		s3options = append(s3options, fmt.Sprintf("--s3.acl=%s", conf.acl))
 	}
 	if conf.storageClass != "" {
 		s3options = append(s3options, fmt.Sprintf("--s3.storage-class=%s", conf.storageClass))
+	}
+	if conf.roleARN != "" {
+		s3options = append(s3options, "--s3.role-arn="+conf.roleARN)
+	}
+	if conf.externalID != "" {
+		s3options = append(s3options, "--s3.external-id="+conf.externalID)
 	}
 
 	return s3options
@@ -733,8 +818,16 @@ func makeS3Config(s3 *v1alpha1.S3StorageProvider, fakeRegion bool) *s3Config {
 	conf.prefix = fields[1]
 	conf.endpoint = s3.Endpoint
 	conf.sse = s3.SSE
+	if s3.ServerSideEncryption != nil {
+		if conf.sse == "" {
+			conf.sse = s3.ServerSideEncryption.Algorithm
+		}
+		conf.sseKMSKeyID = s3.ServerSideEncryption.KMSKeyID
+	}
 	conf.acl = s3.Acl
 	conf.storageClass = s3.StorageClass
+	conf.roleARN = s3.RoleARN
+	conf.externalID = s3.ExternalID
 	conf.forcePathStyle = true
 	// In some cases, we need to set ForcePathStyle to false.
 	// Refer to: https://rclone.org/s3/#s3-force-path-style

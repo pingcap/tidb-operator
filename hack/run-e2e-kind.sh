@@ -29,6 +29,9 @@ KIND_WK_MEM="${KIND_WK_MEM:-8G}"
 KIND_WK_CPU="${KIND_WK_CPU:-4096}"
 TEST_TIMEOUT="${TEST_TIMEOUT:-7200}"
 
+# Kind reads this URL in hack/e2e.sh. Set it to an empty string to disable mirroring.
+export DOCKER_IO_MIRROR="${DOCKER_IO_MIRROR-https://mirror.gcr.io}"
+
 # Path constants (override via env if needed)
 KIND_DATA_HOSTPATH="${KIND_DATA_HOSTPATH:-/kind-data}"
 KIND_ETCD_DATADIR="${KIND_ETCD_DATADIR:-/mnt/tmpfs/etcd}"
@@ -172,6 +175,32 @@ function install_dependencies() {
     echo "Docker daemon is responsive."
 }
 
+# Use the same Docker Hub mirror as Kind. Prow starts dockerd in a separate
+# container, so configure a job-local builder without changing daemon settings.
+function build_images() (
+    if [[ "${DOCKER_IO_MIRROR}" == https://* && -z "${BUILDX_BUILDER:-}" ]]; then
+        config=$(mktemp) || return 1
+        builder="e2e-${config##*/}"
+        mirror="${DOCKER_IO_MIRROR#https://}"
+        # Kind accepts a registry API endpoint. BuildKit adds /v2/ itself.
+        if [[ "$mirror" =~ ^([^/]+)/v2(/.*)?$ ]]; then
+            mirror="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+        fi
+        trap 'rm -f "$config"; docker buildx rm "$builder" >/dev/null 2>&1 || true' EXIT
+        printf '[registry."docker.io"]\n  mirrors = ["%s"]\n' "${mirror%/}" > "$config"
+        # Load outputs into Docker so kind load docker-image can find them.
+        if docker buildx create --name "$builder" --driver docker-container \
+            --driver-opt default-load=true \
+            --driver-opt "image=${mirror%/}/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c" \
+            --buildkitd-config "$config" --bootstrap; then
+            export BUILDX_BUILDER="$builder"
+        else
+            echo "Mirror builder unavailable, using the default Docker builder" >&2
+        fi
+    fi
+    E2E=y DOCKER_REPO=tidb-operator-e2e IMAGE_TAG="$1" make docker e2e-docker
+)
+
 # Build binaries, e2e image, and build-side helpers (gocovmerge, codecov patch).
 function build_and_prepare() {
     local githash image_tag
@@ -183,7 +212,7 @@ function build_and_prepare() {
     githash=$(git rev-parse HEAD)
     image_tag="e2e-${githash:0:6}"
     echo "Building images locally..." >&2
-    E2E=y DOCKER_REPO=tidb-operator-e2e IMAGE_TAG="${image_tag}" make docker e2e-docker >&2 || {
+    build_images "${image_tag}" >&2 || {
         echo "ERROR: Failed to build Docker images (make docker e2e-docker)" >&2
         exit 1
     }

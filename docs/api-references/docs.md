@@ -3119,6 +3119,37 @@ map[string]string
 </tr>
 <tr>
 <td>
+<code>affinity</code></br>
+<em>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#affinity-v1-core">
+Kubernetes core/v1.Affinity
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>Affinity of the TidbMonitor pods.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>topologySpreadConstraints</code></br>
+<em>
+<a href="#topologyspreadconstraint">
+[]TopologySpreadConstraint
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>TopologySpreadConstraints describes how TidbMonitor pods ought to spread across topology
+domains. Each constraint targets pods within the same monitor shard (auto-generated labelSelector)
+and is a hard constraint by default (<code>whenUnsatisfiable: DoNotSchedule</code>).
+All topologySpreadConstraints are ANDed.</p>
+</td>
+</tr>
+<tr>
+<td>
 <code>kubePrometheusURL</code></br>
 <em>
 string
@@ -16220,6 +16251,7 @@ Set by the controller when creating each phase&rsquo;s Job.</p>
 <h3 id="s3encryptioncontext">S3EncryptionContext</h3>
 <p>
 (<em>Appears on:</em>
+<a href="#s3serversideencryption">S3ServerSideEncryption</a>, 
 <a href="#s3storageprovider">S3StorageProvider</a>)
 </p>
 <p>
@@ -16242,8 +16274,68 @@ map[string]string
 </td>
 <td>
 <p>Values is a required object of string key-value pairs. An empty object sends
-an explicit empty context; omitting SSEKMSEncryptionContext sends no context.
+an explicit empty context. Omitting both KMSEncryptionContext and the
+deprecated SSEKMSEncryptionContext sends no context.
 Encryption context is not secret and must not contain sensitive information.</p>
+</td>
+</tr>
+</tbody>
+</table>
+<h3 id="s3serversideencryption">S3ServerSideEncryption</h3>
+<p>
+(<em>Appears on:</em>
+<a href="#s3storageprovider">S3StorageProvider</a>)
+</p>
+<p>
+<p>S3ServerSideEncryption configures S3 server-side encryption for BR and CompactBackup.</p>
+</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>algorithm</code></br>
+<em>
+string
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>Algorithm specifies the server-side encryption algorithm, such as <code>AES256</code>, <code>aws:kms</code>, or <code>aws:kms:dsse</code>.
+Must not conflict with the deprecated <code>s3.sse</code> field when both are set.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>kmsKeyId</code></br>
+<em>
+string
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>KMSKeyID is the AWS KMS key ID, ARN, or alias used with SSE-KMS.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>kmsEncryptionContext</code></br>
+<em>
+<a href="#s3encryptioncontext">
+S3EncryptionContext
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>KMSEncryptionContext specifies additional SSE-KMS encryption context for BR.
+BR encodes these values for S3; do not Base64-encode them here.
+Requires BR and TiKV versions that support custom encryption context.</p>
 </td>
 </tr>
 </tbody>
@@ -16375,7 +16467,9 @@ string
 </em>
 </td>
 <td>
-<p>SSE Sever-Side Encryption.</p>
+<p>SSE Server-Side Encryption.</p>
+<p>Deprecated: use ServerSideEncryption.Algorithm instead.
+Must not conflict with ServerSideEncryption.Algorithm when both are set.</p>
 </td>
 </tr>
 <tr>
@@ -16389,10 +16483,55 @@ S3EncryptionContext
 </td>
 <td>
 <em>(Optional)</em>
-<p>SSEKMSEncryptionContext specifies additional SSE-KMS encryption context for BR.
-BR encodes these values for S3; do not Base64-encode them here.
-Requires BR and TiKV versions that support custom encryption context.
-Changing this field does not update an existing log backup task.</p>
+<p>SSEKMSEncryptionContext specifies additional SSE-KMS encryption context for BR.</p>
+<p>Deprecated: use ServerSideEncryption.KMSEncryptionContext instead.
+Must not conflict with ServerSideEncryption.KMSEncryptionContext when both are set.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>serverSideEncryption</code></br>
+<em>
+<a href="#s3serversideencryption">
+S3ServerSideEncryption
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>ServerSideEncryption configures S3 server-side encryption for BR and CompactBackup.
+In Backup and Restore, explicit <code>--s3.sse</code>, <code>--s3.sse-kms-key-id</code>, and <code>--s3.sse-kms-context</code>
+flags in <code>spec.br.options</code> override these fields for the main storage.
+Existing log backup tasks keep the settings they started with.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>roleArn</code></br>
+<em>
+string
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>RoleARN is the ARN of the IAM role to assume when accessing AWS S3 in BR and backup-manager.
+In Backup and Restore, an explicit <code>--s3.role-arn</code> in <code>spec.br.options</code> overrides this field for the main storage.
+Existing log backup tasks keep the settings they started with.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>externalId</code></br>
+<em>
+string
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>ExternalID is the external ID used together with RoleARN when assuming an IAM role for AWS S3.
+In Backup and Restore, an explicit <code>--s3.external-id</code> in <code>spec.br.options</code> overrides this field for the main storage.
+Keep credentials and other sensitive values out of this field.
+Existing log backup tasks keep the settings they started with.</p>
 </td>
 </tr>
 <tr>
@@ -28100,6 +28239,37 @@ map[string]string
 </tr>
 <tr>
 <td>
+<code>affinity</code></br>
+<em>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#affinity-v1-core">
+Kubernetes core/v1.Affinity
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>Affinity of the TidbMonitor pods.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>topologySpreadConstraints</code></br>
+<em>
+<a href="#topologyspreadconstraint">
+[]TopologySpreadConstraint
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>TopologySpreadConstraints describes how TidbMonitor pods ought to spread across topology
+domains. Each constraint targets pods within the same monitor shard (auto-generated labelSelector)
+and is a hard constraint by default (<code>whenUnsatisfiable: DoNotSchedule</code>).
+All topologySpreadConstraints are ANDed.</p>
+</td>
+</tr>
+<tr>
+<td>
 <code>kubePrometheusURL</code></br>
 <em>
 string
@@ -28631,7 +28801,8 @@ NGMonitoringStatus
 (<em>Appears on:</em>
 <a href="#componentspec">ComponentSpec</a>, 
 <a href="#dmclusterspec">DMClusterSpec</a>, 
-<a href="#tidbclusterspec">TidbClusterSpec</a>)
+<a href="#tidbclusterspec">TidbClusterSpec</a>, 
+<a href="#tidbmonitorspec">TidbMonitorSpec</a>)
 </p>
 <p>
 <p>TopologySpreadConstraint specifies how to spread matching pods among the given topology.
@@ -28660,7 +28831,28 @@ We consider each <key, value> as a &ldquo;bucket&rdquo;, and try to put balanced
 of pods into each bucket.
 WhenUnsatisfiable is default set to DoNotSchedule
 LabelSelector is generated by component type
-See pkg/apis/pingcap/v1alpha1/tidbcluster_component.go#TopologySpreadConstraints()</p>
+See pkg/apis/pingcap/v1alpha1/component_spec.go#buildPodTopologySpreadConstraints()</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>whenUnsatisfiable</code></br>
+<em>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#unsatisfiableconstraintaction-v1-core">
+Kubernetes core/v1.UnsatisfiableConstraintAction
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>WhenUnsatisfiable indicates how to proceed if the constraint can not be satisfied.
+Options are:
+- DoNotSchedule: the pod is not scheduled onto a node if the constraint is not satisfied.
+- ScheduleAnyway: the scheduler tries to satisfy the constraint, but schedules the pod
+even if the constraint is not satisfied.
+A constraint with ScheduleAnyway is a soft constraint. It only makes the scheduler prefer
+the nodes that satisfy it, so pods are still scheduled when it can not be satisfied.
+Default value is DoNotSchedule.</p>
 </td>
 </tr>
 <tr>
@@ -28736,6 +28928,26 @@ when calculating pod topology spread skew. Options are:
 - Honor: only nodes matching nodeAffinity/nodeSelector are included in the calculations.
 - Ignore: nodeAffinity/nodeSelector are ignored. All nodes are included in the calculations.</p>
 <p>If this value is nil, the behavior is equivalent to the Honor policy.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>nodeTaintsPolicy</code></br>
+<em>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#nodeinclusionpolicy-v1-core">
+Kubernetes core/v1.NodeInclusionPolicy
+</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>NodeTaintsPolicy indicates how we will treat node taints when calculating pod topology
+spread skew. Options are:
+- Honor: only nodes with no untolerated taints are included in the calculations.
+- Ignore: node taints are ignored. All nodes are included in the calculations.</p>
+<p>If this value is nil, the behavior is equivalent to the Ignore policy.
+Like NodeAffinityPolicy, it takes effect only when the <code>NodeInclusionPolicyInPodTopologySpread</code>
+feature gate is enabled, which is the default since Kubernetes v1.26.</p>
 </td>
 </tr>
 <tr>

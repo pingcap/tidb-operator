@@ -2325,6 +2325,8 @@ type LocalStorageProvider struct {
 
 // S3StorageProvider represents a S3 compliant storage for storing backups.
 // +k8s:openapi-gen=true
+// +kubebuilder:validation:XValidation:rule="!has(self.sse) || self.sse == \"\" || !has(self.serverSideEncryption) || !has(self.serverSideEncryption.algorithm) || self.serverSideEncryption.algorithm == \"\" || self.sse in [self.serverSideEncryption.algorithm]",message="s3.sse conflicts with s3.serverSideEncryption.algorithm"
+// +kubebuilder:validation:XValidation:rule="!has(self.sseKmsEncryptionContext) || !has(self.serverSideEncryption) || !has(self.serverSideEncryption.kmsEncryptionContext) || self.sseKmsEncryptionContext.values in [self.serverSideEncryption.kmsEncryptionContext.values]",message="s3.sseKmsEncryptionContext conflicts with s3.serverSideEncryption.kmsEncryptionContext"
 type S3StorageProvider struct {
 	// Provider represents the specific storage provider that implements the S3 interface
 	Provider S3StorageProviderType `json:"provider"`
@@ -2346,14 +2348,34 @@ type S3StorageProvider struct {
 	SecretName string `json:"secretName,omitempty"`
 	// Prefix of the data path.
 	Prefix string `json:"prefix,omitempty"`
-	// SSE Sever-Side Encryption.
+	// SSE Server-Side Encryption.
+	//
+	// Deprecated: use ServerSideEncryption.Algorithm instead.
+	// Must not conflict with ServerSideEncryption.Algorithm when both are set.
 	SSE string `json:"sse,omitempty"`
 	// SSEKMSEncryptionContext specifies additional SSE-KMS encryption context for BR.
-	// BR encodes these values for S3; do not Base64-encode them here.
-	// Requires BR and TiKV versions that support custom encryption context.
-	// Changing this field does not update an existing log backup task.
+	//
+	// Deprecated: use ServerSideEncryption.KMSEncryptionContext instead.
+	// Must not conflict with ServerSideEncryption.KMSEncryptionContext when both are set.
 	// +optional
 	SSEKMSEncryptionContext *S3EncryptionContext `json:"sseKmsEncryptionContext,omitempty"`
+	// ServerSideEncryption configures S3 server-side encryption for BR and CompactBackup.
+	// In Backup and Restore, explicit `--s3.sse`, `--s3.sse-kms-key-id`, and `--s3.sse-kms-context`
+	// flags in `spec.br.options` override these fields for the main storage.
+	// Existing log backup tasks keep the settings they started with.
+	// +optional
+	ServerSideEncryption *S3ServerSideEncryption `json:"serverSideEncryption,omitempty"`
+	// RoleARN is the ARN of the IAM role to assume when accessing AWS S3 in BR and backup-manager.
+	// In Backup and Restore, an explicit `--s3.role-arn` in `spec.br.options` overrides this field for the main storage.
+	// Existing log backup tasks keep the settings they started with.
+	// +optional
+	RoleARN string `json:"roleArn,omitempty"`
+	// ExternalID is the external ID used together with RoleARN when assuming an IAM role for AWS S3.
+	// In Backup and Restore, an explicit `--s3.external-id` in `spec.br.options` overrides this field for the main storage.
+	// Keep credentials and other sensitive values out of this field.
+	// Existing log backup tasks keep the settings they started with.
+	// +optional
+	ExternalID string `json:"externalId,omitempty"`
 	// Options Rclone options for backup and restore with dumpling and lightning.
 	Options []string `json:"options,omitempty"`
 	// ForcePathStyle for the backup and restore to connect s3 with path style(true) or virtual host(false).
@@ -2361,10 +2383,28 @@ type S3StorageProvider struct {
 }
 
 // +k8s:openapi-gen=true
+// S3ServerSideEncryption configures S3 server-side encryption for BR and CompactBackup.
+type S3ServerSideEncryption struct {
+	// Algorithm specifies the server-side encryption algorithm, such as `AES256`, `aws:kms`, or `aws:kms:dsse`.
+	// Must not conflict with the deprecated `s3.sse` field when both are set.
+	// +optional
+	Algorithm string `json:"algorithm,omitempty"`
+	// KMSKeyID is the AWS KMS key ID, ARN, or alias used with SSE-KMS.
+	// +optional
+	KMSKeyID string `json:"kmsKeyId,omitempty"`
+	// KMSEncryptionContext specifies additional SSE-KMS encryption context for BR.
+	// BR encodes these values for S3; do not Base64-encode them here.
+	// Requires BR and TiKV versions that support custom encryption context.
+	// +optional
+	KMSEncryptionContext *S3EncryptionContext `json:"kmsEncryptionContext,omitempty"`
+}
+
+// +k8s:openapi-gen=true
 // S3EncryptionContext contains the additional SSE-KMS encryption context for BR.
 type S3EncryptionContext struct {
 	// Values is a required object of string key-value pairs. An empty object sends
-	// an explicit empty context; omitting SSEKMSEncryptionContext sends no context.
+	// an explicit empty context. Omitting both KMSEncryptionContext and the
+	// deprecated SSEKMSEncryptionContext sends no context.
 	// Encryption context is not secret and must not contain sensitive information.
 	// +kubebuilder:validation:Required
 	Values map[string]string `json:"values"`
@@ -3884,6 +3924,7 @@ type StorageVolumeStatus struct {
 // TopologySpreadConstraint specifies how to spread matching pods among the given topology.
 // It is a minimal version of corev1.TopologySpreadConstraint to avoid to add too many fields of API
 // Refer to https://kubernetes.io/docs/concepts/workloads/pods/pod-topology-spread-constraints
+// +kubebuilder:validation:XValidation:rule="!has(self.minDomains) || !has(self.whenUnsatisfiable) || self.whenUnsatisfiable == 'DoNotSchedule'",message="minDomains can only be used with whenUnsatisfiable=DoNotSchedule"
 type TopologySpreadConstraint struct {
 	// TopologyKey is the key of node labels. Nodes that have a label with this key
 	// and identical values are considered to be in the same topology.
@@ -3891,8 +3932,21 @@ type TopologySpreadConstraint struct {
 	// of pods into each bucket.
 	// WhenUnsatisfiable is default set to DoNotSchedule
 	// LabelSelector is generated by component type
-	// See pkg/apis/pingcap/v1alpha1/tidbcluster_component.go#TopologySpreadConstraints()
+	// See pkg/apis/pingcap/v1alpha1/component_spec.go#buildPodTopologySpreadConstraints()
 	TopologyKey string `json:"topologyKey"`
+
+	// WhenUnsatisfiable indicates how to proceed if the constraint can not be satisfied.
+	// Options are:
+	// - DoNotSchedule: the pod is not scheduled onto a node if the constraint is not satisfied.
+	// - ScheduleAnyway: the scheduler tries to satisfy the constraint, but schedules the pod
+	// even if the constraint is not satisfied.
+	// A constraint with ScheduleAnyway is a soft constraint. It only makes the scheduler prefer
+	// the nodes that satisfy it, so pods are still scheduled when it can not be satisfied.
+	// Default value is DoNotSchedule.
+	// +kubebuilder:default=DoNotSchedule
+	// +kubebuilder:validation:Enum=DoNotSchedule;ScheduleAnyway
+	// +optional
+	WhenUnsatisfiable corev1.UnsatisfiableConstraintAction `json:"whenUnsatisfiable,omitempty" protobuf:"bytes,2,opt,name=whenUnsatisfiable,casttype=UnsatisfiableConstraintAction"`
 
 	// MaxSkew describes the degree to which pods may be unevenly distributed.
 	// When `whenUnsatisfiable=DoNotSchedule`, it is the maximum permitted difference
@@ -3951,6 +4005,18 @@ type TopologySpreadConstraint struct {
 	// If this value is nil, the behavior is equivalent to the Honor policy.
 	// +optional
 	NodeAffinityPolicy *corev1.NodeInclusionPolicy `json:"nodeAffinityPolicy,omitempty" protobuf:"bytes,6,opt,name=nodeAffinityPolicy"`
+
+	// NodeTaintsPolicy indicates how we will treat node taints when calculating pod topology
+	// spread skew. Options are:
+	// - Honor: only nodes with no untolerated taints are included in the calculations.
+	// - Ignore: node taints are ignored. All nodes are included in the calculations.
+	//
+	// If this value is nil, the behavior is equivalent to the Ignore policy.
+	// Like NodeAffinityPolicy, it takes effect only when the `NodeInclusionPolicyInPodTopologySpread`
+	// feature gate is enabled, which is the default since Kubernetes v1.26.
+	// +kubebuilder:validation:Enum=Honor;Ignore
+	// +optional
+	NodeTaintsPolicy *corev1.NodeInclusionPolicy `json:"nodeTaintsPolicy,omitempty" protobuf:"bytes,7,opt,name=nodeTaintsPolicy"`
 
 	// MatchLabels is used to overwrite generated corev1.TopologySpreadConstraints.LabelSelector
 	// corev1.TopologySpreadConstraint generated in component_spec.go will set a
