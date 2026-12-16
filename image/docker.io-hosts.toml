@@ -1,6 +1,5 @@
 server = "https://mirror.gcr.io"
 capabilities = ["pull", "resolve"]
 
-[host."https://us-docker.pkg.dev/v2/pingcap-testing-account/dockerhub-remote"]
-  capabilities = ["pull", "resolve"]
-  override_path = true
+# containerd 1.7 requires a host table even with only the server above.
+[host]
