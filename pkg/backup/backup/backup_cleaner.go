@@ -240,7 +240,13 @@ func (bc *backupCleaner) logStartNeedsStop(backup *v1alpha1.Backup) (*v1alpha1.B
 		return backup, needsStop, nil
 	}
 
-	if !needsStop && !startFailed && !taskAlreadyExists {
+	// A Scheduled start may be stuck pulling the BR image. Cancel it without
+	// forcing a stop Job that would need the same image. The manager persists
+	// Prepare and Running before invoking BR, so after foreground deletion the
+	// fresh Backup read above also catches a start racing with cancellation.
+	terminal := bc.isJobDoneOrFailed(job)
+	scheduledOnly := start.Phase == v1alpha1.BackupScheduled && !terminal
+	if !needsStop && !startFailed && !taskAlreadyExists && !scheduledOnly {
 		// Preserve the evidence across reconciles before cancelling the start Job.
 		if err := bc.statusUpdater.Update(backup, &v1alpha1.BackupCondition{
 			Command: v1alpha1.LogStartCommand,
@@ -254,7 +260,7 @@ func (bc *backupCleaner) logStartNeedsStop(backup *v1alpha1.Backup) (*v1alpha1.B
 	}
 
 	if job.DeletionTimestamp == nil {
-		if bc.isJobDoneOrFailed(job) {
+		if terminal {
 			return backup, needsStop, nil
 		}
 		// Let a Job running BR report its outcome before deciding whether to stop the task.
