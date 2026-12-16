@@ -500,6 +500,7 @@ func TestTidbClusterConditionUpdater_Ready(t *testing.T) {
 				require.NotNil(t, initialized)
 				require.Equal(t, v1.ConditionTrue, initialized.Status)
 				require.Equal(t, utiltidbcluster.ClusterWasReady, initialized.Reason)
+				require.Empty(t, initialized.Message)
 			} else {
 				require.Nil(t, initialized)
 			}

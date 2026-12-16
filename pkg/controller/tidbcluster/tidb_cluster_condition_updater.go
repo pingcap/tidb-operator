@@ -55,7 +55,7 @@ func (u *tidbClusterConditionUpdater) updateInitializedCondition(tc *v1alpha1.Ti
 	}
 	if prevReady || isReady(tc.Status) {
 		cond := utiltidbcluster.NewTidbClusterCondition(v1alpha1.TidbClusterInitialized, v1.ConditionTrue,
-			utiltidbcluster.ClusterWasReady, "TiDB cluster has been ready at least once")
+			utiltidbcluster.ClusterWasReady, "")
 		utiltidbcluster.SetTidbClusterCondition(&tc.Status, *cond)
 	}
 }
