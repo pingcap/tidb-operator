@@ -237,7 +237,7 @@ func TestSelector(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			s := NewSelectorWithFilter[scope.PD](c.filters, c.ps...)
+			s := NewSelectorWithFilter(c.filters, c.ps...)
 			choosed := s.Choose(c.allowed)
 			assert.Equal(tt, c.expected, choosed)
 		})
@@ -416,7 +416,7 @@ func TestFilterOutdatedCancelOfflineSelector(t *testing.T) {
 	t.Parallel()
 
 	const rev = "rev-current"
-	selector := NewSelectorWithFilter[scope.PD](
+	selector := NewSelectorWithFilter(
 		[]FilterPolicy[*v1alpha1.PD]{
 			FilterOutdated[scope.PD](rev),
 		},
@@ -483,7 +483,7 @@ func TestPreferVolumeCapacityExceedsRequest(t *testing.T) {
 	policy := PreferVolumeCapacityExceedsRequest[scope.PD]()
 	assert.Equal(t, []*v1alpha1.PD{current, other}, policy.Prefer([]*v1alpha1.PD{absent, stale, matched, current, unknown, other}))
 	assert.Empty(t, policy.Prefer([]*v1alpha1.PD{absent, stale, matched, unknown}))
-	selector := NewSelector[scope.PD](PreferPriority[scope.PD](), PreferUnready[scope.PD](), PreferNotRunning[scope.PD](), policy)
+	selector := NewSelector(PreferPriority[scope.PD](), PreferUnready[scope.PD](), PreferNotRunning[scope.PD](), policy)
 	absent.Annotations = map[string]string{v1alpha1.AnnoKeyPriority: "0"}
 	assert.Equal(t, "current", selector.Choose([]*v1alpha1.PD{absent, current}))
 	assert.Equal(t, "absent", selector.Choose([]*v1alpha1.PD{absent, stale}))
@@ -491,7 +491,7 @@ func TestPreferVolumeCapacityExceedsRequest(t *testing.T) {
 	assert.Equal(t, "other", selector.Choose([]*v1alpha1.PD{current, other}))
 	// A group-specific policy appended by the builder retains higher priority.
 	topology := PreferPolicyFunc[*v1alpha1.PD](func(in []*v1alpha1.PD) []*v1alpha1.PD { return in[:1] })
-	assert.Equal(t, "absent", NewSelector[scope.PD](policy, topology).Choose([]*v1alpha1.PD{absent, current}))
+	assert.Equal(t, "absent", NewSelector(policy, topology).Choose([]*v1alpha1.PD{absent, current}))
 }
 
 func TestPodDeletionCost(t *testing.T) {

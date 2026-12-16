@@ -144,7 +144,7 @@ func TestCleanupDirectDeletesGracefulTiProxyWithDeferDelete(t *testing.T) {
 	act := actor[scope.TiProxy, *v1alpha1.TiProxy, *runtime.TiProxy]{
 		c:                    cli,
 		directDeleteOutdated: true,
-		deleted:              NewState[scope.TiProxy]([]*v1alpha1.TiProxy{obj}),
+		deleted:              NewState([]*v1alpha1.TiProxy{obj}),
 	}
 
 	require.NoError(t, act.Cleanup(context.Background()))
@@ -173,7 +173,7 @@ func TestScaleInOutdatedDirectDeletesGracefulTiProxyWithoutDeferDelete(t *testin
 	act := actor[scope.TiProxy, *v1alpha1.TiProxy, *runtime.TiProxy]{
 		c:                    cli,
 		directDeleteOutdated: true,
-		outdated:             NewState[scope.TiProxy]([]*v1alpha1.TiProxy{obj}),
+		outdated:             NewState([]*v1alpha1.TiProxy{obj}),
 	}
 
 	_, err := act.scaleInOutdated(context.Background(), obj.Name, false)
@@ -203,7 +203,7 @@ func TestDeleteInstanceGracefulTiProxyScaleInMarksOffline(t *testing.T) {
 	act := actor[scope.TiProxy, *v1alpha1.TiProxy, *runtime.TiProxy]{
 		c:                    cli,
 		directDeleteOutdated: true,
-		beingOffline:         NewState[scope.TiProxy]([]*v1alpha1.TiProxy{}),
+		beingOffline:         NewState([]*v1alpha1.TiProxy{}),
 	}
 
 	err := act.deleteInstance(context.Background(), obj, false)

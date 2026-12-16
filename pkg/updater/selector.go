@@ -65,20 +65,12 @@ type selector[F client.Object] struct {
 }
 
 // NewSelector with prefer policies, the last policy has highest priority
-func NewSelector[
-	S scope.Instance[F, T],
-	F client.Object,
-	T runtime.Instance,
-](ps ...PreferPolicy[F]) Selector[F] {
+func NewSelector[F client.Object](ps ...PreferPolicy[F]) Selector[F] {
 	return &selector[F]{ps: ps}
 }
 
 // NewSelectorWithFilter creates a selector with filter and prefer policies.
-func NewSelectorWithFilter[
-	S scope.Instance[F, T],
-	F client.Object,
-	T runtime.Instance,
-](filters []FilterPolicy[F], ps ...PreferPolicy[F]) Selector[F] {
+func NewSelectorWithFilter[F client.Object](filters []FilterPolicy[F], ps ...PreferPolicy[F]) Selector[F] {
 	return &selector[F]{filters: filters, ps: ps}
 }
 

@@ -403,27 +403,17 @@ func TestTaskServerLabels(t *testing.T) {
 		{
 			desc:           "pd client is unavailable or caches are not synced",
 			pdUnavailable:  true,
-			state:          &fakeServerLabelsState{healthy: true},
+			state:          &fakeServerLabelsState{},
 			expectedResult: task.SRetry,
 		},
 		{
-			desc: "instance is not healthy",
-			state: &fakeServerLabelsState{
-				healthy: false,
-			},
-			expectedResult: task.SWait,
-		},
-		{
-			desc: "pod is nil",
-			state: &fakeServerLabelsState{
-				healthy: true,
-			},
+			desc:           "pod is nil",
+			state:          &fakeServerLabelsState{},
 			expectedResult: task.SWait,
 		},
 		{
 			desc: "pod is terminating",
 			state: &fakeServerLabelsState{
-				healthy: true,
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.DeletionTimestamp = &metav1.Time{Time: time.Now()}
 					return obj
@@ -434,8 +424,7 @@ func TestTaskServerLabels(t *testing.T) {
 		{
 			desc: "pod is not scheduled",
 			state: &fakeServerLabelsState{
-				obj:     fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
-				healthy: true,
+				obj: fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = ""
 					return obj
@@ -446,8 +435,7 @@ func TestTaskServerLabels(t *testing.T) {
 		{
 			desc: "failed to get node",
 			state: &fakeServerLabelsState{
-				obj:     fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
-				healthy: true,
+				obj: fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = "test-node"
 					return obj
@@ -459,8 +447,7 @@ func TestTaskServerLabels(t *testing.T) {
 		{
 			desc: "failed to get pd config",
 			state: &fakeServerLabelsState{
-				obj:     fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
-				healthy: true,
+				obj: fake.FakeObj[v1alpha1.TiDB]("test-tidb"),
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = "test-node"
 					return obj
@@ -484,7 +471,6 @@ func TestTaskServerLabels(t *testing.T) {
 					}
 					return obj
 				}),
-				healthy: true,
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = "test-node"
 					return obj
@@ -518,7 +504,6 @@ func TestTaskServerLabels(t *testing.T) {
 					}
 					return obj
 				}),
-				healthy: true,
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = "test-node"
 					return obj
@@ -553,7 +538,6 @@ func TestTaskServerLabels(t *testing.T) {
 					}
 					return obj
 				}),
-				healthy: true,
 				pod: fake.FakeObj("test-pod", func(obj *corev1.Pod) *corev1.Pod {
 					obj.Spec.NodeName = "test-node"
 					return obj

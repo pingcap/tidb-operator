@@ -107,21 +107,12 @@ func newFakeObjectState[
 type fakeServerLabelsState struct {
 	stateutil.WithScope[scope.TiDB]
 	obj          *v1alpha1.TiDB
-	healthy      bool
 	pod          *corev1.Pod
 	serverLabels map[string]string
 }
 
 func (s *fakeServerLabelsState) Object() *v1alpha1.TiDB {
 	return s.obj
-}
-
-func (s *fakeServerLabelsState) GetServerLabels() map[string]string {
-	return s.serverLabels
-}
-
-func (s *fakeServerLabelsState) IsHealthy() bool {
-	return s.healthy
 }
 
 func (s *fakeServerLabelsState) Pod() *corev1.Pod {

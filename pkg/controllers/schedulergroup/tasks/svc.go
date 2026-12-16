@@ -30,7 +30,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
-// nolint:staticcheck
 // TODO: extract svc to a common task
 func TaskService(state stateutil.Object[*v1alpha1.SchedulerGroup], c client.Client) task.Task {
 	return task.NameTaskFunc("Service", func(ctx context.Context) task.Result {

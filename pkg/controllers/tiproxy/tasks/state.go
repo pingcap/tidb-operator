@@ -113,7 +113,3 @@ func (s *state) IsHealthy() bool {
 func (s *state) SetHealthy() {
 	s.healthy = true
 }
-
-func (s *state) GetServerLabels() map[string]string {
-	return s.tiproxy.Spec.Server.Labels
-}

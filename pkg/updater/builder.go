@@ -109,18 +109,18 @@ func (b *builder[S, F, T]) Build() Executor {
 		noInPlaceUpdate:      b.noInPlaceUpdate,
 		directDeleteOutdated: b.directDeleteOutdated,
 
-		update:       NewState[S](update),
-		outdated:     NewState[S](outdated),
-		beingOffline: NewState[S](beingOffline),
-		deleted:      NewState[S](deleted),
+		update:       NewState(update),
+		outdated:     NewState(outdated),
+		beingOffline: NewState(beingOffline),
+		deleted:      NewState(deleted),
 
 		addHooks:    b.addHooks,
 		updateHooks: append(b.updateHooks, KeepName[S](), KeepTopology[S](), KeepResourceVersion[S]()),
 		delHooks:    b.delHooks,
 
-		scaleInSelector:       NewSelector[S](scaleInPolicies...),
-		updateSelector:        NewSelector[S](updatePolicies...),
-		cancelOfflineSelector: NewSelectorWithFilter[S](b.cancelOfflineFilterPolicies, cancelOfflinePolicies...),
+		scaleInSelector:       NewSelector(scaleInPolicies...),
+		updateSelector:        NewSelector(updatePolicies...),
+		cancelOfflineSelector: NewSelectorWithFilter(b.cancelOfflineFilterPolicies, cancelOfflinePolicies...),
 	}
 	return NewExecutor(
 		actor,

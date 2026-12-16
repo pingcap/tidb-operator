@@ -19,8 +19,6 @@ import (
 	"slices"
 
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
 
 type State[F client.Object] interface {
@@ -35,11 +33,7 @@ type state[F client.Object] struct {
 	nameToObj map[string]F
 }
 
-func NewState[
-	S scope.Instance[F, T],
-	F client.Object,
-	T runtime.Instance,
-](instances []F) State[F] {
+func NewState[F client.Object](instances []F) State[F] {
 	nameToObj := make(map[string]F)
 	for _, instance := range instances {
 		nameToObj[instance.GetName()] = instance
