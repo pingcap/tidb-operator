@@ -31,6 +31,8 @@ import (
 )
 
 // TODO: extract svc to a common task
+
+// TaskService applies the headless Service for the SchedulerGroup.
 func TaskService(state stateutil.Object[*v1alpha1.SchedulerGroup], c client.Client) task.Task {
 	return task.NameTaskFunc("Service", func(ctx context.Context) task.Result {
 		sg := state.Object()

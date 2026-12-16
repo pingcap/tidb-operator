@@ -31,6 +31,8 @@ import (
 )
 
 // TODO: extract svc to a common task
+
+// TaskService applies the headless and internal Services for the TSOGroup.
 func TaskService(state stateutil.Object[*v1alpha1.TSOGroup], c client.Client) task.Task {
 	return task.NameTaskFunc("Service", func(ctx context.Context) task.Result {
 		tg := state.Object()

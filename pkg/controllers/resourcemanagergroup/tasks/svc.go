@@ -31,6 +31,8 @@ import (
 )
 
 // TODO: extract svc to a common task
+
+// TaskService applies the headless Service for the ResourceManagerGroup.
 func TaskService(state stateutil.Object[*v1alpha1.ResourceManagerGroup], c client.Client) task.Task {
 	return task.NameTaskFunc("Service", func(ctx context.Context) task.Result {
 		rmg := state.Object()

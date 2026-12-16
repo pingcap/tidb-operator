@@ -31,6 +31,8 @@ import (
 )
 
 // TODO: extract svc to a common task
+
+// TaskService applies the headless Service for the RouterGroup.
 func TaskService(state stateutil.Object[*v1alpha1.RouterGroup], c client.Client) task.Task {
 	return task.NameTaskFunc("Service", func(ctx context.Context) task.Result {
 		rg := state.Object()
