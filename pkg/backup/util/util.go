@@ -431,20 +431,30 @@ func GetStorageType(provider v1alpha1.StorageProvider) v1alpha1.BackupStorageTyp
 // GetBackupDataPath return the full path of backup data
 func GetBackupDataPath(provider v1alpha1.StorageProvider) (string, string, error) {
 	storageType := GetStorageType(provider)
-	var backupPath string
+	var backupPath, bucket, prefix string
 
 	switch storageType {
 	case v1alpha1.BackupStorageTypeS3:
-		backupPath = provider.S3.Path
+		backupPath, bucket, prefix = provider.S3.Path, provider.S3.Bucket, provider.S3.Prefix
 	case v1alpha1.BackupStorageTypeGcs:
-		backupPath = provider.Gcs.Path
+		backupPath, bucket, prefix = provider.Gcs.Path, provider.Gcs.Bucket, provider.Gcs.Prefix
 	default:
 		return backupPath, "UnsupportedStorageType", fmt.Errorf("unsupported storage type %s", storageType)
 	}
+
 	protocolPrefix := fmt.Sprintf("%s://", string(storageType))
 	if strings.HasPrefix(backupPath, protocolPrefix) {
 		// if the full path of backup data start with "<storageType>://", return directly.
 		return backupPath, "", nil
+	}
+	if backupPath == "" {
+		// A Restore that names its storage by bucket and prefix only, the way a Backup
+		// records it through GetStoragePath, needs the path assembled from both.
+		if bucket == "" {
+			return backupPath, "UnsupportedStorageType",
+				fmt.Errorf("neither path nor bucket is configured for storage type %s", storageType)
+		}
+		backupPath = path.Join(bucket, prefix)
 	}
 	return fmt.Sprintf("%s://%s", string(storageType), backupPath), "", nil
 }
