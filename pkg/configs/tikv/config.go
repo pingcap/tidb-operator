@@ -64,12 +64,12 @@ type Security struct {
 }
 
 type DFS struct {
-	RemoteCompactorAddr *string `toml:"remote-compactor-addr,omitempty,deleteOnNil"`
+	RemoteCompactorAddr *string `toml:"remote-compactor-addr,omitempty" opt:"delete-on-nil"`
 }
 
 type KVEngine struct {
-	RemoteCoprocessorAddr *string `toml:"remote-coprocessor-addr,omitempty,deleteOnNil"`
-	RemoteWorkerAddr      *string `toml:"remote-worker-addr,omitempty,deleteOnNil"`
+	RemoteCoprocessorAddr *string `toml:"remote-coprocessor-addr,omitempty" opt:"delete-on-nil"`
+	RemoteWorkerAddr      *string `toml:"remote-worker-addr,omitempty" opt:"delete-on-nil"`
 }
 
 type WorkerGroups struct {
