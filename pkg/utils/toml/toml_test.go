@@ -520,7 +520,7 @@ struct = 'xxx'
 
 func TestDeleteOnNil(t *testing.T) {
 	type config struct {
-		Addr  *string `toml:"addr,omitempty,deleteOnNil"`
+		Addr  *string `toml:"addr,omitempty" opt:"delete-on-nil"`
 		Other *string `toml:"other,omitempty"`
 	}
 	for _, tc := range []struct {
@@ -546,7 +546,7 @@ func TestDeleteOnNil(t *testing.T) {
 
 func TestDeleteOnNilPreservesOtherFields(t *testing.T) {
 	type section struct {
-		Addr *string `toml:"addr,omitempty,deleteOnNil"`
+		Addr *string `toml:"addr,omitempty" opt:"delete-on-nil"`
 	}
 	type config struct {
 		Server *section `toml:"server"`
