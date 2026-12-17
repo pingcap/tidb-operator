@@ -411,6 +411,7 @@ func TestCleanLogBackupWaitsForStop(t *testing.T) {
 		startPhase, historicalPhase                           v1alpha1.BackupConditionType
 		clusterExists, wantStop, alreadyStopped               bool
 		startInFlight, startJobFailed, stopSubcommandComplete bool
+		invalidImage, runningDuringCancel                     bool
 	}{
 		{name: "never started"},
 		{name: "start metadata failed", startPhase: v1alpha1.BackupFailed, startFailure: "GetLogBackupMetadataFailed", clusterExists: true, wantStop: true},
@@ -419,6 +420,9 @@ func TestCleanLogBackupWaitsForStop(t *testing.T) {
 		{name: "start reached running", startPhase: v1alpha1.BackupRetryTheFailed, historicalPhase: v1alpha1.BackupRunning, clusterExists: true, wantStop: true},
 		{name: "start reached complete", startPhase: v1alpha1.BackupComplete, clusterExists: true, wantStop: true},
 		{name: "start job exists before status was written", startInFlight: true, clusterExists: true, wantStop: true},
+		{name: "scheduled start cannot pull BR image", startPhase: v1alpha1.BackupScheduled, startInFlight: true, clusterExists: true, invalidImage: true},
+		{name: "scheduled start reports running during cancellation", startPhase: v1alpha1.BackupScheduled, startInFlight: true, clusterExists: true, runningDuringCancel: true, wantStop: true},
+		{name: "scheduled start job already failed", startPhase: v1alpha1.BackupScheduled, startJobFailed: true, clusterExists: true, wantStop: true},
 		{name: "start job finished without start status", startJobFailed: true, clusterExists: true, wantStop: true},
 		{name: "missing secret before start job creation", startPhase: v1alpha1.BackupRetryTheFailed, startFailure: "SecretNotExist", clusterExists: true},
 		{name: "BR rejected start and no job remains", startPhase: v1alpha1.BackupFailed, historicalPhase: v1alpha1.BackupRunning, startFailure: "StartLogBackupFailed", clusterExists: true},
@@ -444,6 +448,10 @@ func TestCleanLogBackupWaitsForStop(t *testing.T) {
 			backup.Status.BackupPath = "s3://s3/prefix-"
 			backup.Status.CommitTs = tc.commitTS
 			backup.Spec.S3.Region = tc.region
+			if tc.invalidImage {
+				backup.Spec.ToolImage = "null:invalid"
+				backup.Spec.CleanPolicy = v1alpha1.CleanPolicyTypeRetain
+			}
 			if tc.startFailure == "SecretNotExist" {
 				backup.Spec.S3.SecretName = "missing-s3-secret"
 				backup.Status.BackupPath = ""
@@ -502,7 +510,7 @@ func TestCleanLogBackupWaitsForStop(t *testing.T) {
 				_, err := jobs.Create(ctx, startJob, metav1.CreateOptions{})
 				require.NoError(t, err)
 			}
-			if (tc.startInFlight || tc.startJobFailed) && tc.startFailure == "" {
+			if (tc.startInFlight && tc.startPhase == "") || (tc.startJobFailed && tc.startFailure == "") {
 				err = cleaner.Clean(backup)
 				require.True(t, controller.IsRequeueError(err), "observed start Job should be recorded before proceeding: %v", err)
 				require.Eventually(t, func() bool {
@@ -525,6 +533,17 @@ func TestCleanLogBackupWaitsForStop(t *testing.T) {
 				require.True(t, errors.IsNotFound(err), "the running start Job should be deleted: %v", err)
 				_, err = jobs.Get(ctx, stopName, metav1.GetOptions{})
 				require.True(t, errors.IsNotFound(err), "stop should wait for start Job deletion: %v", err)
+				if tc.runningDuringCancel {
+					// Keep the caller's copy stale to exercise the fresh read after deletion.
+					require.NoError(t, statusUpdater.Update(backup.DeepCopy(), &v1alpha1.BackupCondition{
+						Command: v1alpha1.LogStartCommand, Type: v1alpha1.BackupRunning, Status: corev1.ConditionTrue,
+					}, nil))
+					// The fake client does not reject stale writes by the stop status updater.
+					require.Eventually(t, func() bool {
+						current, err := deps.BackupLister.Backups(backup.Namespace).Get(backup.Name)
+						return err == nil && current.Status.LogSubCommandStatuses[v1alpha1.LogStartCommand].Phase == v1alpha1.BackupRunning
+					}, time.Second*10, time.Millisecond*10)
+				}
 				// The replacement cleaner should continue from the persisted status after the Job is gone.
 				cleaner = NewBackupCleaner(deps, statusUpdater)
 			}
@@ -605,7 +624,7 @@ func TestCleanLogBackupWaitsForStop(t *testing.T) {
 			stored, err := backups.Get(ctx, backup.Name, metav1.GetOptions{})
 			require.NoError(t, err)
 			require.True(t, IsLogBackupStoppedForCleanup(stored))
-			if tc.startFailure == "SecretNotExist" {
+			if tc.startFailure == "SecretNotExist" || v1alpha1.NeedRetainData(stored) {
 				require.True(t, v1alpha1.IsBackupClean(stored))
 			} else {
 				_, err = jobs.Get(ctx, backup.GetCleanJobName(), metav1.GetOptions{})
