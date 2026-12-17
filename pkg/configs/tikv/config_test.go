@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
@@ -287,4 +288,34 @@ remote-compactor-addr = "configured-compactor"
 	data, err := encoder.Encode(cfg)
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), "remote-coprocessor-addr")
+}
+
+func TestWorkerGroupRoutingWhenOnlyDefaultGroupIsReady(t *testing.T) {
+	cluster := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Namespace: "ns"}}
+	kv := &v1alpha1.TiKV{ObjectMeta: metav1.ObjectMeta{Name: "kv-0", Namespace: "ns"}}
+	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker:      v1alpha1.WorkerReference{Name: "default"},
+		Coprocessor: &v1alpha1.CoprocessorReference{Name: "copr"},
+	}
+	for _, independent := range []bool{false, true} {
+		fs := []metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload}
+		if independent {
+			fs = append(fs, metav1alpha1.IndependentKVEngineWorker)
+		}
+		fg := features.NewFromFeatures(fs)
+		decoder, encoder := toml.Codec[Config]()
+		cfg := &Config{}
+		require.NoError(t, decoder.Decode(nil, cfg))
+		require.NoError(t, cfg.Overlay(cluster, kv, fg))
+		cfg.RemoveUnavailableWorkers(ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg), sets.New("default"), encoder)
+		data, err := encoder.Encode(cfg)
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), "remote-coprocessor-addr")
+		assert.Contains(t, string(data), "remote-compactor-addr")
+		if independent {
+			assert.Contains(t, string(data), "remote-worker-addr")
+		} else {
+			assert.NotContains(t, string(data), "remote-worker-addr")
+		}
+	}
 }
