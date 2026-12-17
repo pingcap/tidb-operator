@@ -15,6 +15,8 @@
 package coreutil
 
 import (
+	"k8s.io/apimachinery/pkg/api/meta"
+
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
@@ -46,4 +48,9 @@ func TiKVWorkerCoprocessorURLFromRef(c *v1alpha1.Cluster, name string) string {
 
 func TiKVWorkerCompactorURLFromRef(c *v1alpha1.Cluster, name string) string {
 	return tikvWorkerServiceURLFromRef(c, name) + "/compact"
+}
+
+// TiKVWorkerAvailable excludes terminating workers even if their last Ready condition is still true.
+func TiKVWorkerAvailable(w *v1alpha1.TiKVWorker) bool {
+	return w.DeletionTimestamp.IsZero() && meta.IsStatusConditionTrue(w.Status.Conditions, v1alpha1.CondReady)
 }

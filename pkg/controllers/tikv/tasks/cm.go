@@ -29,10 +29,12 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/tools/record"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
@@ -127,6 +129,17 @@ func TaskConfigMap(
 			return task.Fail().With("cannot generate tikv config: %v", err)
 		}
 
+		if refs := state.Object().Spec.RemoteWorkers; refs != nil && state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
+			if !state.FeatureGates().Enabled(metav1alpha1.TiKVConfigHotReload) {
+				return task.Fail().With("TiKVWorkerScaleToZero requires TiKVConfigHotReload")
+			}
+			ready, err := availableWorkerGroups(ctx, c, state.Cluster())
+			if err != nil {
+				return task.Fail().With("cannot list TiKV workers: %v", err)
+			}
+			cfg.RemoveUnavailableWorkers(tikvcfg.ResolveWorkerGroups(refs, state.FeatureGates()), ready, encoder)
+		}
+
 		data, err := encoder.Encode(&cfg)
 		if err != nil {
 			return task.Fail().With("tikv config cannot be encoded: %v", err)
@@ -148,6 +161,20 @@ func TaskConfigMap(
 
 		return syncConfigReload(ctx, state, expectedSHA256, kvcm, cache, recorder)
 	})
+}
+
+func availableWorkerGroups(ctx context.Context, c client.Client, cluster *v1alpha1.Cluster) (sets.Set[string], error) {
+	workers, err := apicall.ListClusterInstances[scope.TiKVWorker](ctx, c, cluster.Namespace, cluster.Name)
+	if err != nil {
+		return nil, err
+	}
+	ready := sets.New[string]()
+	for _, worker := range workers {
+		if coreutil.TiKVWorkerAvailable(worker) {
+			ready.Insert(worker.Labels[v1alpha1.LabelKeyGroup])
+		}
+	}
+	return ready, nil
 }
 
 func newConfigMap(tikv *v1alpha1.TiKV, data []byte) *corev1.ConfigMap {

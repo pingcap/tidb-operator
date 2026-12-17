@@ -27,8 +27,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
@@ -195,4 +199,63 @@ func (r *Reconciler) getRequestOfTiKVStore(ctx context.Context, s *pdv1.Store) (
 	err := fmt.Errorf("store: %v/%v, addr: %v", s.Namespace, s.Name, s.Address)
 	r.Logger.Error(err, "failed to find tikv of store")
 	return reconcile.Request{}, err
+}
+
+func (r *Reconciler) TiKVWorkerEventHandler() handler.EventHandler {
+	return handler.Funcs{
+		CreateFunc: func(ctx context.Context, e event.CreateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			worker := e.Object.(*v1alpha1.TiKVWorker)
+			if coreutil.TiKVWorkerAvailable(worker) {
+				r.enqueueWorkerConsumers(ctx, worker, q)
+			}
+		},
+		UpdateFunc: func(ctx context.Context, e event.UpdateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			oldWorker, worker := e.ObjectOld.(*v1alpha1.TiKVWorker), e.ObjectNew.(*v1alpha1.TiKVWorker)
+			if coreutil.TiKVWorkerAvailable(oldWorker) != coreutil.TiKVWorkerAvailable(worker) {
+				r.enqueueWorkerConsumers(ctx, worker, q)
+			}
+		},
+		DeleteFunc: func(ctx context.Context, e event.DeleteEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			r.enqueueWorkerConsumers(ctx, e.Object.(*v1alpha1.TiKVWorker), q)
+		},
+	}
+}
+
+func (r *Reconciler) enqueueWorkerConsumers(
+	ctx context.Context,
+	worker *v1alpha1.TiKVWorker,
+	q workqueue.TypedRateLimitingInterface[reconcile.Request],
+) {
+	cluster, err := apicall.GetCluster[scope.TiKVWorker](ctx, r.Client, worker)
+	if err != nil {
+		r.Logger.Error(err, "cannot get cluster for TiKV worker", "worker", worker.Name)
+		return
+	}
+	// With FeatureModification enabled the instance gates can lag behind the cluster.
+	gates := features.NewFromCluster(cluster.Spec.FeatureGates)
+	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !gates.Enabled(metav1alpha1.FeatureModification) {
+		return
+	}
+	instances, err := apicall.ListClusterInstances[scope.TiKV](ctx, r.Client, worker.Namespace, cluster.Name)
+	if err != nil {
+		r.Logger.Error(err, "cannot list TiKV instances", "cluster", cluster.Name)
+		return
+	}
+	group := worker.Labels[v1alpha1.LabelKeyGroup]
+	for _, kv := range instances {
+		if kv.Spec.RemoteWorkers == nil {
+			continue
+		}
+		fg := features.NewFromObject[scope.TiKV](kv)
+		if !fg.Enabled(metav1alpha1.FeatureModification) {
+			fg = gates
+		}
+		if !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
+			continue
+		}
+		groups := tikvcfg.ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg)
+		if group == groups.Worker || group == groups.Coprocessor || group == groups.Compactor {
+			q.Add(reconcile.Request{NamespacedName: client.ObjectKeyFromObject(kv)})
+		}
+	}
 }
