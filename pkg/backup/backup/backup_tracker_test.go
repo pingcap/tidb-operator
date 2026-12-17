@@ -31,6 +31,7 @@ import (
 	"github.com/pingcap/tidb-operator/pkg/pdapi"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clienttesting "k8s.io/client-go/testing"
@@ -1703,4 +1704,98 @@ func TestQueryFailureReportKeepsCachedBackup(t *testing.T) {
 	stored, err := client.PingcapV1alpha1().Backups(original.Namespace).Get(context.Background(), original.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	require.Equal(t, v1alpha1.BackupFailed, stored.Status.Phase)
+}
+
+func TestQueryFailureReportRechecksBackupOnRetry(t *testing.T) {
+	for _, name := range []string{"stopped", "stop-completed", "pause-completed", "command-changed", "truncate-changed", "replaced", "deleting", "start-failed", "still-paused", "still-running"} {
+		t.Run(name, func(t *testing.T) {
+			observed := &v1alpha1.Backup{
+				ObjectMeta: metav1.ObjectMeta{Name: "stream", Namespace: "ns", UID: "original", ResourceVersion: "1"},
+				Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, LogSubcommand: v1alpha1.LogStartCommand},
+				Status: v1alpha1.BackupStatus{
+					Phase: v1alpha1.BackupRunning, CommitTs: "123",
+					LogSubCommandStatuses: map[v1alpha1.LogSubCommandType]v1alpha1.LogSubCommandStatus{
+						v1alpha1.LogStartCommand: {Phase: v1alpha1.BackupComplete},
+					},
+				},
+			}
+			switch name {
+			case "start-failed":
+				observed.Status.CommitTs = ""
+				observed.Status.LogSubCommandStatuses[v1alpha1.LogStartCommand] = v1alpha1.LogSubCommandStatus{Phase: v1alpha1.BackupRunning}
+			case "still-paused":
+				observed.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+				observed.Status.Phase = v1alpha1.BackupPaused
+				observed.Status.LogSubCommandStatuses[v1alpha1.LogPauseCommand] = v1alpha1.LogSubCommandStatus{Phase: v1alpha1.BackupComplete}
+			case "stop-completed":
+				observed.Spec.LogSubcommand = v1alpha1.LogStopCommand
+			case "pause-completed":
+				observed.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+			case "truncate-changed":
+				observed.Spec.LogTruncateUntil = "456"
+			}
+			latest := observed.DeepCopy()
+			latest.ResourceVersion = "2"
+			switch name {
+			case "start-failed":
+				// Cleanup relies on BR's reason to avoid stopping another stream.
+				failure := v1alpha1.BackupCondition{Type: v1alpha1.BackupFailed, Status: corev1.ConditionTrue, Reason: "LogBackupTaskAlreadyExists"}
+				latest.Status.Phase = v1alpha1.BackupFailed
+				latest.Status.Conditions = []v1alpha1.BackupCondition{failure}
+				latest.Status.LogSubCommandStatuses[v1alpha1.LogStartCommand] = v1alpha1.LogSubCommandStatus{
+					Phase: v1alpha1.BackupFailed, Conditions: []v1alpha1.BackupCondition{failure},
+				}
+			case "stopped", "stop-completed":
+				latest.Spec.LogSubcommand = v1alpha1.LogStopCommand
+				latest.Status.Phase = v1alpha1.BackupStopped
+				latest.Status.Conditions = []v1alpha1.BackupCondition{{Type: v1alpha1.BackupStopped, Status: corev1.ConditionTrue}}
+				latest.Status.LogSubCommandStatuses[v1alpha1.LogStopCommand] = v1alpha1.LogSubCommandStatus{Phase: v1alpha1.BackupComplete}
+			case "pause-completed":
+				latest.Status.Phase = v1alpha1.BackupPaused
+				latest.Status.LogSubCommandStatuses[v1alpha1.LogPauseCommand] = v1alpha1.LogSubCommandStatus{Phase: v1alpha1.BackupComplete}
+			case "truncate-changed":
+				latest.Spec.LogTruncateUntil = "789"
+			case "command-changed":
+				latest.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+			case "replaced":
+				latest.UID = "replacement"
+			case "deleting":
+				now := metav1.Now()
+				latest.DeletionTimestamp = &now
+			}
+			indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+			require.NoError(t, indexer.Add(observed))
+			client := fake.NewSimpleClientset(latest.DeepCopy())
+			attempts := 0
+			client.PrependReactor("update", "backups", func(clienttesting.Action) (bool, runtime.Object, error) {
+				attempts++
+				if attempts == 1 {
+					require.NoError(t, indexer.Update(latest))
+					return true, nil, apierrors.NewConflict(v1alpha1.Resource("backups"), observed.Name, errors.New("stale version"))
+				}
+				return false, nil, nil
+			})
+			tracker := &backupTracker{statusUpdater: controller.NewRealBackupConditionUpdater(client, listers.NewBackupLister(indexer), nil)}
+			dep := &trackDepends{stateQueryFailureStartTime: time.Now().Add(-logBackupStateQueryFailureGracePeriod - time.Minute)}
+			tracker.recordLogBackupStateQueryFailure(observed, dep, errors.New("etcd unavailable"))
+			stored, err := client.PingcapV1alpha1().Backups("ns").Get(context.TODO(), observed.Name, metav1.GetOptions{})
+			require.NoError(t, err)
+			if name == "still-paused" {
+				require.Equal(t, 2, attempts)
+				require.Equal(t, v1alpha1.BackupPaused, stored.Status.Phase)
+				require.Equal(t, v1alpha1.BackupFailed, stored.Status.LogSubCommandStatuses[v1alpha1.LogPauseCommand].Phase)
+				require.True(t, dep.stateQueryFailureReported)
+				return
+			}
+			if name == "still-running" {
+				require.Equal(t, 2, attempts)
+				require.Equal(t, v1alpha1.BackupFailed, stored.Status.Phase)
+				require.True(t, dep.stateQueryFailureReported)
+				return
+			}
+			require.Equal(t, latest, stored)
+			require.Equal(t, 1, attempts)
+			require.False(t, dep.stateQueryFailureReported)
+		})
+	}
 }

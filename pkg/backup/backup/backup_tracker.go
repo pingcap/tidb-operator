@@ -592,12 +592,14 @@ func (bt *backupTracker) recordLogBackupStateQueryFailure(backup *v1alpha1.Backu
 		Command: command,
 		Type:    v1alpha1.BackupFailed,
 		Status:  corev1.ConditionTrue,
-		Reason:  "LogBackupStateQueryFailed",
+		Reason:  controller.LogBackupStateQueryFailed,
 		Message: fmt.Sprintf("Failed to query log backup task state from PD etcd for the last %s; task existence is unknown: %v",
 			now.Sub(failureStart).Round(time.Second), err),
 	}, nil)
 	if err != nil {
-		klog.Errorf("update log backup %s/%s state query failure status failed: %v", ns, name, err)
+		if !controller.IsIgnoreError(err) {
+			klog.Errorf("update log backup %s/%s state query failure status failed: %v", ns, name, err)
+		}
 		dep.mutex.Lock()
 		dep.stateQueryFailureReported = false
 		dep.mutex.Unlock()
