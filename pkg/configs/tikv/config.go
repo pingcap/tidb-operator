@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"path"
 
+	"github.com/pelletier/go-toml/v2"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 
@@ -26,7 +27,6 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	"github.com/pingcap/tidb-operator/v2/pkg/utils/toml"
 )
 
 type Config struct {
@@ -64,12 +64,12 @@ type Security struct {
 }
 
 type DFS struct {
-	RemoteCompactorAddr string `toml:"remote-compactor-addr,omitempty"`
+	RemoteCompactorAddr string `toml:"remote-compactor-addr"`
 }
 
 type KVEngine struct {
-	RemoteCoprocessorAddr *string `toml:"remote-coprocessor-addr,omitempty"`
-	RemoteWorkerAddr      string  `toml:"remote-worker-addr,omitempty"`
+	RemoteCoprocessorAddr *string `toml:"remote-coprocessor-addr"`
+	RemoteWorkerAddr      string  `toml:"remote-worker-addr"`
 }
 
 type WorkerGroups struct {
@@ -92,23 +92,34 @@ func ResolveWorkerGroups(refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates) Wo
 	return groups
 }
 
-// RemoveUnavailableWorkers clears both the overlay and any user-supplied addresses in the original TOML.
-func (c *Config) RemoveUnavailableWorkers(groups WorkerGroups, ready sets.Set[string], encoder toml.Encoder[Config, *Config]) {
-	if !ready.Has(groups.Worker) {
-		c.KVEngine.RemoteWorkerAddr = ""
-		encoder.Delete("kvengine", "remote-worker-addr")
+// RemoveUnavailableWorkers filters the merged config so user-supplied addresses
+// cannot reappear when a worker group has no ready instances.
+func (groups WorkerGroups) RemoveUnavailableWorkers(data []byte, ready sets.Set[string]) ([]byte, error) {
+	if ready.HasAll(groups.Worker, groups.Coprocessor, groups.Compactor) {
+		return data, nil
 	}
-	if !ready.Has(groups.Coprocessor) {
-		c.KVEngine.RemoteCoprocessorAddr = nil
-		encoder.Delete("kvengine", "remote-coprocessor-addr")
+
+	var cfg map[string]any
+	if err := toml.Unmarshal(data, &cfg); err != nil {
+		return nil, err
 	}
-	if *c.KVEngine == (KVEngine{}) {
-		c.KVEngine = nil
+	remove := func(group, table, key string) {
+		if ready.Has(group) {
+			return
+		}
+		fields, ok := cfg[table].(map[string]any)
+		if !ok {
+			return
+		}
+		delete(fields, key)
+		if len(fields) == 0 {
+			delete(cfg, table)
+		}
 	}
-	if !ready.Has(groups.Compactor) {
-		c.DFS = nil
-		encoder.Delete("dfs", "remote-compactor-addr")
-	}
+	remove(groups.Worker, "kvengine", "remote-worker-addr")
+	remove(groups.Coprocessor, "kvengine", "remote-coprocessor-addr")
+	remove(groups.Compactor, "dfs", "remote-compactor-addr")
+	return toml.Marshal(cfg)
 }
 
 func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg features.Gates) error {

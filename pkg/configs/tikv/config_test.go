@@ -307,8 +307,10 @@ func TestWorkerGroupRoutingWhenOnlyDefaultGroupIsReady(t *testing.T) {
 		cfg := &Config{}
 		require.NoError(t, decoder.Decode(nil, cfg))
 		require.NoError(t, cfg.Overlay(cluster, kv, fg))
-		cfg.RemoveUnavailableWorkers(ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg), sets.New("default"), encoder)
 		data, err := encoder.Encode(cfg)
+		require.NoError(t, err)
+		groups := ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg)
+		data, err = groups.RemoveUnavailableWorkers(data, sets.New("default"))
 		require.NoError(t, err)
 		assert.NotContains(t, string(data), "remote-coprocessor-addr")
 		assert.Contains(t, string(data), "remote-compactor-addr")
@@ -318,4 +320,24 @@ func TestWorkerGroupRoutingWhenOnlyDefaultGroupIsReady(t *testing.T) {
 			assert.NotContains(t, string(data), "remote-worker-addr")
 		}
 	}
+}
+
+func TestWorkerAddressesWhenCoprocessorDisabled(t *testing.T) {
+	groups := WorkerGroups{Worker: "default", Coprocessor: "copr", Compactor: "default"}
+	input := []byte(`[kvengine]
+remote-worker-addr = "worker"
+remote-coprocessor-addr = ""
+[dfs]
+remote-compactor-addr = "compactor"
+`)
+
+	// A ready but disabled coprocessor must keep its explicit empty address.
+	data, err := groups.RemoveUnavailableWorkers(input, sets.New("copr"))
+	require.NoError(t, err)
+	assert.Equal(t, "[kvengine]\nremote-coprocessor-addr = ''\n", string(data))
+
+	// Once both groups are unavailable, neither table has any fields left.
+	data, err = groups.RemoveUnavailableWorkers(input, sets.New[string]())
+	require.NoError(t, err)
+	assert.Empty(t, data)
 }

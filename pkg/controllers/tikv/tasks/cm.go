@@ -129,6 +129,11 @@ func TaskConfigMap(
 			return task.Fail().With("cannot generate tikv config: %v", err)
 		}
 
+		data, err := encoder.Encode(&cfg)
+		if err != nil {
+			return task.Fail().With("tikv config cannot be encoded: %v", err)
+		}
+
 		if refs := state.Object().Spec.RemoteWorkers; refs != nil && state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
 			if !state.FeatureGates().Enabled(metav1alpha1.TiKVConfigHotReload) {
 				return task.Fail().With("TiKVWorkerScaleToZero requires TiKVConfigHotReload")
@@ -137,12 +142,11 @@ func TaskConfigMap(
 			if err != nil {
 				return task.Fail().With("cannot list TiKV workers: %v", err)
 			}
-			cfg.RemoveUnavailableWorkers(tikvcfg.ResolveWorkerGroups(refs, state.FeatureGates()), ready, encoder)
-		}
-
-		data, err := encoder.Encode(&cfg)
-		if err != nil {
-			return task.Fail().With("tikv config cannot be encoded: %v", err)
+			groups := tikvcfg.ResolveWorkerGroups(refs, state.FeatureGates())
+			data, err = groups.RemoveUnavailableWorkers(data, ready)
+			if err != nil {
+				return task.Fail().With("cannot filter tikv worker addresses: %v", err)
+			}
 		}
 
 		sum := sha256.Sum256(data)
