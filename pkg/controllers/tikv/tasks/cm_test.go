@@ -253,7 +253,7 @@ func renderedConfigSHA256(t *testing.T, cluster *v1alpha1.Cluster, tikv *v1alpha
 	cfg := tikvcfg.Config{}
 	decoder, encoder := toml.Codec[tikvcfg.Config]()
 	require.NoError(t, decoder.Decode([]byte(tikv.Spec.Config), &cfg))
-	require.NoError(t, cfg.Overlay(cluster, tikv, st.FeatureGates()))
+	require.NoError(t, cfg.Overlay(cluster, tikv, st.FeatureGates(), nil))
 	data, err := encoder.Encode(&cfg)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)

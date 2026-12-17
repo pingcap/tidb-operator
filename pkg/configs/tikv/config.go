@@ -18,9 +18,9 @@ import (
 	"fmt"
 	"path"
 
-	"github.com/pelletier/go-toml/v2"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
+	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
@@ -64,12 +64,12 @@ type Security struct {
 }
 
 type DFS struct {
-	RemoteCompactorAddr string `toml:"remote-compactor-addr"`
+	RemoteCompactorAddr *string `toml:"remote-compactor-addr,omitempty" deleteOnNil:"true"`
 }
 
 type KVEngine struct {
-	RemoteCoprocessorAddr *string `toml:"remote-coprocessor-addr"`
-	RemoteWorkerAddr      string  `toml:"remote-worker-addr"`
+	RemoteCoprocessorAddr *string `toml:"remote-coprocessor-addr,omitempty" deleteOnNil:"true"`
+	RemoteWorkerAddr      *string `toml:"remote-worker-addr,omitempty" deleteOnNil:"true"`
 }
 
 type WorkerGroups struct {
@@ -92,37 +92,7 @@ func ResolveWorkerGroups(refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates) Wo
 	return groups
 }
 
-// RemoveUnavailableWorkers filters the merged config so user-supplied addresses
-// cannot reappear when a worker group has no ready instances.
-func (groups WorkerGroups) RemoveUnavailableWorkers(data []byte, ready sets.Set[string]) ([]byte, error) {
-	if ready.HasAll(groups.Worker, groups.Coprocessor, groups.Compactor) {
-		return data, nil
-	}
-
-	var cfg map[string]any
-	if err := toml.Unmarshal(data, &cfg); err != nil {
-		return nil, err
-	}
-	remove := func(group, table, key string) {
-		if ready.Has(group) {
-			return
-		}
-		fields, ok := cfg[table].(map[string]any)
-		if !ok {
-			return
-		}
-		delete(fields, key)
-		if len(fields) == 0 {
-			delete(cfg, table)
-		}
-	}
-	remove(groups.Worker, "kvengine", "remote-worker-addr")
-	remove(groups.Coprocessor, "kvengine", "remote-coprocessor-addr")
-	remove(groups.Compactor, "dfs", "remote-compactor-addr")
-	return toml.Marshal(cfg)
-}
-
-func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg features.Gates) error {
+func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg features.Gates, ready sets.Set[string]) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
@@ -154,25 +124,48 @@ func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg feat
 		c.Storage.DataDir = v1alpha1.VolumeMountTiKVDataDefaultPath
 	}
 
-	if tikv.Spec.RemoteWorkers != nil {
-		if c.KVEngine == nil {
-			c.KVEngine = &KVEngine{}
-		}
-		if c.DFS == nil {
-			c.DFS = &DFS{}
-		}
-
-		groups := ResolveWorkerGroups(tikv.Spec.RemoteWorkers, fg)
-		remoteCoprocessorAddr := ""
-		if coreutil.TiKVRemoteCoprocessorEnabled(tikv.Spec.RemoteWorkers) {
-			remoteCoprocessorAddr = coreutil.TiKVWorkerCoprocessorURLFromRef(cluster, groups.Coprocessor)
-		}
-		c.KVEngine.RemoteCoprocessorAddr = &remoteCoprocessorAddr
-		c.KVEngine.RemoteWorkerAddr = coreutil.TiKVWorkerCoprocessorURLFromRef(cluster, groups.Worker)
-		c.DFS.RemoteCompactorAddr = coreutil.TiKVWorkerCompactorURLFromRef(cluster, groups.Compactor)
+	if refs := tikv.Spec.RemoteWorkers; refs != nil {
+		c.overlayWorkers(cluster, refs, fg, ready)
 	}
 
 	return nil
+}
+
+func (c *Config) overlayWorkers(cluster *v1alpha1.Cluster, refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates, ready sets.Set[string]) {
+	groups := ResolveWorkerGroups(refs, fg)
+	available := func(group string) bool {
+		return !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || ready.Has(group)
+	}
+
+	var worker, coprocessor *string
+	if available(groups.Worker) {
+		worker = ptr.To(coreutil.TiKVWorkerCoprocessorURLFromRef(cluster, groups.Worker))
+	}
+	if available(groups.Coprocessor) {
+		addr := ""
+		if coreutil.TiKVRemoteCoprocessorEnabled(refs) {
+			addr = coreutil.TiKVWorkerCoprocessorURLFromRef(cluster, groups.Coprocessor)
+		}
+		coprocessor = &addr
+	}
+
+	// Keep decoded tables so overwrite can remove stale addresses while
+	// preserving other user settings. Only create new tables when needed.
+	if c.KVEngine == nil && (worker != nil || coprocessor != nil) {
+		c.KVEngine = &KVEngine{}
+	}
+	if c.KVEngine != nil {
+		c.KVEngine.RemoteWorkerAddr = worker
+		c.KVEngine.RemoteCoprocessorAddr = coprocessor
+	}
+	if available(groups.Compactor) {
+		if c.DFS == nil {
+			c.DFS = &DFS{}
+		}
+		c.DFS.RemoteCompactorAddr = ptr.To(coreutil.TiKVWorkerCompactorURLFromRef(cluster, groups.Compactor))
+	} else if c.DFS != nil {
+		c.DFS.RemoteCompactorAddr = nil
+	}
 }
 
 func (c *Config) Validate() error {
