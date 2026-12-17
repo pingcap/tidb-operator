@@ -30,8 +30,6 @@ type Decoder[T any, PT *T] interface {
 
 type Encoder[T any, PT *T] interface {
 	Encode(obj PT) ([]byte, error)
-	// Delete removes a key from the decoded input before the typed overlay is applied.
-	Delete(table, key string)
 }
 
 type codec[T any, PT *T] struct {
@@ -65,15 +63,6 @@ func (c *codec[T, PT]) Decode(data []byte, obj PT) error {
 	c.raw = raw
 
 	return nil
-}
-
-func (c *codec[T, PT]) Delete(table, key string) {
-	if fields, ok := c.raw[table].(map[string]any); ok {
-		delete(fields, key)
-		if len(fields) == 0 {
-			delete(c.raw, table)
-		}
-	}
 }
 
 func (c *codec[T, PT]) Encode(obj PT) ([]byte, error) {
