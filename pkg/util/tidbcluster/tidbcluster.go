@@ -24,6 +24,8 @@ const (
 
 	// Ready
 	Ready = "Ready"
+	// ClusterWasReady records that the cluster has reached Ready=True.
+	ClusterWasReady = "ClusterWasReady"
 	// StatefulSetNotUpToDate is added when one of statefulsets is not up to date.
 	StatfulSetNotUpToDate = "StatefulSetNotUpToDate"
 	// PDUnhealthy is added when one of pd members is unhealthy.
@@ -94,4 +96,9 @@ func filterOutCondition(conditions []v1alpha1.TidbClusterCondition, condType v1a
 // Returns nil if the condition is not present.
 func GetTidbClusterReadyCondition(status v1alpha1.TidbClusterStatus) *v1alpha1.TidbClusterCondition {
 	return GetTidbClusterCondition(status, v1alpha1.TidbClusterReady)
+}
+
+// GetTidbClusterInitializedCondition returns the Initialized condition, or nil if absent.
+func GetTidbClusterInitializedCondition(status v1alpha1.TidbClusterStatus) *v1alpha1.TidbClusterCondition {
+	return GetTidbClusterCondition(status, v1alpha1.TidbClusterInitialized)
 }

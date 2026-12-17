@@ -30,6 +30,8 @@ import (
 	"github.com/pingcap/tidb-operator/pkg/controller"
 	"github.com/pingcap/tidb-operator/pkg/util"
 	"github.com/robfig/cron"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
@@ -223,8 +225,64 @@ func (bm *backupScheduleManager) deleteLastBackupJob(bs *v1alpha1.BackupSchedule
 		return fmt.Errorf("backup schedule %s/%s, get backup %s job %s failed, err: %v", ns, bsName, backup.GetName(), jobName, err)
 	}
 
+	// Either name may have been reused while the schedule was waiting.
+	if !metav1.IsControlledBy(backup, bs) || !metav1.IsControlledBy(job, backup) {
+		klog.Warningf("backup schedule %s/%s: skipping cleanup of job %s with mismatched ownership", ns, bsName, jobName)
+		return nil
+	}
+	// Keep the only evidence of failure if creating the successor or persisting
+	// LastBackup fails. This terminal Job is collected with its owning Backup.
+	if failedBeforePrepare(backup) {
+		return nil
+	}
+	backup = backup.DeepCopy()
 	backup.SetGroupVersionKind(controller.BackupControllerKind)
 	return bm.deps.JobControl.DeleteJob(backup, job)
+}
+
+// Older BR snapshots may omit the mode.
+func failedBRSnapshot(backup *v1alpha1.Backup) bool {
+	return (backup.Spec.Mode == "" || backup.Spec.Mode == v1alpha1.BackupModeSnapshot) &&
+		backup.Spec.BR != nil && backup.Status.Phase == v1alpha1.BackupFailed && v1alpha1.IsBackupFailed(backup)
+}
+
+func failedBeforePrepare(backup *v1alpha1.Backup) bool {
+	return failedBRSnapshot(backup) && !v1alpha1.IsBackupScheduled(backup) &&
+		!v1alpha1.IsBackupPrepared(backup) && !v1alpha1.IsBackupRunning(backup)
+}
+
+func (bm *backupScheduleManager) failedBackupAllowsNextRun(bs *v1alpha1.BackupSchedule, backup *v1alpha1.Backup) bool {
+	if v1alpha1.IsBackupScheduled(backup) {
+		return v1alpha1.IsBackupFailed(backup)
+	}
+	if !failedBRSnapshot(backup) {
+		return false
+	}
+	if v1alpha1.IsBackupPrepared(backup) || v1alpha1.IsBackupRunning(backup) {
+		return true
+	}
+
+	// The Job may fail connecting to TiDB before Prepare, even if the
+	// controller failed to persist Scheduled. A failed Pod alone can retry.
+	if !metav1.IsControlledBy(backup, bs) {
+		return false
+	}
+	job, err := bm.deps.JobLister.Jobs(backup.Namespace).Get(backup.GetBackupJobName())
+	if err != nil {
+		if !errors.IsNotFound(err) {
+			klog.Errorf("get job for failed backup %s/%s: %v", backup.Namespace, backup.Name, err)
+		}
+		return false
+	}
+	if !metav1.IsControlledBy(job, backup) {
+		return false
+	}
+	for _, condition := range job.Status.Conditions {
+		if condition.Type == batchv1.JobFailed && condition.Status == corev1.ConditionTrue {
+			return true
+		}
+	}
+	return false
 }
 
 func (bm *backupScheduleManager) canPerformNextBackup(bs *v1alpha1.BackupSchedule) error {
@@ -244,7 +302,7 @@ func (bm *backupScheduleManager) canPerformNextBackup(bs *v1alpha1.BackupSchedul
 			return fmt.Errorf("backup schedule %s/%s, get backup %s failed, err: %v", ns, bsName, bs.Status.LastBackup, err)
 		}
 
-		if v1alpha1.IsBackupComplete(backup) || (v1alpha1.IsBackupScheduled(backup) && v1alpha1.IsBackupFailed(backup)) || v1alpha1.IsBackupInvalid(backup) {
+		if v1alpha1.IsBackupComplete(backup) || bm.failedBackupAllowsNextRun(bs, backup) || v1alpha1.IsBackupInvalid(backup) {
 			return nil
 		}
 		// skip this sync round of the backup schedule and waiting the last backup.
@@ -273,7 +331,7 @@ func (bm *backupScheduleManager) canPerformNextBackup(bs *v1alpha1.BackupSchedul
 			return fmt.Errorf("backup schedule %s/%s, get backup %s failed, err: %v", ns, bsName, bsMember.Status.LastBackup, err)
 		}
 
-		if v1alpha1.IsBackupComplete(backup) || (v1alpha1.IsBackupScheduled(backup) && v1alpha1.IsBackupFailed(backup)) {
+		if v1alpha1.IsBackupComplete(backup) || bm.failedBackupAllowsNextRun(bsMember, backup) {
 			continue
 		}
 		// skip this sync round of the backup schedule and waiting the last backup.
