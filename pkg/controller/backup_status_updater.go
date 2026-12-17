@@ -30,6 +30,9 @@ import (
 	"k8s.io/klog/v2"
 )
 
+// LogBackupStateQueryFailed identifies the tracker's delayed failure report.
+const LogBackupStateQueryFailed = "LogBackupStateQueryFailed"
+
 // BackupUpdateStatus represents the status of a backup to be updated.
 // This structure should keep synced with the fields in `BackupStatus`
 // except for `Phase` and `Conditions`.
@@ -109,10 +112,19 @@ func NewRealBackupConditionUpdater(
 func (u *realBackupConditionUpdater) Update(backup *v1alpha1.Backup, condition *v1alpha1.BackupCondition, newStatus *BackupUpdateStatus) error {
 	ns := backup.GetNamespace()
 	backupName := backup.GetName()
-	// try best effort to guarantee backup is updated.
-	err := retry.OnError(retry.DefaultRetry, func(e error) bool { return e != nil }, func() error {
+	// Each attempt overwrites backup. Preserve the tracker's original observation
+	// so an unsuccessful write cannot change the stale-report check on retry.
+	var observed *v1alpha1.Backup
+	if condition != nil && condition.Type == v1alpha1.BackupFailed && condition.Reason == LogBackupStateQueryFailed {
+		observed = backup.DeepCopy()
+	}
+
+	err := retry.OnError(retry.DefaultRetry, func(e error) bool { return e != nil && !IsIgnoreError(e) }, func() error {
 		// Always get the latest backup before update.
 		if updated, err := u.backupLister.Backups(ns).Get(backupName); err == nil {
+			if observed != nil && staleLogBackupQueryFailure(observed, updated, condition.Command) {
+				return IgnoreErrorf("obsolete log backup query failure for %s/%s", ns, backupName)
+			}
 			// make a copy so we don't mutate the shared cache
 			*backup = *(updated.DeepCopy())
 		} else {
@@ -138,6 +150,27 @@ func (u *realBackupConditionUpdater) Update(backup *v1alpha1.Backup, condition *
 		return nil
 	})
 	return err
+}
+
+// A stop can complete between the tracker query and any write attempt.
+func staleLogBackupQueryFailure(observed, latest *v1alpha1.Backup, command v1alpha1.LogSubCommandType) bool {
+	if latest.UID != observed.UID || latest.DeletionTimestamp != nil || latest.Spec.Mode != v1alpha1.BackupModeLog ||
+		v1alpha1.ParseLogBackupSubcommand(latest) != command {
+		return true
+	}
+	if latest.Status.Phase == v1alpha1.BackupStopped || latest.Status.Phase == v1alpha1.BackupComplete ||
+		latest.Status.LogSubCommandStatuses[v1alpha1.LogStopCommand].Phase == v1alpha1.BackupComplete {
+		return true
+	}
+	// Keep BR's terminal reason, which cleanup can use to identify a task conflict.
+	if v1alpha1.IsBackupFailed(latest) || v1alpha1.IsBackupInvalid(latest) {
+		return true
+	}
+	if command == v1alpha1.LogTruncateCommand && latest.Spec.LogTruncateUntil != observed.Spec.LogTruncateUntil {
+		return true
+	}
+	// Start normally completes while the log stream continues running.
+	return command != v1alpha1.LogStartCommand && v1alpha1.IsBackupComplete(latest) && !v1alpha1.IsBackupComplete(observed)
 }
 
 // updateBackupStatus updates existing Backup status.
