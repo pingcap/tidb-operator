@@ -109,6 +109,7 @@ spec:
                   - IndependentKVEngineWorker
                   - TiKVSequentialScaleIn
                   - TiKVConfigHotReload
+                  - TiKVWorkerScaleToZero
                   type: string
                 type: array
               minReadySeconds:
