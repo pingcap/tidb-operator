@@ -1,0 +1,200 @@
+# Graceful rolling maintenance for TiCDC
+
+## Summary
+
+TiDB Operator manages TiCDC upgrades and scale-in through a Kubernetes StatefulSet, which replaces or removes pods in reverse ordinal order. Without coordinated owner transfer and workload evacuation before pod termination, in-flight changefeed maintainers and table dispatchers are abruptly disrupted.
+
+This proposal defines the single-pod idempotent maintenance protocol for TiCDC rolling upgrades and scale-in in TiDB Operator. It covers owner discovery, resign-then-drain orchestration through a unified `DrainCapture` control path, transient-failure protection, and OpenAPI compatibility across classic (`tiflow`) and new-architecture (`ticdc`) TiCDC releases.
+
+## Motivation
+
+Unlike imperative cluster tools such as TiUP—which can query cluster topology up front and defer restarting the TiCDC owner until last—Kubernetes StatefulSet reconciliation drives updates and scale-in strictly from highest ordinal to lowest ordinal. TiDB Operator must therefore evacuate whichever pod sits at the active ordinal, including the current owner/coordinator, wait for its replacement to become healthy and registered before moving to the next ordinal, and handle transient owner-transition windows as well as version differences across TiCDC releases.
+
+### Goals
+
+- Evacuate ownership and all table/maintainer workloads from a TiCDC pod before StatefulSet partition advancement or scale-in deletion.
+- Wait until a previously replaced TiCDC pod is both Kubernetes-Ready and registered in `tc.Status.TiCDC.Captures` with a non-empty capture ID before maintaining the next ordinal.
+- Route cluster-level maintenance API calls to a healthy discovered owner/coordinator instead of relying on stale status caches or the pod being drained.
+- Distinguish transient failures (`5xx`, `503`, empty capture list, transient single-capture view in a multi-replica cluster) from genuine skip conditions (`404`, true single-node cluster, timeout).
+- Support both classic TiCDC (`tiflow`) and new-architecture TiCDC (`ticdc`) across versions, degrading naturally to direct restart when drain is unsupported.
+
+### Non-Goals
+
+- Changing Kubernetes StatefulSet reverse-ordinal update or scale-in ordering.
+- Altering existing cross-version upgrade gating in `isTiCDCPodSupportGracefulUpgrade` (`< v6.3.0` and cross-two-major-version checks).
+- Changing TiCDC's internal table or maintainer scheduling mechanics.
+- Introducing new user-facing CRD fields.
+
+## Proposal
+
+### User Stories
+
+#### Story 1: rolling upgrade or restart of a multi-replica TiCDC cluster
+
+A user updates the configuration or version of a 2-replica TiCDC cluster (`ticdc-0` and `ticdc-1`), where `ticdc-0` is initially the owner. TiDB Operator processes `ordinal = 1` first: it discovers `ticdc-0` as owner via `/status`, confirms `ticdc-1` is not owner, sends `PUT /api/v1/captures/drain` for `ticdc-1` to `ticdc-0`, and waits until `current_table_count` reaches `0`. It then advances the StatefulSet partition to `1` to recreate `ticdc-1` while leaving `ticdc-0`'s ownership undisturbed.
+
+Once `ticdc-1` is recreated, Kubernetes-Ready, and present in `tc.Status.TiCDC.Captures` with `Ready == true` and a non-empty capture ID, TiDB Operator moves to `ordinal = 0`: it detects `ticdc-0` is the owner, sends `POST /api/v1/owner/resign` directly to `ticdc-0`, requeues until `/status` shows `ticdc-1` has assumed ownership, drains `ticdc-0` through `ticdc-1` until `current_table_count == 0`, and finally advances the partition to `0`.
+
+#### Story 2: scaling in a TiCDC cluster
+
+A user scales a 2-replica TiCDC cluster down to `spec.ticdc.replicas: 1`. Before decrementing the StatefulSet replicas and marking PVCs for deferred deletion, `ticdcScaler.ScaleIn` calls `gracefulDrainTiCDC` for `ticdc-1`. Because `ticdc-0` and `ticdc-1` are still tracked in `tc.Status.TiCDC.Captures` (and the StatefulSet still has 2 replicas), `expectsMultipleCaptures(tc)` returns `true`, ensuring `ticdc-1` cannot skip drain if the owner's node list briefly shows only one capture. After resign (if `ticdc-1` was owner) and drain complete (`current_table_count == 0`), `ScaleIn` shrinks the StatefulSet to 1 replica.
+
+#### Story 3: single-node cluster or unsupported TiCDC version
+
+A user maintains a single-node TiCDC cluster (`spec.ticdc.replicas: 1` with no extra running captures) or an older TiCDC version that does not support graceful drain. On a true single-node cluster, `DrainCapture` observes one capture with `expectsMultipleCaptures(tc) == false` and returns `current_table_count = 0, retry = false`. On `tiflow < v6.2.0`, cross-version upgrade gating skips graceful shutdown for versions `< v6.3.0`, and `404 Not Found` responses from `/api/v1/captures`, `/api/v1/owner/resign`, or `/api/v1/captures/drain` skip gracefully. On `ticdc` releases with a no-op drain stub, `PUT /api/v1/captures/drain` returns `HTTP 202` with `current_table_count: 0`, proceeding immediately to restart.
+
+### Risks and Mitigations
+
+- **Drain API returns `HTTP 202 Accepted` across all TiCDC versions**: Both `tiflow` and `ticdc` return `202 Accepted` from `PUT /api/v1/captures/drain`. Accept both `http.StatusOK` (`200`) and `http.StatusAccepted` (`202`), decode JSON `{"current_table_count": ...}` into a `*int`, and fail/requeue if the field is missing, `null`, or negative.
+- **Transient single-capture response during multi-replica rollout**: A newly restarted peer pod can pass `/status` readiness before the owner's coordinator node manager finishes syncing etcd members, causing `GET /api/v1/captures` to briefly return a single capture. Guard the `len(captures) == 1` skip with `expectsMultipleCaptures(tc)` (`TiCDCDeployDesiredReplicas() > 1`, `len(tc.Status.TiCDC.Captures) > 1`, or `StatefulSet.Replicas > 1`) so multi-replica clusters retry instead of skipping drain.
+- **Transient `500`, `503`, or empty responses immediately after owner resignation**: Forwarded requests to a newly elected owner may fail with `500` (for example, temporary DNS propagation delays in Kubernetes) or `503` while bootstrapping. Never interpret HTTP errors or empty capture arrays (`200 []`) as a single-node cluster; return an error or `retry = true` to requeue, bounded by `gracefulShutdownTimeout`.
+- **Resigning the wrong pod after ownership transfer**: Retargeting `POST /api/v1/owner/resign` to a newly discovered owner would resign the replacement pod. Always send `/api/v1/owner/resign` directly to the pod URL of the target `ordinal`.
+
+## Design Details
+
+### TiCDC HTTP API
+
+TiDB Operator interacts with four TiCDC HTTP endpoints:
+
+1. **`GET /status`** (handled locally by each TiCDC node, no owner forwarding):
+   - Response (`200 OK`): JSON `{"id": "...", "version": "...", "is_owner": bool}`.
+   - Used by `GetStatus` for version checks and by `getOwnerURL` to discover the live owner URL across known pods. Note that `/status` reflects node-local state and can become ready slightly earlier than the coordinator's cluster capture list.
+2. **`GET /api/v1/captures`** (forwarded to owner/coordinator):
+   - Response (`200 OK`): JSON array `[{"id": "...", "address": "...", "is_owner": bool}]`.
+   - `404 Not Found`: API unsupported; returns `captures = nil, retry = false, err = nil` so callers skip graceful maintenance.
+   - `503 Service Unavailable` or `200 OK` with empty list `[]`: transient unavailability; returns `retry = true`.
+   - `500 Internal Server Error`, `400 Bad Request`, invalid JSON, or missing capture identity: returns an error so the controller requeues with backoff.
+3. **`POST /api/v1/owner/resign`** (forwarded to owner/coordinator, addressed to the target pod):
+   - Response: `202 Accepted` across `tiflow` and `ticdc` (`200 OK` also accepted). Returns `retry = true` to confirm ownership transfer in a subsequent reconciliation.
+   - `404 Not Found`: skips graceful maintenance (`retry = false, err = nil`).
+   - `503 Service Unavailable`: retries (`retry = true, err = nil`). Other HTTP status codes return an error.
+4. **`PUT /api/v1/captures/drain`** (forwarded to owner/coordinator, addressed to the discovered healthy owner):
+   - Request body: `{"capture_id": "<target-id>"}`.
+   - Response (`202 Accepted`, with `200 OK` also accepted): JSON `{"current_table_count": N}` (`N >= 0`). `current_table_count` is serialized even when `0`.
+   - `404 Not Found`: skips graceful maintenance (`0, false, nil`).
+   - `503 Service Unavailable`: retries (`0, true, nil`).
+   - `400 Bad Request` (e.g. target is owner, capture unknown, or single alive capture in `tiflow`) or `500 Internal Server Error` (e.g. forwarding failure or coordinator unavailable in `ticdc`): returns an error so the controller retries until ownership/cluster state stabilizes or times out.
+
+### Version compatibility matrix
+
+#### Full drain support
+
+- `tiflow >= v6.2.0` (`v6.3.0+` for cross-version upgrades).
+- `ticdc >= v8.5.7` (`release-8.5` line) and `ticdc >= v26.9.0` (`master` line).
+
+#### No-op drain endpoint (degrades to direct restart)
+
+- `ticdc v8.5.4–v8.5.6` and `ticdc v26.3.1–v26.3.7`: register `PUT /api/v1/captures/drain` returning `202 Accepted` with `current_table_count: 0` (returning `10` every tenth call as a counter stub, so a single retry always yields `0`).
+
+#### Unsupported drain endpoint (degrades to direct restart)
+
+- `tiflow < v6.2.0`: returns `HTTP 404 Not Found` on v1 drain/captures endpoints and skips directly to restart.
+- Cross-version upgrades where the running pod is `< v6.3.0` or where the target version spans two major versions from the pod version: `isTiCDCPodSupportGracefulUpgrade` bypasses graceful shutdown directly.
+
+### Reconcile flow
+
+#### Upgrade readiness gate
+
+In `ticdcUpgrader.Upgrade` (`pkg/manager/member/ticdc_upgrader.go`):
+
+1. Inspect StatefulSet pods in reverse ordinal order.
+2. For any pod already on the update revision, require both `k8s.IsPodReady(pod)` and `capture, exist := tc.Status.TiCDC.Captures[podName]; exist && capture.Ready && capture.ID != ""` before proceeding to any lower ordinal.
+3. For the target pod still on the old revision:
+   - Check `isTiCDCPodSupportGracefulUpgrade`. If unsupported or timed out, immediately advance the StatefulSet partition to `ordinal`.
+   - Call `gracefulDrainTiCDC`. Only when it returns `nil` does `Upgrade` advance the StatefulSet partition to `ordinal`. Never call resign on the next pod ahead of time.
+
+#### Owner discovery
+
+`defaultTiCDCControl.getOwnerURL(tc, ordinal)` probes `/status` once across the target `ordinal` and all ordinals present in `tc.Status.TiCDC.Captures`:
+
+- Ignore non-owner nodes even if their `/status` fails (for instance, a peer pod that was just recreated).
+- Record the base URL of any node reporting `is_owner == true` and `id != ""`.
+- If two distinct nodes report `is_owner == true` during the scan, or if zero owners are found, return an error so the controller requeues.
+
+#### Single-pod resign and drain
+
+`gracefulDrainTiCDC` (`pkg/manager/member/ticdc_scaler.go`) coordinates pod evacuation:
+
+1. Check `checkTiCDCGracefulShutdownTimeout`: initialize `tidb.pingcap.com/ticdc-graceful-shutdown-begin-time` on the pod if unset; if `time.Now()` exceeds `beginTime + tc.TiCDCGracefulShutdownTimeout()`, return `nil` immediately to proceed with pod replacement or deletion.
+2. Call `cdcCtl.DrainCapture(tc, ordinal)`:
+   - Discover the live owner base URL via `getOwnerURL(tc, ordinal)`.
+   - Fetch `captures` once via `GET <ownerURL>/api/v1/captures`. Return requeue on `retry == true` or error; return `0, false, nil` when `len(captures) == 0` (`404` unsupported).
+   - If `len(captures) == 1`: return `0, true, nil` when `expectsMultipleCaptures(tc)` is `true`, otherwise `0, false, nil` (true single-node cluster).
+   - Look up `this` (target `ordinal`) and `owner` in `captures`. If either is missing, return an error.
+   - If `owner.ID == this.ID`, send `POST <targetPodURL>/api/v1/owner/resign` and return `0, true, nil` (or `0, false, nil` on `404`) so the next reconciliation confirms the new owner before draining.
+   - Otherwise, send `PUT <ownerURL>/api/v1/captures/drain` with `{"capture_id": this.ID}`, accepting `200` and `202`, and return `*resp.CurrentTableCount, false, nil`.
+3. Requeue with `controller.RequeueErrorf` whenever `DrainCapture` returns `retry == true` or `tableCount != 0`; proceed once `tableCount == 0` and `retry == false`.
+
+```mermaid
+flowchart TD
+    Start["Target Pod (ordinal)"] --> CheckSupport{"Graceful maintenance supported?"}
+    CheckSupport -- "No" --> Proceed["Advance partition / ScaleIn"]
+    CheckSupport -- "Yes" --> Timeout{"Graceful shutdown timeout?"}
+    Timeout -- "Yes" --> Proceed
+    Timeout -- "No" --> Discover["DrainCapture: probe /status for owner"]
+    Discover --> Captures["GET /api/v1/captures on owner"]
+    Captures -- "503 or empty []" --> Requeue["Requeue (retry)"]
+    Captures -- "404" --> Proceed
+    Captures -- "len == 1 and expectsMultipleCaptures" --> Requeue
+    Captures -- "len == 1 (single node)" --> Proceed
+    Captures -- "len >= 2" --> IsOwner{"owner.ID == this.ID?"}
+    IsOwner -- "Yes" --> Resign["POST /api/v1/owner/resign on target Pod"]
+    Resign -- "404" --> Proceed
+    Resign -- "200 / 202 / 503" --> Requeue
+    IsOwner -- "No" --> Drain["PUT /api/v1/captures/drain on owner"]
+    Drain -- "404" --> Proceed
+    Drain -- "503 or count > 0" --> Requeue
+    Drain -- "200 / 202 and count == 0" --> Proceed
+```
+
+### Controller API
+
+`TiCDCControlInterface` exposes two methods for maintenance and upgrade checks (`pkg/controller/ticdc_control.go`):
+
+```go
+type TiCDCControlInterface interface {
+	GetStatus(tc *v1alpha1.TidbCluster, ordinal int32) (*CaptureStatus, error)
+	DrainCapture(tc *v1alpha1.TidbCluster, ordinal int32) (tableCount int, retry bool, err error)
+}
+```
+
+`defaultTiCDCControl` implements both using the cluster TLS-aware HTTP client and deterministic pod URLs (`<pod>.<peer-service>.<namespace>[.svc.<clusterDomain>]:8301`). `FakeTiCDCControl` provides injectable `GetStatusFn` and `DrainCaptureFn` hooks for unit tests.
+
+### Test Plan
+
+#### Unit tests
+
+- `pkg/controller/ticdc_control_test.go`:
+  - `DrainCapture` discovers the new owner via `/status`, executes a single `GET /api/v1/captures` call per reconciliation, drains the target via `PUT /api/v1/captures/drain` accepting both `202 Accepted` and `200 OK`, and tolerates unreachable non-owner pods.
+  - When the target pod is the owner, `DrainCapture` sends `POST /api/v1/owner/resign` to the target pod, returns `retry = true` on `202`/`503`, skips on `404`, and fails on `500`.
+  - Owner discovery failures (no owner, multiple owners, owner DNS lookup failure) and invalid `captures`/`drain` responses (`500`, `400`, invalid JSON, empty `[]`, `null`, missing/negative `current_table_count`) prevent maintenance from advancing.
+  - Single-capture responses skip when `expectsMultipleCaptures(tc)` is `false` and retry when `spec.ticdc.replicas > 1` or `len(tc.Status.TiCDC.Captures) > 1`.
+- `pkg/manager/member/ticdc_scaler_test.go`:
+  - `gracefulDrainTiCDC` retries on `DrainCapture` `retry == true` or `tableCount > 0`, completes on `tableCount == 0`, and bypasses on timeout or malformed timeout annotations.
+- `pkg/manager/member/ticdc_upgrader_test.go`:
+  - Rolling upgrades across initial owner ordinals (`0` and `1`) never resign the next pod early, wait for both pod readiness and non-empty `Status.TiCDC.Captures[podName].ID`, and recover cleanly from `HTTP 500` on `GET /api/v1/captures`.
+
+#### Integration or manual tests
+
+1. Deploy a multi-replica TiCDC cluster (covering both `tiflow` and `ticdc` releases) with active changefeeds under steady upstream write load.
+2. Trigger a TiCDC rolling upgrade or config reload. Verify each non-owner pod drains before pod deletion, owner pods resign first and drain on the subsequent reconciliation, no pod stalls waiting for graceful shutdown timeout unless genuinely stuck, and replication lag remains flat.
+3. Repeat with TiCDC scale-in (including 2-to-1 scale-in) and with single-node / unsupported `< v6.2.0` clusters to verify expected skip behavior.
+
+## Drawbacks
+
+- Reverse-ordinal StatefulSet maintenance can trigger one extra owner transfer compared to TiUP whenever the owner is upgraded prior to the final ordinal pod.
+- When `expectsMultipleCaptures(tc)` is `true` while a peer capture is genuinely lost or unrecoverable, draining a surviving pod retries until `gracefulShutdownTimeout` elapses before proceeding.
+
+## Alternatives
+
+### Gate maintenance with `GET /api/v1/health`
+
+In new-architecture `ticdc`, `/api/v1/health` only checks coordinator process liveness (`CaptureAlive`), omitting coordinator bootstrap and scheduler readiness that `co.DrainNode` already enforces. In classic `tiflow`, `/api/v1/health` checks `clusterVersionConsistent(o.captures)`, which fails continuously while old and new pod versions coexist during a rolling upgrade. Relying directly on `GET /api/v1/captures` and `PUT /api/v1/captures/drain` (`503`, error codes, and `current_table_count`) avoids false negatives without losing safety checks.
+
+### Keep separate `ResignOwner` and `DrainCapture` methods on `TiCDCControlInterface`
+
+Calling `ResignOwner` and `DrainCapture` separately within `gracefulDrainTiCDC` runs owner discovery (`/status` across all pods) and `GET /api/v1/captures` twice per reconciliation. Merging both phases into one `DrainCapture` pass halves control-plane API queries without adding mutable cross-call caches inside `defaultTiCDCControl`.
+
+### Migrate maintenance calls to TiCDC OpenAPI v2
+
+OpenAPI v2 targets newer TiCDC builds and diverges from pre-`v6.3` / `v6.2` `tiflow` endpoints. Reusing OpenAPI v1 while accepting `202 Accepted` covers both `tiflow` and `ticdc` uniformly through a single code path.

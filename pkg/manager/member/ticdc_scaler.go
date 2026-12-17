@@ -134,19 +134,7 @@ func gracefulDrainTiCDC(
 	}
 	podName := pod.GetName()
 
-	// To graceful shutdown a TiCDC pod, we need to
-	//
-	// 1. Remove ownership from the capture.
-	resigned, err := cdcCtl.ResignOwner(tc, ordinal)
-	if err != nil {
-		return err
-	}
-	if !resigned {
-		return controller.RequeueErrorf(
-			"ticdc.%s: cluster %s/%s %s is still the owner, try resign owner again",
-			action, tc.GetNamespace(), tc.GetName(), podName)
-	}
-	// 2. Drain the capture, move out all its tables.
+	// Drain the capture (resigning ownership first if this Pod is the owner).
 	tableCount, retry, err := cdcCtl.DrainCapture(tc, ordinal)
 	if err != nil {
 		return err
@@ -196,7 +184,7 @@ func isTiCDCPodSupportGracefulUpgrade(
 		klog.Warningf("ticdc.%s: fail to compare TiCDC pod version \"%s\", version \"%s\", error: %v, still try to graceful shutdown",
 			action, podVersion, currentVersion, err)
 		// if parse version failed, we still try to graftfully shutdown TiCDC,
-		// as we already checked `http.StatusNotFound` in `DrainCapture`, `ResignOwner` and `IsHealthy`
+		// as we already checked `http.StatusNotFound` in `DrainCapture`
 		return true, nil
 	}
 	le, err := cmpver.Compare(podVersion, cmpver.LessOrEqual, currentVersion)

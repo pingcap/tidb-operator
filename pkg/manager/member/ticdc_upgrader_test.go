@@ -58,15 +58,12 @@ func TestTiCDCRollingMaintenance(t *testing.T) {
 			cdc.GetStatusFn = func(_ *v1alpha1.TidbCluster, ordinal int32) (*controller.CaptureStatus, error) {
 				return &controller.CaptureStatus{Version: version}, nil
 			}
-			cdc.ResignOwnerFn = func(_ *v1alpha1.TidbCluster, ordinal int32) (bool, error) {
-				events = append(events, fmt.Sprintf("resign %d", ordinal))
-				if owner == ordinal {
-					owner = 1 - ordinal
-					return false, nil
-				}
-				return true, nil
-			}
 			cdc.DrainCaptureFn = func(_ *v1alpha1.TidbCluster, ordinal int32) (int, bool, error) {
+				if owner == ordinal {
+					events = append(events, fmt.Sprintf("resign %d", ordinal))
+					owner = 1 - ordinal
+					return 0, true, nil
+				}
 				events = append(events, fmt.Sprintf("drain %d", ordinal))
 				g.Expect(owner).NotTo(Equal(ordinal))
 				return 0, false, nil
@@ -101,7 +98,7 @@ func TestTiCDCRollingMaintenance(t *testing.T) {
 			tc.Status.TiCDC.Captures["upgrader-ticdc-1"] = capture
 			run(1, true) // b resigns; wait for the next reconciliation.
 			run(0, false)
-			g.Expect(events).To(Equal([]string{"resign 0", "resign 0", "drain 0"}))
+			g.Expect(events).To(Equal([]string{"resign 0", "drain 0"}))
 		})
 	}
 }
@@ -113,66 +110,62 @@ func (f ticdcMaintenanceTransport) RoundTrip(r *http.Request) (*http.Response, e
 }
 
 func TestTiCDCUpgradeCaptureQueryFailure(t *testing.T) {
-	// Both ResignOwner and DrainCapture query captures before acting.
-	for _, failedQuery := range []int{1, 2} {
-		t.Run(fmt.Sprintf("captures query %d", failedQuery), func(t *testing.T) {
-			g := NewGomegaWithT(t)
-			u, informer := newTiCDCUpgrader()
-			u.(*ticdcUpgrader).deps.CDCControl = controller.NewDefaultTiCDCControl(nil)
-			tc := newTidbClusterForTiCDCUpgrader()
-			version := ticdcCrossUpgradeVersion
-			tc.Spec.TiCDC.Version = &version
-			for _, pod := range getTiCDCPods() {
-				g.Expect(informer.Informer().GetIndexer().Add(pod)).To(Succeed())
-			}
-			oldSet := newStatefulSetForTiCDCUpgrader()
-			mngerutils.SetStatefulSetLastAppliedConfigAnnotation(oldSet)
-			owner := "upgrader-ticdc-1.upgrader-ticdc-peer.default"
-			original := http.DefaultTransport
-			t.Cleanup(func() { http.DefaultTransport = original })
-			queries, drains := 0, 0
-			fail := true
-			http.DefaultTransport = ticdcMaintenanceTransport(func(r *http.Request) (*http.Response, error) {
-				code, body := http.StatusOK, ""
-				switch r.URL.Path {
-				case "/status":
-					body = fmt.Sprintf(`{"id":%q,"version":%q,"is_owner":%t}`, r.URL.Hostname(), version, r.URL.Hostname() == owner)
-				case "/api/v1/captures":
-					g.Expect(r.URL.Hostname()).To(Equal(owner))
-					queries++
-					if fail && queries == failedQuery {
-						code, body = http.StatusInternalServerError, `{"error":"owner unavailable"}`
-					} else {
-						body = `[{"id":"a","address":"upgrader-ticdc-1.upgrader-ticdc-peer.default:8301","is_owner":true},{"id":"b","address":"upgrader-ticdc-0.upgrader-ticdc-peer.default:8301","is_owner":false}]`
-					}
-				case "/api/v1/captures/drain":
-					g.Expect(r.URL.Hostname()).To(Equal(owner))
-					var payload struct {
-						CaptureID string `json:"capture_id"`
-					}
-					g.Expect(json.NewDecoder(r.Body).Decode(&payload)).To(Succeed())
-					g.Expect(payload.CaptureID).To(Equal("b"))
-					drains++
-					body = `{"current_table_count":0}`
-				default:
-					t.Fatalf("unexpected maintenance request: %s", r.URL)
-				}
-				return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
-			})
-			newSet := oldSet.DeepCopy()
-			err := u.Upgrade(tc, oldSet, newSet)
-			g.Expect(err).To(HaveOccurred())
-			g.Expect(err.Error()).To(ContainSubstring("500"))
-			g.Expect(queries).To(Equal(failedQuery))
-			g.Expect(drains).To(BeZero())
-			g.Expect(*newSet.Spec.UpdateStrategy.RollingUpdate.Partition).To(Equal(int32(1)))
-
-			fail = false
-			g.Expect(u.Upgrade(tc, oldSet, newSet)).To(Succeed())
-			g.Expect(drains).To(Equal(1))
-			g.Expect(*newSet.Spec.UpdateStrategy.RollingUpdate.Partition).To(Equal(int32(0)))
-		})
+	g := NewGomegaWithT(t)
+	u, informer := newTiCDCUpgrader()
+	u.(*ticdcUpgrader).deps.CDCControl = controller.NewDefaultTiCDCControl(nil)
+	tc := newTidbClusterForTiCDCUpgrader()
+	version := ticdcCrossUpgradeVersion
+	tc.Spec.TiCDC.Version = &version
+	for _, pod := range getTiCDCPods() {
+		g.Expect(informer.Informer().GetIndexer().Add(pod)).To(Succeed())
 	}
+	oldSet := newStatefulSetForTiCDCUpgrader()
+	mngerutils.SetStatefulSetLastAppliedConfigAnnotation(oldSet)
+	owner := "upgrader-ticdc-1.upgrader-ticdc-peer.default"
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	queries, drains := 0, 0
+	fail := true
+	http.DefaultTransport = ticdcMaintenanceTransport(func(r *http.Request) (*http.Response, error) {
+		code, body := http.StatusOK, ""
+		switch r.URL.Path {
+		case "/status":
+			body = fmt.Sprintf(`{"id":%q,"version":%q,"is_owner":%t}`, r.URL.Hostname(), version, r.URL.Hostname() == owner)
+		case "/api/v1/captures":
+			g.Expect(r.URL.Hostname()).To(Equal(owner))
+			queries++
+			if fail {
+				code, body = http.StatusInternalServerError, `{"error":"owner unavailable"}`
+			} else {
+				body = `[{"id":"a","address":"upgrader-ticdc-1.upgrader-ticdc-peer.default:8301","is_owner":true},{"id":"b","address":"upgrader-ticdc-0.upgrader-ticdc-peer.default:8301","is_owner":false}]`
+			}
+		case "/api/v1/captures/drain":
+			g.Expect(r.URL.Hostname()).To(Equal(owner))
+			var payload struct {
+				CaptureID string `json:"capture_id"`
+			}
+			g.Expect(json.NewDecoder(r.Body).Decode(&payload)).To(Succeed())
+			g.Expect(payload.CaptureID).To(Equal("b"))
+			drains++
+			code, body = http.StatusAccepted, `{"current_table_count":0}`
+		default:
+			t.Fatalf("unexpected maintenance request: %s", r.URL)
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})
+	newSet := oldSet.DeepCopy()
+	err := u.Upgrade(tc, oldSet, newSet)
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(err.Error()).To(ContainSubstring("500"))
+	g.Expect(queries).To(Equal(1))
+	g.Expect(drains).To(BeZero())
+	g.Expect(*newSet.Spec.UpdateStrategy.RollingUpdate.Partition).To(Equal(int32(1)))
+
+	fail = false
+	g.Expect(u.Upgrade(tc, oldSet, newSet)).To(Succeed())
+	g.Expect(queries).To(Equal(2))
+	g.Expect(drains).To(Equal(1))
+	g.Expect(*newSet.Spec.UpdateStrategy.RollingUpdate.Partition).To(Equal(int32(0)))
 }
 
 func TestTiCDCUpgradeMaintenanceTimeout(t *testing.T) {
@@ -272,9 +265,9 @@ func TestTiCDCUpgrader_Upgrade(t *testing.T) {
 					return &controller.CaptureStatus{Version: ticdcCrossUpgradeVersion}, nil
 				}
 
-				// resignOwner returns false to let graceful shutdown retry.
-				cdcControl.ResignOwnerFn = func(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error) {
-					return false, nil
+				// drainCapture returns retry=true to let graceful shutdown retry after resign.
+				cdcControl.DrainCaptureFn = func(tc *v1alpha1.TidbCluster, ordinal int32) (int, bool, error) {
+					return 0, true, nil
 				}
 			},
 			expectFn: func(g *GomegaWithT, tc *v1alpha1.TidbCluster, newSet *apps.StatefulSet) {
@@ -291,10 +284,6 @@ func TestTiCDCUpgrader_Upgrade(t *testing.T) {
 					return &controller.CaptureStatus{Version: ticdcCrossUpgradeVersion}, nil
 				}
 
-				// resignOwner always success.
-				cdcControl.ResignOwnerFn = func(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error) {
-					return true, nil
-				}
 				// drainCapture returns none zero table count to let graceful shutdown retry.
 				cdcControl.DrainCaptureFn = func(tc *v1alpha1.TidbCluster, ordinal int32) (int, bool, error) {
 					return 1, false, nil
@@ -336,10 +325,6 @@ func TestTiCDCUpgrader_Upgrade(t *testing.T) {
 					return &controller.CaptureStatus{Version: ticdcCrossUpgradeVersion}, nil
 				}
 
-				// resignOwner always success.
-				cdcControl.ResignOwnerFn = func(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error) {
-					return true, nil
-				}
 				// drainCapture always success.
 				cdcControl.DrainCaptureFn = func(tc *v1alpha1.TidbCluster, ordinal int32) (int, bool, error) {
 					return 0, false, nil
@@ -359,10 +344,6 @@ func TestTiCDCUpgrader_Upgrade(t *testing.T) {
 					return &controller.CaptureStatus{Version: ticdcCrossUpgradeVersion}, nil
 				}
 
-				// resignOwner always success.
-				cdcControl.ResignOwnerFn = func(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error) {
-					return true, nil
-				}
 				// drainCapture always success.
 				cdcControl.DrainCaptureFn = func(tc *v1alpha1.TidbCluster, ordinal int32) (int, bool, error) {
 					return 0, false, nil

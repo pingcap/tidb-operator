@@ -194,9 +194,6 @@ func TestTiCDCScalerScaleIn(t *testing.T) {
 		cdcControl.GetStatusFn = func(tc *v1alpha1.TidbCluster, ordinal int32) (*controller.CaptureStatus, error) {
 			return &controller.CaptureStatus{Version: ticdcCrossUpgradeVersion}, nil
 		}
-		cdcControl.ResignOwnerFn = func(tc *v1alpha1.TidbCluster, ordinal int32) (bool, error) {
-			return true, nil
-		}
 		cdcControl.DrainCaptureFn = func(tc *v1alpha1.TidbCluster, ordinal int32) (int, bool, error) {
 			return 0, false, nil
 		}
@@ -376,9 +373,6 @@ func TestTiCDCGracefulDrainTiCDC(t *testing.T) {
 				DrainCaptureFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (tableCount int, retry bool, err error) {
 					return 0, false, nil
 				},
-				ResignOwnerFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error) {
-					return true, nil
-				},
 			},
 			podCtl: &podCtlMock{
 				updatePod: func(_ runtime.Object, p *corev1.Pod) (*corev1.Pod, error) {
@@ -432,9 +426,6 @@ func TestTiCDCGracefulDrainTiCDC(t *testing.T) {
 				DrainCaptureFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (tableCount int, retry bool, err error) {
 					return 0, false, nil
 				},
-				ResignOwnerFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error) {
-					return true, nil
-				},
 			},
 			podCtl: &podCtlMock{},
 			pod: func() *corev1.Pod {
@@ -453,8 +444,8 @@ func TestTiCDCGracefulDrainTiCDC(t *testing.T) {
 		{
 			caseName: "shutdown retry resign owner",
 			cdcCtl: &controller.FakeTiCDCControl{
-				ResignOwnerFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error) {
-					return false, nil
+				DrainCaptureFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (tableCount int, retry bool, err error) {
+					return 0, true, nil
 				},
 			},
 			podCtl: &podCtlMock{
@@ -474,9 +465,6 @@ func TestTiCDCGracefulDrainTiCDC(t *testing.T) {
 				DrainCaptureFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (tableCount int, retry bool, err error) {
 					return 1, false, nil
 				},
-				ResignOwnerFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error) {
-					return true, nil
-				},
 			},
 			podCtl: &podCtlMock{
 				updatePod: func(_ runtime.Object, p *corev1.Pod) (*corev1.Pod, error) {
@@ -494,9 +482,6 @@ func TestTiCDCGracefulDrainTiCDC(t *testing.T) {
 			cdcCtl: &controller.FakeTiCDCControl{
 				DrainCaptureFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (tableCount int, retry bool, err error) {
 					return 0, true, nil
-				},
-				ResignOwnerFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error) {
-					return true, nil
 				},
 			},
 			podCtl: &podCtlMock{
