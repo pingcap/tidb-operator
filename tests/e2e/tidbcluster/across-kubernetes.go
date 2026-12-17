@@ -24,7 +24,6 @@ import (
 	apiextensionsclientset "k8s.io/apiextensions-apiserver/pkg/client/clientset/clientset"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	clientset "k8s.io/client-go/kubernetes"
@@ -237,10 +236,12 @@ var _ = ginkgo.Describe("[Across Kubernetes]", func() {
 			ginkgo.By("Deploy the basic cluster-1 with empty cluster domain")
 			tc1.Spec.ClusterDomain = ""
 			utiltc.MustCreateTCWithComponentsReady(genericCli, oa, tc1, 10*time.Minute, 10*time.Second)
+			pdPodName := fmt.Sprintf("%s-pd-0", tc1.Name)
+			pdPodBeforeUpdate, err := c.CoreV1().Pods(tc1.Namespace).Get(context.TODO(), pdPodName, metav1.GetOptions{})
+			framework.ExpectNoError(err, "failed to get pd pod of cluster-1 %s/%s", tc1.Namespace, pdPodName)
 
 			ginkgo.By("Update cluster domain of cluster-1")
-			timeBeforeUpdate := metav1.Now()
-			err := controller.GuaranteedUpdate(genericCli, tc1, func() error {
+			err = controller.GuaranteedUpdate(genericCli, tc1, func() error {
 				tc1.Spec.ClusterDomain = defaultClusterDomain
 				return nil
 			})
@@ -248,25 +249,7 @@ var _ = ginkgo.Describe("[Across Kubernetes]", func() {
 
 			ginkgo.By("Wait for updating cluster domain of cluster-1")
 			// the PD pod should be restarted after updating cluster domain
-			err = wait.PollImmediate(5*time.Second, 5*time.Minute, func() (bool, error) {
-				pdPods, err := c.CoreV1().Pods(tc1.Namespace).List(context.TODO(), metav1.ListOptions{
-					LabelSelector: labels.SelectorFromSet(map[string]string{
-						"app.kubernetes.io/component": "pd",
-						"app.kubernetes.io/instance":  tc1.Name,
-					}).String(),
-				})
-				if err != nil {
-					return false, err
-				}
-				if len(pdPods.Items) == 0 {
-					return false, nil
-				}
-				log.Logf("time before update: %v, pd pod creation time: %v", timeBeforeUpdate, pdPods.Items[0].CreationTimestamp)
-				if pdPods.Items[0].CreationTimestamp.Before(&timeBeforeUpdate) {
-					return false, nil
-				}
-				return true, nil
-			})
+			err = waitForPodRecreated(c, tc1.Namespace, pdPodName, pdPodBeforeUpdate.UID, 5*time.Second, 5*time.Minute)
 			framework.ExpectNoError(err, "failed to wait for updating cluster domain of cluster-1 %s/%s", tc1.Namespace, tc1.Name)
 
 			err = oa.WaitForTidbClusterReady(tc1, 25*time.Minute, 30*time.Second)
@@ -753,9 +736,11 @@ var _ = ginkgo.Describe("[Across Kubernetes]", func() {
 				utiltc.MustCreateTCWithComponentsReady(genericCli, oa, tc, 10*time.Minute, 10*time.Second)
 				oldTC, err := cli.PingcapV1alpha1().TidbClusters(ns).Get(context.TODO(), tcName, metav1.GetOptions{})
 				framework.ExpectNoError(err, "failed to get tc %s/%s", ns, tcName)
+				pdPodName := fmt.Sprintf("%s-pd-0", tc.Name)
+				pdPodBeforeUpdate, err := c.CoreV1().Pods(tc.Namespace).Get(context.TODO(), pdPodName, metav1.GetOptions{})
+				framework.ExpectNoError(err, "failed to get pd pod of tc %s/%s", tc.Namespace, pdPodName)
 
 				ginkgo.By("Update tc to use start script v2")
-				timeBeforeUpdate := metav1.Now()
 				err = controller.GuaranteedUpdate(genericCli, tc, func() error {
 					tc.Spec.StartScriptVersion = v1alpha1.StartScriptV2
 					return nil
@@ -763,25 +748,7 @@ var _ = ginkgo.Describe("[Across Kubernetes]", func() {
 				framework.ExpectNoError(err, "failed to start script version to v2")
 
 				ginkgo.By("Wait for PD to be recreated") // MustWaitForComponentPhase may not observe the UpgradePhase
-				err = wait.PollImmediate(5*time.Second, 5*time.Minute, func() (bool, error) {
-					pdPods, err := c.CoreV1().Pods(tc.Namespace).List(context.TODO(), metav1.ListOptions{
-						LabelSelector: labels.SelectorFromSet(map[string]string{
-							"app.kubernetes.io/component": "pd",
-							"app.kubernetes.io/instance":  tc.Name,
-						}).String(),
-					})
-					if err != nil {
-						return false, err
-					}
-					if len(pdPods.Items) == 0 {
-						return false, nil
-					}
-					log.Logf("time before update: %v, pd pod creation time: %v", timeBeforeUpdate, pdPods.Items[0].CreationTimestamp)
-					if pdPods.Items[0].CreationTimestamp.Before(&timeBeforeUpdate) {
-						return false, nil
-					}
-					return true, nil
-				})
+				err = waitForPodRecreated(c, tc.Namespace, pdPodName, pdPodBeforeUpdate.UID, 5*time.Second, 5*time.Minute)
 				framework.ExpectNoError(err, "failed to wait for pd pod of tc %s/%s to be recreated", ns, tcName)
 
 				ginkgo.By("Wait for cluster is ready")
@@ -796,6 +763,20 @@ var _ = ginkgo.Describe("[Across Kubernetes]", func() {
 
 	})
 })
+
+func waitForPodRecreated(c clientset.Interface, namespace, podName string, previousUID types.UID, pollInterval, timeout time.Duration) error {
+	return wait.PollImmediate(pollInterval, timeout, func() (bool, error) {
+		pod, err := c.CoreV1().Pods(namespace).Get(context.TODO(), podName, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		log.Logf("previous pod uid: %s, current pod uid: %s", previousUID, pod.UID)
+		return pod.UID != previousUID, nil
+	})
+}
 
 func CheckPeerMembersAndClusterStatus(clusterCli ctrlCli.Client, tc *v1alpha1.TidbCluster, expectNonExistedTc *v1alpha1.TidbCluster) error {
 	checkTidbCluster := v1alpha1.TidbCluster{}
