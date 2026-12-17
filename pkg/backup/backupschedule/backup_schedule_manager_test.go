@@ -26,6 +26,8 @@ import (
 	"github.com/pingcap/tidb-operator/pkg/apis/pingcap/v1alpha1"
 	"github.com/pingcap/tidb-operator/pkg/backup/constants"
 	"github.com/pingcap/tidb-operator/pkg/controller"
+	"github.com/stretchr/testify/require"
+	batchv1 "k8s.io/api/batch/v1"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -150,6 +152,186 @@ func TestManager(t *testing.T) {
 	err = m.Sync(bs)
 	g.Expect(err).Should(BeNil())
 	helper.checkBacklist(bs.Namespace, 2, true)
+}
+
+func TestScheduleWaitsForSameBackupAcrossCronTicks(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.close)
+	manager := NewBackupScheduleManager(h.deps).(*backupScheduleManager)
+	now := time.Date(2026, 12, 7, 1, 0, 0, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	schedule := &v1alpha1.BackupSchedule{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "ns", Name: "readiness-schedule",
+			CreationTimestamp: metav1.NewTime(now.Add(-time.Hour)),
+		},
+		Spec: v1alpha1.BackupScheduleSpec{
+			Schedule: "0 * * * *",
+			BackupTemplate: v1alpha1.BackupSpec{
+				Mode: v1alpha1.BackupModeSnapshot,
+				BR:   &v1alpha1.BRConfig{Cluster: "db"},
+			},
+		},
+	}
+	require.NoError(t, manager.Sync(schedule))
+	backups := h.checkBacklist(schedule.Namespace, 1, false)
+	waiting := backups.Items[0].DeepCopy()
+	lastBackupTime := schedule.Status.LastBackupTime.DeepCopy()
+	require.Equal(t, waiting.Name, schedule.Status.LastBackup)
+	require.Empty(t, waiting.Status.Conditions)
+
+	// A Backup waiting on initialization has neither a scheduled nor a terminal condition.
+	for range 3 {
+		now = now.Add(time.Hour)
+		err := manager.Sync(schedule)
+		require.True(t, controller.IsRequeueError(err), "got %v", err)
+		require.Equal(t, waiting.Name, schedule.Status.LastBackup)
+		require.Equal(t, lastBackupTime, schedule.Status.LastBackupTime)
+		h.checkBacklist(schedule.Namespace, 1, false)
+	}
+
+	v1alpha1.UpdateBackupCondition(&waiting.Status, &v1alpha1.BackupCondition{
+		Type: v1alpha1.BackupComplete, Status: v1.ConditionTrue,
+	})
+	h.updateBackup(waiting)
+	require.NoError(t, manager.Sync(schedule))
+	backups = h.checkBacklist(schedule.Namespace, 2, false)
+	require.NotEqual(t, waiting.Name, schedule.Status.LastBackup)
+	if backups.Items[0].Name == waiting.Name {
+		waiting = backups.Items[1].DeepCopy()
+	} else {
+		waiting = backups.Items[0].DeepCopy()
+	}
+	require.Equal(t, waiting.Name, schedule.Status.LastBackup)
+
+	for _, condition := range []v1alpha1.BackupConditionType{v1alpha1.BackupScheduled, v1alpha1.BackupFailed} {
+		v1alpha1.UpdateBackupCondition(&waiting.Status, &v1alpha1.BackupCondition{
+			Type: condition, Status: v1.ConditionTrue,
+		})
+	}
+	h.updateBackup(waiting)
+	now = now.Add(time.Hour)
+	require.NoError(t, manager.Sync(schedule))
+	require.NotEqual(t, waiting.Name, schedule.Status.LastBackup)
+	h.checkBacklist(schedule.Namespace, 3, false)
+}
+
+func TestDeleteLastBackupJobChecksOwner(t *testing.T) {
+	h := newHelper(t)
+	defer h.close()
+	manager := NewBackupScheduleManager(h.deps).(*backupScheduleManager)
+	jobs := h.deps.KubeClientset.BatchV1().Jobs("ns")
+	for _, name := range []string{"owned", "replaced", "unowned", "replaced-backup"} {
+		t.Run(name, func(t *testing.T) {
+			schedule := &v1alpha1.BackupSchedule{}
+			schedule.Namespace, schedule.Name, schedule.UID = "ns", "schedule", "schedule-uid"
+			schedule.Status.LastBackup = name
+			backup := &v1alpha1.Backup{}
+			backup.Namespace, backup.Name, backup.UID = "ns", name, "last-backup"
+			backup.OwnerReferences = []metav1.OwnerReference{controller.GetBackupScheduleOwnerRef(schedule)}
+			if name == "replaced-backup" {
+				backup.OwnerReferences[0].UID = "other-schedule"
+			}
+			h.createBackup(backup)
+			job := &batchv1.Job{}
+			job.Namespace, job.Name = backup.Namespace, backup.GetBackupJobName()
+			owner := controller.GetBackupOwnerRef(backup)
+			if name == "replaced" {
+				owner.UID = "different-backup"
+			}
+			if name != "unowned" {
+				job.OwnerReferences = []metav1.OwnerReference{owner}
+			}
+			_, err := jobs.Create(context.TODO(), job, metav1.CreateOptions{})
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				_, err := h.deps.JobLister.Jobs(job.Namespace).Get(job.Name)
+				return err == nil
+			}, 10*time.Second, 10*time.Millisecond)
+
+			require.NoError(t, manager.deleteLastBackupJob(schedule))
+			_, err = jobs.Get(context.TODO(), job.Name, metav1.GetOptions{})
+			if name == "owned" {
+				require.True(t, errors.IsNotFound(err))
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestScheduleAfterMissingScheduledCondition(t *testing.T) {
+	h := newHelper(t)
+	defer h.close()
+	manager := NewBackupScheduleManager(h.deps).(*backupScheduleManager)
+	br := &v1alpha1.BRConfig{Cluster: "db"}
+	snapshot := v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeSnapshot, BR: br}
+	steps := func(types ...v1alpha1.BackupConditionType) []v1alpha1.BackupCondition {
+		var conditions []v1alpha1.BackupCondition
+		for _, typ := range types {
+			conditions = append(conditions, v1alpha1.BackupCondition{Type: typ, Status: v1.ConditionTrue})
+		}
+		return conditions
+	}
+	prepare, running, failed := v1alpha1.BackupPrepare, v1alpha1.BackupRunning, v1alpha1.BackupFailed
+	brFailure := steps(v1alpha1.BackupRestart, prepare, running, failed)
+	unconfirmed := steps(prepare, failed)
+	unconfirmed[1].Status = v1.ConditionUnknown
+	for _, tc := range []struct {
+		name       string
+		spec       v1alpha1.BackupSpec
+		conditions []v1alpha1.BackupCondition
+		allow      bool
+	}{
+		{"prepare", snapshot, steps(prepare, failed), true},
+		{"running", snapshot, steps(running, failed), true},
+		{"br-failure", snapshot, brFailure, true},
+		{"legacy", v1alpha1.BackupSpec{BR: br}, steps(prepare, running, failed), true},
+		{"before-job", snapshot, steps(failed), false},
+		{"before-prepare", snapshot, steps(v1alpha1.BackupRestart, failed), false},
+		{"active", snapshot, steps(prepare, running), false},
+		{"retry", snapshot, steps(prepare, running, v1alpha1.BackupRetryTheFailed), false},
+		{"stale-failure", snapshot, steps(prepare, failed, running), false},
+		{"unconfirmed", snapshot, unconfirmed, false},
+		{"log", v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, BR: br}, steps(running, failed), false},
+		{"export", v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeSnapshot}, brFailure, false},
+		{"volume", v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeVolumeSnapshot, BR: br}, brFailure, false},
+		{"unknown", v1alpha1.BackupSpec{Mode: "unknown", BR: br}, brFailure, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backup := &v1alpha1.Backup{Spec: tc.spec}
+			backup.Namespace, backup.Name = "ns", tc.name
+			for _, condition := range tc.conditions {
+				v1alpha1.UpdateBackupCondition(&backup.Status, &condition)
+			}
+			if backup.Spec.Mode == v1alpha1.BackupModeLog {
+				backup.Status.LogSubCommandStatuses = map[v1alpha1.LogSubCommandType]v1alpha1.LogSubCommandStatus{
+					v1alpha1.LogStartCommand: {Phase: v1alpha1.BackupFailed},
+				}
+			}
+			h.createBackup(backup)
+			schedule := &v1alpha1.BackupSchedule{}
+			schedule.Namespace, schedule.Name = backup.Namespace, tc.name
+			schedule.Status.LastBackup = backup.Name
+			singleErr := manager.canPerformNextBackup(schedule)
+
+			// A different schedule in the group must observe the same failure.
+			schedule.Labels = label.NewBackupScheduleGroup(tc.name)
+			h.createBackupSchedule(schedule)
+			peer := schedule.DeepCopy()
+			peer.Name += "-peer"
+			peer.UID = "peer"
+			peer.Status.LastBackup = ""
+			groupErr := manager.canPerformNextBackup(peer)
+			if tc.allow {
+				require.NoError(t, singleErr)
+				require.NoError(t, groupErr)
+			} else {
+				require.True(t, controller.IsRequeueError(singleErr), "single: got %v", singleErr)
+				require.True(t, controller.IsRequeueError(groupErr), "group: got %v", groupErr)
+			}
+		})
+	}
 }
 
 func TestMultiSchedules(t *testing.T) {
@@ -931,4 +1113,79 @@ func getTSOStr(ts int64) string {
 
 func getTSO(ts int64) uint64 {
 	return uint64((ts << 18) * 1000)
+}
+
+func TestScheduleFailureBeforePrepare(t *testing.T) {
+	h := newHelper(t)
+	defer h.close()
+	manager := NewBackupScheduleManager(h.deps).(*backupScheduleManager)
+	now := time.Date(2026, 12, 17, 1, 0, 0, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	for _, name := range []string{"active", "unknown", "foreign-job", "foreign-backup", "failed"} {
+		t.Run(name, func(t *testing.T) {
+			bs := &v1alpha1.BackupSchedule{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: name, UID: "schedule"},
+				Spec: v1alpha1.BackupScheduleSpec{
+					Schedule: "0 * * * *",
+					BackupTemplate: v1alpha1.BackupSpec{
+						Mode: v1alpha1.BackupModeSnapshot, BR: &v1alpha1.BRConfig{Cluster: "db"},
+						From: &v1alpha1.TiDBAccessConfig{Host: "db-tidb"},
+					},
+				},
+			}
+			last := metav1.NewTime(now.Add(-time.Hour))
+			b := buildBackup(bs, last.Time)
+			b.UID = "snapshot"
+			bs.Status.LastBackup, bs.Status.LastBackupTime = b.Name, &last
+			if name == "foreign-backup" {
+				b.OwnerReferences[0].UID = "other-schedule"
+			}
+			v1alpha1.UpdateBackupCondition(&b.Status, &v1alpha1.BackupCondition{Type: v1alpha1.BackupRestart, Status: v1.ConditionTrue})
+			v1alpha1.UpdateBackupCondition(&b.Status, &v1alpha1.BackupCondition{
+				Type: v1alpha1.BackupFailed, Status: v1.ConditionTrue, Reason: "ConnectTidbFailed",
+			})
+			h.createBackup(b)
+			job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+				Name: b.GetBackupJobName(), Namespace: b.Namespace, OwnerReferences: []metav1.OwnerReference{controller.GetBackupOwnerRef(b)},
+			}}
+			job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: v1.ConditionTrue}}
+			switch name {
+			case "active":
+				job.Status = batchv1.JobStatus{Active: 1, Failed: 1}
+			case "unknown":
+				job.Status.Conditions[0].Status = v1.ConditionUnknown
+			case "foreign-job":
+				job.OwnerReferences[0].UID = "other-backup"
+			}
+			jobs := h.deps.KubeClientset.BatchV1().Jobs(b.Namespace)
+			_, err := jobs.Create(context.TODO(), job, metav1.CreateOptions{})
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				_, err := h.deps.JobLister.Jobs(b.Namespace).Get(job.Name)
+				return err == nil
+			}, 10*time.Second, 10*time.Millisecond)
+
+			single := manager.canPerformNextBackup(bs)
+			bs.Labels = label.NewBackupScheduleGroup(name)
+			h.createBackupSchedule(bs)
+			peer := bs.DeepCopy()
+			peer.Name += "-peer"
+			peer.UID = "peer"
+			peer.Status.LastBackup = ""
+			group := manager.canPerformNextBackup(peer)
+			if name != "failed" {
+				require.True(t, controller.IsRequeueError(single))
+				require.True(t, controller.IsRequeueError(group))
+				return
+			}
+			require.NoError(t, single)
+			require.NoError(t, group)
+			// Simulate a failed successor creation after cleanup. Retrying must still work.
+			require.NoError(t, manager.deleteLastBackupJob(bs))
+			_, err = jobs.Get(context.TODO(), job.Name, metav1.GetOptions{})
+			require.NoError(t, err)
+			require.NoError(t, manager.Sync(bs))
+			require.NotEqual(t, b.Name, bs.Status.LastBackup)
+		})
+	}
 }
