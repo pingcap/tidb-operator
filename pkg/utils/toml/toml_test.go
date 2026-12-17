@@ -517,3 +517,56 @@ struct = 'xxx'
 		})
 	}
 }
+
+func TestDeleteOnNil(t *testing.T) {
+	type config struct {
+		Addr  *string `toml:"addr,omitempty" deleteOnNil:"true"`
+		Other *string `toml:"other,omitempty"`
+	}
+	for _, tc := range []struct {
+		name string
+		addr *string
+		want string
+	}{
+		{name: "delete", want: "other = 'keep'\n"},
+		{name: "explicit empty", addr: new(string), want: "addr = ''\nother = 'keep'\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, e := Codec[config]()
+			var cfg config
+			require.NoError(t, d.Decode([]byte("addr = 'old'\nother = 'keep'"), &cfg))
+			cfg.Addr = tc.addr
+			cfg.Other = nil
+			data, err := e.Encode(&cfg)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(data))
+		})
+	}
+}
+
+func TestDeleteOnNilPreservesOtherFields(t *testing.T) {
+	type section struct {
+		Addr *string `toml:"addr,omitempty" deleteOnNil:"true"`
+	}
+	type config struct {
+		Server *section `toml:"server"`
+	}
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{"last key", "[server]\naddr = 'old'", ""},
+		{"unknown key", "[server]\naddr = 'old'\nextra = 1", "[server]\nextra = 1\n"},
+		{"original empty table", "[server]", "[server]\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, e := Codec[config]()
+			var cfg config
+			require.NoError(t, d.Decode([]byte(tc.input), &cfg))
+			require.NotNil(t, cfg.Server)
+			cfg.Server.Addr = nil
+			data, err := e.Encode(&cfg)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(data))
+		})
+	}
+}

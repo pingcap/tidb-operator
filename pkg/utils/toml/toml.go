@@ -95,6 +95,11 @@ func overwrite(obj any, m map[string]any) error {
 		src := structVal.FieldByIndex(fieldType.Index)
 
 		if src.IsZero() {
+			// Only opted-in nil pointers remove keys from the original TOML.
+			// A non-nil pointer can still write an explicit zero value.
+			if src.Kind() == reflect.Pointer && fieldType.Tag.Get("deleteOnNil") == "true" {
+				delete(m, name)
+			}
 			continue
 		}
 
@@ -108,9 +113,16 @@ func overwrite(obj any, m map[string]any) error {
 			continue
 		}
 
+		table, _ := v.(map[string]any)
+		hadFields := len(table) > 0
 		val, err := getField(src, v)
 		if err != nil {
 			return err
+		}
+		// Drop a table only if the recursive overlay removed its last key.
+		if hadFields && len(table) == 0 {
+			delete(m, name)
+			continue
 		}
 		m[name] = val
 	}

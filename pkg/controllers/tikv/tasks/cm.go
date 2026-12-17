@@ -125,28 +125,24 @@ func TaskConfigMap(
 		if err := decoder.Decode([]byte(state.Object().Spec.Config), &cfg); err != nil {
 			return task.Fail().With("tikv config cannot be decoded: %v", err)
 		}
-		if err := cfg.Overlay(state.Cluster(), state.Object(), state.FeatureGates()); err != nil {
+		var ready sets.Set[string]
+		if refs := state.Object().Spec.RemoteWorkers; refs != nil && state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
+			if !state.FeatureGates().Enabled(metav1alpha1.TiKVConfigHotReload) {
+				return task.Fail().With("TiKVWorkerScaleToZero requires TiKVConfigHotReload")
+			}
+			var err error
+			ready, err = availableWorkerGroups(ctx, c, state.Cluster())
+			if err != nil {
+				return task.Fail().With("cannot list TiKV workers: %v", err)
+			}
+		}
+		if err := cfg.Overlay(state.Cluster(), state.Object(), state.FeatureGates(), ready); err != nil {
 			return task.Fail().With("cannot generate tikv config: %v", err)
 		}
 
 		data, err := encoder.Encode(&cfg)
 		if err != nil {
 			return task.Fail().With("tikv config cannot be encoded: %v", err)
-		}
-
-		if refs := state.Object().Spec.RemoteWorkers; refs != nil && state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
-			if !state.FeatureGates().Enabled(metav1alpha1.TiKVConfigHotReload) {
-				return task.Fail().With("TiKVWorkerScaleToZero requires TiKVConfigHotReload")
-			}
-			ready, err := availableWorkerGroups(ctx, c, state.Cluster())
-			if err != nil {
-				return task.Fail().With("cannot list TiKV workers: %v", err)
-			}
-			groups := tikvcfg.ResolveWorkerGroups(refs, state.FeatureGates())
-			data, err = groups.RemoveUnavailableWorkers(data, ready)
-			if err != nil {
-				return task.Fail().With("cannot filter tikv worker addresses: %v", err)
-			}
 		}
 
 		sum := sha256.Sum256(data)
