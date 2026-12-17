@@ -170,6 +170,8 @@ spec:
   #   maxSkew: 1
   #   minDomains: 3
   #   nodeAffinityPolicy: Honor
+  #   whenUnsatisfiable: DoNotSchedule
+  #   nodeTaintsPolicy: Honor
 
   ###########################
   # TiDB Cluster Components #
@@ -358,6 +360,8 @@ spec:
     #   maxSkew: 1
     #   minDomains: 3
     #   nodeAffinityPolicy: Honor
+    #   whenUnsatisfiable: DoNotSchedule
+    #   nodeTaintsPolicy: Honor
 
   tidb:
     ############################
@@ -582,6 +586,8 @@ spec:
     #   maxSkew: 1
     #   minDomains: 3
     #   nodeAffinityPolicy: Honor
+    #   whenUnsatisfiable: DoNotSchedule
+    #   nodeTaintsPolicy: Honor
 
   tikv:
     ############################
@@ -800,6 +806,8 @@ spec:
     #   maxSkew: 1
     #   minDomains: 3
     #   nodeAffinityPolicy: Honor
+    #   whenUnsatisfiable: DoNotSchedule
+    #   nodeTaintsPolicy: Honor
 
   ## Deploy TiDB Binlog of a TiDB cluster
   ## Ref: https://docs.pingcap.com/tidb-in-kubernetes/stable/deploy-tidb-binlog/#deploy-pump
@@ -845,6 +853,8 @@ spec:
   #     maxSkew: 1
   #     minDomains: 3
   #     nodeAffinityPolicy: Honor
+  #     whenUnsatisfiable: DoNotSchedule
+  #     nodeTaintsPolicy: Honor
 
   ## TiCDC is a tool for replicating the incremental data of TiDB
   ## Ref: https://docs.pingcap.com/tidb-in-kubernetes/stable/deploy-ticdc/
@@ -891,6 +901,8 @@ spec:
   #     maxSkew: 1
   #     minDomains: 3
   #     nodeAffinityPolicy: Honor
+  #     whenUnsatisfiable: DoNotSchedule
+  #     nodeTaintsPolicy: Honor
 
   ## TiFlash is the columnar storage extension of TiKV
   ## Ref: https://docs.pingcap.com/tidb-in-kubernetes/stable/deploy-tiflash/
@@ -980,3 +992,5 @@ spec:
   #     maxSkew: 1
   #     minDomains: 3
   #     nodeAffinityPolicy: Honor
+  #     whenUnsatisfiable: DoNotSchedule
+  #     nodeTaintsPolicy: Honor
