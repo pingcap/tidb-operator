@@ -509,6 +509,51 @@ func TestGetBackupDataPath(t *testing.T) {
 			name: "gcs://host",
 		},
 		{
+			// A Restore that names its storage by bucket and prefix, the way a Backup
+			// writes it through GetStoragePath, must not collapse to "s3://".
+			provider: v1alpha1.StorageProvider{
+				S3: &v1alpha1.S3StorageProvider{
+					Bucket: "tidb-backup",
+					Prefix: "prod-cluster-backup/2026-10-24t18-00-20",
+				},
+			},
+			name: "s3://tidb-backup/prod-cluster-backup/2026-10-24t18-00-20",
+		},
+		{
+			provider: v1alpha1.StorageProvider{
+				S3: &v1alpha1.S3StorageProvider{
+					Bucket: "tidb-backup",
+				},
+			},
+			name: "s3://tidb-backup",
+		},
+		{
+			provider: v1alpha1.StorageProvider{
+				Gcs: &v1alpha1.GcsStorageProvider{
+					Bucket: "tidb-backup",
+					Prefix: "prod-cluster-backup",
+				},
+			},
+			name: "gcs://tidb-backup/prod-cluster-backup",
+		},
+		{
+			// An explicit path still wins, so existing Restores keep their behaviour.
+			provider: v1alpha1.StorageProvider{
+				S3: &v1alpha1.S3StorageProvider{
+					Path:   "s3://explicit-bucket/explicit-prefix",
+					Bucket: "tidb-backup",
+					Prefix: "prod-cluster-backup",
+				},
+			},
+			name: "s3://explicit-bucket/explicit-prefix",
+		},
+		{
+			provider: v1alpha1.StorageProvider{
+				S3: &v1alpha1.S3StorageProvider{},
+			},
+			name: "",
+		},
+		{
 			provider: v1alpha1.StorageProvider{},
 			name:     "",
 		},
