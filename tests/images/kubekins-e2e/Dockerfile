@@ -54,7 +54,7 @@ RUN echo 'DOCKER_OPTS="${DOCKER_OPTS} --data-root=/docker-graph"' | \
 RUN mkdir /docker-graph
 
 # configure dockerd to use mirror.gcr.io
-ARG DOCKER_REGISTRY_MIRROR_URL=https://registry-mirror.pingcap.net
+ARG DOCKER_REGISTRY_MIRROR_URL=https://mirror.gcr.io
 RUN echo "DOCKER_OPTS=\"\${DOCKER_OPTS} --registry-mirror=${DOCKER_REGISTRY_MIRROR_URL}\"" | \
     tee --append /etc/default/docker
 
