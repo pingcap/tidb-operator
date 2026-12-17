@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/mitchellh/mapstructure"
@@ -88,16 +89,13 @@ func overwrite(obj any, m map[string]any) error {
 
 		tag := fieldType.Tag.Get("toml")
 		parts := strings.Split(tag, ",")
-		name := fieldType.Name
-		if len(parts) != 0 {
-			name = parts[0]
-		}
+		name, options := parts[0], parts[1:]
 		src := structVal.FieldByIndex(fieldType.Index)
 
 		if src.IsZero() {
 			// Only opted-in nil pointers remove keys from the original TOML.
 			// A non-nil pointer can still write an explicit zero value.
-			if src.Kind() == reflect.Pointer && fieldType.Tag.Get("deleteOnNil") == "true" {
+			if src.Kind() == reflect.Pointer && slices.Contains(options, "deleteOnNil") {
 				delete(m, name)
 			}
 			continue
