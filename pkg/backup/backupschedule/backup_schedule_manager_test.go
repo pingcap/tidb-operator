@@ -258,6 +258,7 @@ func TestScheduleAfterMissingScheduledCondition(t *testing.T) {
 			h.createBackupSchedule(schedule)
 			peer := schedule.DeepCopy()
 			peer.Name += "-peer"
+			peer.UID = "peer"
 			peer.Status.LastBackup = ""
 			groupErr := manager.canPerformNextBackup(peer)
 			if tc.allow {
@@ -1107,4 +1108,79 @@ func TestScheduleWaitsForSameBackupAcrossCronTicks(t *testing.T) {
 	require.NoError(t, manager.Sync(schedule))
 	require.NotEqual(t, failed.Name, schedule.Status.LastBackup)
 	h.checkBacklist(schedule.Namespace, 3, false)
+}
+
+func TestScheduleFailureBeforePrepare(t *testing.T) {
+	h := newHelper(t)
+	defer h.close()
+	manager := NewBackupScheduleManager(h.deps).(*backupScheduleManager)
+	now := time.Date(2026, 12, 17, 1, 0, 0, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	for _, name := range []string{"active", "unknown", "foreign-job", "foreign-backup", "failed"} {
+		t.Run(name, func(t *testing.T) {
+			bs := &v1alpha1.BackupSchedule{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: name, UID: "schedule"},
+				Spec: v1alpha1.BackupScheduleSpec{
+					Schedule: "0 * * * *",
+					BackupTemplate: v1alpha1.BackupSpec{
+						Mode: v1alpha1.BackupModeSnapshot, BR: &v1alpha1.BRConfig{Cluster: "db"},
+						From: &v1alpha1.TiDBAccessConfig{Host: "db-tidb"},
+					},
+				},
+			}
+			last := metav1.NewTime(now.Add(-time.Hour))
+			b := buildBackup(bs, last.Time)
+			b.UID = "snapshot"
+			bs.Status.LastBackup, bs.Status.LastBackupTime = b.Name, &last
+			if name == "foreign-backup" {
+				b.OwnerReferences[0].UID = "other-schedule"
+			}
+			v1alpha1.UpdateBackupCondition(&b.Status, &v1alpha1.BackupCondition{Type: v1alpha1.BackupRestart, Status: v1.ConditionTrue})
+			v1alpha1.UpdateBackupCondition(&b.Status, &v1alpha1.BackupCondition{
+				Type: v1alpha1.BackupFailed, Status: v1.ConditionTrue, Reason: "ConnectTidbFailed",
+			})
+			h.createBackup(b)
+			job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+				Name: b.GetBackupJobName(), Namespace: b.Namespace, OwnerReferences: []metav1.OwnerReference{controller.GetBackupOwnerRef(b)},
+			}}
+			job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: v1.ConditionTrue}}
+			switch name {
+			case "active":
+				job.Status = batchv1.JobStatus{Active: 1, Failed: 1}
+			case "unknown":
+				job.Status.Conditions[0].Status = v1.ConditionUnknown
+			case "foreign-job":
+				job.OwnerReferences[0].UID = "other-backup"
+			}
+			jobs := h.deps.KubeClientset.BatchV1().Jobs(b.Namespace)
+			_, err := jobs.Create(context.TODO(), job, metav1.CreateOptions{})
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				_, err := h.deps.JobLister.Jobs(b.Namespace).Get(job.Name)
+				return err == nil
+			}, 10*time.Second, 10*time.Millisecond)
+
+			single := manager.canPerformNextBackup(bs)
+			bs.Labels = label.NewBackupScheduleGroup(name)
+			h.createBackupSchedule(bs)
+			peer := bs.DeepCopy()
+			peer.Name += "-peer"
+			peer.UID = "peer"
+			peer.Status.LastBackup = ""
+			group := manager.canPerformNextBackup(peer)
+			if name != "failed" {
+				require.True(t, controller.IsRequeueError(single))
+				require.True(t, controller.IsRequeueError(group))
+				return
+			}
+			require.NoError(t, single)
+			require.NoError(t, group)
+			// Simulate a failed successor creation after cleanup. Retrying must still work.
+			require.NoError(t, manager.deleteLastBackupJob(bs))
+			_, err = jobs.Get(context.TODO(), job.Name, metav1.GetOptions{})
+			require.NoError(t, err)
+			require.NoError(t, manager.Sync(bs))
+			require.NotEqual(t, b.Name, bs.Status.LastBackup)
+		})
+	}
 }
