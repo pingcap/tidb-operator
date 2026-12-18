@@ -48,7 +48,7 @@ A user maintains a single-node TiCDC cluster (`spec.ticdc.replicas: 1` with no e
 - **Drain API returns `HTTP 202 Accepted` across all TiCDC versions**: Both `tiflow` and `ticdc` return `202 Accepted` from `PUT /api/v1/captures/drain`. Accept both `http.StatusOK` (`200`) and `http.StatusAccepted` (`202`), decode JSON `{"current_table_count": ...}` into a `*int`, and fail/requeue if the field is missing, `null`, or negative.
 - **Transient single-capture response during multi-replica rollout**: A newly restarted peer pod can pass `/status` readiness before the owner's coordinator node manager finishes syncing etcd members, causing `GET /api/v1/captures` to briefly return a single capture. Guard the `len(captures) == 1` skip with `expectsMultipleCaptures(tc)` (`TiCDCDeployDesiredReplicas() > 1`, `len(tc.Status.TiCDC.Captures) > 1`, or `StatefulSet.Replicas > 1`) so multi-replica clusters retry instead of skipping drain.
 - **Transient `500`, `503`, or empty responses immediately after owner resignation**: Forwarded requests to a newly elected owner may fail with `500` (for example, temporary DNS propagation delays in Kubernetes) or `503` while bootstrapping. Never interpret HTTP errors or empty capture arrays (`200 []`) as a single-node cluster; return an error or `retry = true` to requeue, bounded by `gracefulShutdownTimeout`.
-- **Resigning the wrong pod after ownership transfer**: Retargeting `POST /api/v1/owner/resign` to a newly discovered owner would resign the replacement pod. Always send `/api/v1/owner/resign` directly to the pod URL of the target `ordinal`.
+- **Stale captures view and narrow resign race across ownership transfer**: If `/status` already reports a different owner from `captures`, or ownership changes right before `POST /api/v1/owner/resign` arrives, issuing resign blindly can disrupt the replacement owner because TiCDC's `/api/v1/owner/resign` endpoint forwards to the active owner without an expected owner ID check. Before posting resign, `DrainCapture` verifies that the discovered owner URL matches the target pod URL (`baseURL == targetURL`) and retries otherwise; the remaining sub-request TOCTOU window is narrow and self-heals on subsequent reconciliations (eliminating it completely requires a server-side expected-owner-ID check on `/api/v1/owner/resign`).
 
 ## Design Details
 
@@ -64,7 +64,7 @@ TiDB Operator interacts with four TiCDC HTTP endpoints:
    - `404 Not Found`: API unsupported; returns `captures = nil, retry = false, err = nil` so callers skip graceful maintenance.
    - `503 Service Unavailable` or `200 OK` with empty list `[]`: transient unavailability; returns `retry = true`.
    - `500 Internal Server Error`, `400 Bad Request`, invalid JSON, or missing capture identity: returns an error so the controller requeues with backoff.
-3. **`POST /api/v1/owner/resign`** (forwarded to owner/coordinator, addressed to the target pod):
+3. **`POST /api/v1/owner/resign`** (protected by owner/coordinator forwarding middleware in both `tiflow` and `ticdc`):
    - Response: `202 Accepted` across `tiflow` and `ticdc` (`200 OK` also accepted). Returns `retry = true` to confirm ownership transfer in a subsequent reconciliation.
    - `404 Not Found`: skips graceful maintenance (`retry = false, err = nil`).
    - `503 Service Unavailable`: retries (`retry = true, err = nil`). Other HTTP status codes return an error.
@@ -121,7 +121,7 @@ In `ticdcUpgrader.Upgrade` (`pkg/manager/member/ticdc_upgrader.go`):
    - Fetch `captures` once via `GET <ownerURL>/api/v1/captures`. Return requeue on `retry == true` or error; return `0, false, nil` when `len(captures) == 0` (`404` unsupported).
    - If `len(captures) == 1`: return `0, true, nil` when `expectsMultipleCaptures(tc)` is `true`, otherwise `0, false, nil` (true single-node cluster).
    - Look up `this` (target `ordinal`) and `owner` in `captures`. If either is missing, return an error.
-   - If `owner.ID == this.ID`, send `POST <targetPodURL>/api/v1/owner/resign` and return `0, true, nil` (or `0, false, nil` on `404`) so the next reconciliation confirms the new owner before draining.
+   - If `owner.ID == this.ID`: verify `baseURL == targetURL` (where `targetURL := c.getBaseURL(tc, ordinal)`), returning `0, true, nil` if `/status` already points to a different owner. Otherwise send `POST <targetPodURL>/api/v1/owner/resign` and return `0, true, nil` (or `0, false, nil` on `404`) so the next reconciliation confirms the new owner before draining. Note that because TiCDC forwards `/api/v1/owner/resign` without an owner ID precondition, a narrow TOCTOU transfer between `getCaptures` and the POST can resign the new owner and self-heal on subsequent reconciliations.
    - Otherwise, send `PUT <ownerURL>/api/v1/captures/drain` with `{"capture_id": this.ID}`, accepting `200` and `202`, and return `*resp.CurrentTableCount, false, nil`.
 3. Requeue with `controller.RequeueErrorf` whenever `DrainCapture` returns `retry == true` or `tableCount != 0`; proceed once `tableCount == 0` and `retry == false`.
 

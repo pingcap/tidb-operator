@@ -95,6 +95,42 @@ func testTiCDCMaintenanceOwnerRouting(t *testing.T, otherStatusFails bool) {
 	}
 }
 
+func TestTiCDCResignSkippedOnOwnerViewDrift(t *testing.T) {
+	tc := getTidbCluster()
+	cdc := defaultTiCDCControl{}
+	a := getCaptureAdvertiseAddressPrefix(tc, 1)
+	b := getCaptureAdvertiseAddressPrefix(tc, 0)
+	tc.Status.TiCDC.Captures = map[string]v1alpha1.TiCDCCapture{
+		TiCDCMemberName(tc.Name) + "-0": {ID: "b", Ready: true, IsOwner: true},
+		TiCDCMemberName(tc.Name) + "-1": {ID: "a", Ready: true},
+	}
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
+		body := ""
+		switch r.URL.Path {
+		case "/status":
+			body = fmt.Sprintf(`{"id":%q,"is_owner":%t}`, r.URL.Hostname(), r.URL.Hostname() == a)
+		case "/api/v1/captures":
+			if r.URL.Hostname() != a {
+				t.Errorf("captures query sent to %s, want discovered owner %s", r.URL.Hostname(), a)
+			}
+			// Stale captures view still reports target Pod b as owner.
+			payload, _ := json.Marshal([]captureInfo{
+				{ID: "a", AdvertiseAddr: a + ":8301", IsOwner: false},
+				{ID: "b", AdvertiseAddr: b + ":8301", IsOwner: true},
+			})
+			body = string(payload)
+		default:
+			t.Errorf("must retry instead of sending %s on drifted owner view", r.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})
+	if count, retry, err := cdc.DrainCapture(tc, 0); err != nil || !retry || count != 0 {
+		t.Fatalf("expected retry on drifted owner view, got count=%d retry=%v err=%v", count, retry, err)
+	}
+}
+
 func TestTiCDCOwnerDiscoveryFailure(t *testing.T) {
 	for _, mode := range []string{"no owner", "two owners", "owner DNS failure"} {
 		t.Run(mode, func(t *testing.T) {

@@ -135,10 +135,17 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 	}
 
 	if owner.ID == this.ID {
-		// Keep resign addressed to the Pod being maintained. Retargeting this
-		// request to a newly discovered owner would resign the replacement.
-		resignURL := c.getBaseURL(tc, ordinal) + "/api/v1/owner/resign"
-		res, err := httpClient.Post(resignURL, "", nil)
+		targetURL := c.getBaseURL(tc, ordinal)
+		if baseURL != targetURL {
+			klog.Infof("ticdc control: discovered owner %s differs from target %s, retry drain capture", baseURL, targetURL)
+			return 0, true, nil
+		}
+		// TiCDC's /api/v1/owner/resign endpoint uses owner-forwarding middleware
+		// without an expected owner ID check, so addressing targetURL reduces
+		// unnecessary hops yet cannot eliminate the narrow TOCTOU window if
+		// ownership changes right before POST arrives; subsequent reconciles
+		// self-heal by observing the new owner.
+		res, err := httpClient.Post(targetURL+"/api/v1/owner/resign", "", nil)
 		if err != nil {
 			return 0, false, fmt.Errorf("ticdc resign owner failed, request error: %v", err)
 		}
