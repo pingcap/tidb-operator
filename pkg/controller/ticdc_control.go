@@ -22,9 +22,7 @@ import (
 	"strings"
 
 	"github.com/pingcap/tidb-operator/pkg/apis/pingcap/v1alpha1"
-	"github.com/pingcap/tidb-operator/pkg/util"
 	httputil "github.com/pingcap/tidb-operator/pkg/util/http"
-	"k8s.io/apimachinery/pkg/util/sets"
 	corelisterv1 "k8s.io/client-go/listers/core/v1"
 	"k8s.io/klog/v2"
 )
@@ -77,10 +75,7 @@ func (c *defaultTiCDCControl) GetStatus(tc *v1alpha1.TidbCluster, ordinal int32)
 		return nil, err
 	}
 
-	return getStatus(httpClient, c.getBaseURL(tc, ordinal))
-}
-
-func getStatus(httpClient *http.Client, baseURL string) (*CaptureStatus, error) {
+	baseURL := c.getBaseURL(tc, ordinal)
 	url := fmt.Sprintf("%s/status", baseURL)
 	body, err := getBodyOK(httpClient, url)
 	if err != nil {
@@ -99,10 +94,7 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 		return 0, false, err
 	}
 
-	baseURL, err := c.getOwnerURL(httpClient, tc, ordinal)
-	if err != nil {
-		return 0, false, err
-	}
+	baseURL := c.getBaseURL(tc, ordinal)
 	captures, retry, err := getCaptures(httpClient, baseURL)
 	if err != nil {
 		klog.Warningf("ticdc control: drain capture is failed, error: %v", err)
@@ -135,17 +127,12 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 	}
 
 	if owner.ID == this.ID {
-		targetURL := c.getBaseURL(tc, ordinal)
-		if baseURL != targetURL {
-			klog.Infof("ticdc control: discovered owner %s differs from target %s, retry drain capture", baseURL, targetURL)
-			return 0, true, nil
-		}
 		// TiCDC's /api/v1/owner/resign endpoint uses owner-forwarding middleware
-		// without an expected owner ID check, so addressing targetURL reduces
+		// without an expected owner ID check, so addressing baseURL reduces
 		// unnecessary hops yet cannot eliminate the narrow TOCTOU window if
 		// ownership changes right before POST arrives; subsequent reconciles
 		// self-heal by observing the new owner.
-		res, err := httpClient.Post(targetURL+"/api/v1/owner/resign", "", nil)
+		res, err := httpClient.Post(baseURL+"/api/v1/owner/resign", "", nil)
 		if err != nil {
 			return 0, false, fmt.Errorf("ticdc resign owner failed, request error: %v", err)
 		}
@@ -216,41 +203,6 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 func expectsMultipleCaptures(tc *v1alpha1.TidbCluster) bool {
 	return tc.TiCDCDeployDesiredReplicas() > 1 || len(tc.Status.TiCDC.Captures) > 1 ||
 		(tc.Status.TiCDC.StatefulSet != nil && tc.Status.TiCDC.StatefulSet.Replicas > 1)
-}
-
-// getOwnerURL refreshes local status rather than relying on the cached owner
-// flag, which can be stale immediately after resign. Queries to /status do not
-// require coordinator forwarding. Each reconciliation makes a bounded pass.
-func (c *defaultTiCDCControl) getOwnerURL(httpClient *http.Client, tc *v1alpha1.TidbCluster, ordinal int32) (string, error) {
-	ordinals := sets.NewInt32(ordinal)
-	for podName := range tc.Status.TiCDC.Captures {
-		id, err := util.GetOrdinalFromPodName(podName)
-		if err != nil {
-			return "", err
-		}
-		ordinals.Insert(id)
-	}
-	var ownerURL string
-	var statusErr error
-	for _, id := range ordinals.List() {
-		url := c.getBaseURL(tc, id)
-		status, err := getStatus(httpClient, url)
-		if err != nil {
-			statusErr = err
-			continue
-		}
-		if !status.IsOwner || status.ID == "" {
-			continue
-		}
-		if ownerURL != "" && ownerURL != url {
-			return "", fmt.Errorf("ticdc owner changed during discovery, retry")
-		}
-		ownerURL = url
-	}
-	if ownerURL == "" {
-		return "", fmt.Errorf("ticdc owner not found, last status error: %v", statusErr)
-	}
-	return ownerURL, nil
 }
 
 func (c *defaultTiCDCControl) getBaseURL(tc *v1alpha1.TidbCluster, ordinal int32) string {

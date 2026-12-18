@@ -31,133 +31,137 @@ type ticdcRoundTripper func(*http.Request) (*http.Response, error)
 
 func (f ticdcRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestTiCDCMaintenanceOwnerRouting(t *testing.T) {
-	for _, otherStatusFails := range []bool{false, true} {
-		t.Run(fmt.Sprintf("non-owner status fails=%t", otherStatusFails), func(t *testing.T) {
-			testTiCDCMaintenanceOwnerRouting(t, otherStatusFails)
-		})
-	}
-}
-
-func testTiCDCMaintenanceOwnerRouting(t *testing.T, otherStatusFails bool) {
-	tc := getTidbCluster()
-	cdc := defaultTiCDCControl{}
-	a := getCaptureAdvertiseAddressPrefix(tc, 1)
-	b := getCaptureAdvertiseAddressPrefix(tc, 0)
-	// The cached owner is b, but b has already resigned to a.
-	tc.Status.TiCDC.Captures = map[string]v1alpha1.TiCDCCapture{
-		TiCDCMemberName(tc.Name) + "-0": {ID: "b", Ready: true, IsOwner: true},
-		TiCDCMemberName(tc.Name) + "-1": {ID: "a", Ready: true},
-	}
-	original := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = original })
-	var queries, drains int
-	http.DefaultTransport = ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
-		body := ""
-		switch r.URL.Path {
-		case "/status":
-			if otherStatusFails && r.URL.Hostname() == b {
-				return nil, fmt.Errorf("lookup %s: no such host", b)
-			}
-			body = fmt.Sprintf(`{"id":%q,"is_owner":%t}`, r.URL.Hostname(), r.URL.Hostname() == a)
-		case "/api/v1/captures":
-			queries++
-			if r.URL.Hostname() != a {
-				t.Errorf("captures query sent to %s, want new owner %s", r.URL.Hostname(), a)
-			}
-			payload, _ := json.Marshal([]captureInfo{
-				// The response address must not override the discovered owner Pod URL.
-				{ID: "a", AdvertiseAddr: "unreachable.invalid:8301", IsOwner: true},
-				{ID: "b", AdvertiseAddr: b + ":8301"},
-			})
-			body = string(payload)
-		case "/api/v1/captures/drain":
-			drains++
-			if r.URL.Hostname() != a {
-				t.Errorf("drain sent to %s, want new owner %s", r.URL.Hostname(), a)
-			}
-			var payload drainCaptureRequest
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.CaptureID != "b" {
-				t.Errorf("drain must target b: %+v, %v", payload, err)
-			}
-			body = `{"current_table_count":0}`
-			return &http.Response{StatusCode: http.StatusAccepted, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
-		default:
-			t.Errorf("unexpected request, must not resign new owner: %s", r.URL.Path)
+func TestTiCDCMaintenanceTargetPodForwarding(t *testing.T) {
+	t.Run("single-cluster non-owner drain via target pod", func(t *testing.T) {
+		tc := getTidbCluster()
+		cdc := defaultTiCDCControl{}
+		b := getCaptureAdvertiseAddressPrefix(tc, 0)
+		// Stale cached owner on target b must not prevent draining via target pod forwarding.
+		tc.Status.TiCDC.Captures = map[string]v1alpha1.TiCDCCapture{
+			TiCDCMemberName(tc.Name) + "-0": {ID: "b", Ready: true, IsOwner: true},
+			TiCDCMemberName(tc.Name) + "-1": {ID: "a", Ready: true},
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
-	})
-	if count, retry, err := cdc.DrainCapture(tc, 0); err != nil || retry || count != 0 {
-		t.Fatalf("drain failed: %d, %v, %v", count, retry, err)
-	}
-	if queries != 1 || drains != 1 {
-		t.Fatalf("unexpected maintenance requests: queries=%d drains=%d", queries, drains)
-	}
-}
-
-func TestTiCDCResignSkippedOnOwnerViewDrift(t *testing.T) {
-	tc := getTidbCluster()
-	cdc := defaultTiCDCControl{}
-	a := getCaptureAdvertiseAddressPrefix(tc, 1)
-	b := getCaptureAdvertiseAddressPrefix(tc, 0)
-	tc.Status.TiCDC.Captures = map[string]v1alpha1.TiCDCCapture{
-		TiCDCMemberName(tc.Name) + "-0": {ID: "b", Ready: true, IsOwner: true},
-		TiCDCMemberName(tc.Name) + "-1": {ID: "a", Ready: true},
-	}
-	original := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = original })
-	http.DefaultTransport = ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
-		body := ""
-		switch r.URL.Path {
-		case "/status":
-			body = fmt.Sprintf(`{"id":%q,"is_owner":%t}`, r.URL.Hostname(), r.URL.Hostname() == a)
-		case "/api/v1/captures":
-			if r.URL.Hostname() != a {
-				t.Errorf("captures query sent to %s, want discovered owner %s", r.URL.Hostname(), a)
+		original := http.DefaultTransport
+		t.Cleanup(func() { http.DefaultTransport = original })
+		var queries, drains int
+		http.DefaultTransport = ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Hostname() != b {
+				t.Fatalf("maintenance request sent to %s, want target pod %s", r.URL.Hostname(), b)
 			}
-			// Stale captures view still reports target Pod b as owner.
-			payload, _ := json.Marshal([]captureInfo{
-				{ID: "a", AdvertiseAddr: a + ":8301", IsOwner: false},
-				{ID: "b", AdvertiseAddr: b + ":8301", IsOwner: true},
-			})
-			body = string(payload)
-		default:
-			t.Errorf("must retry instead of sending %s on drifted owner view", r.URL.Path)
-		}
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
-	})
-	if count, retry, err := cdc.DrainCapture(tc, 0); err != nil || !retry || count != 0 {
-		t.Fatalf("expected retry on drifted owner view, got count=%d retry=%v err=%v", count, retry, err)
-	}
-}
-
-func TestTiCDCOwnerDiscoveryFailure(t *testing.T) {
-	for _, mode := range []string{"no owner", "two owners", "owner DNS failure"} {
-		t.Run(mode, func(t *testing.T) {
-			tc := getTidbCluster()
-			cdc := defaultTiCDCControl{}
-			a := getCaptureAdvertiseAddressPrefix(tc, 1)
-			tc.Status.TiCDC.Captures = map[string]v1alpha1.TiCDCCapture{
-				TiCDCMemberName(tc.Name) + "-0": {ID: "b", Ready: true, IsOwner: true},
-				TiCDCMemberName(tc.Name) + "-1": {ID: "a", Ready: true},
-			}
-			original := http.DefaultTransport
-			t.Cleanup(func() { http.DefaultTransport = original })
-			http.DefaultTransport = ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
-				if r.URL.Path != "/status" {
-					t.Fatalf("must wait for owner discovery before maintenance: %s", r.URL.Path)
+			code, body := http.StatusOK, ""
+			switch r.URL.Path {
+			case "/api/v1/captures":
+				queries++
+				payload, _ := json.Marshal([]captureInfo{
+					{ID: "a", AdvertiseAddr: "unreachable.invalid:8301", IsOwner: true},
+					{ID: "b", AdvertiseAddr: b + ":8301"},
+				})
+				body = string(payload)
+			case "/api/v1/captures/drain":
+				drains++
+				var payload drainCaptureRequest
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.CaptureID != "b" {
+					t.Errorf("drain must target b: %+v, %v", payload, err)
 				}
-				if mode == "owner DNS failure" && r.URL.Hostname() == a {
-					return nil, fmt.Errorf("lookup %s: no such host", a)
-				}
-				body := fmt.Sprintf(`{"id":%q,"is_owner":%t}`, r.URL.Hostname(), mode == "two owners")
-				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
-			})
-			if _, retry, err := cdc.DrainCapture(tc, 0); err == nil && !retry {
-				t.Fatal("must retry drain")
+				code, body = http.StatusAccepted, `{"current_table_count":0}`
+			default:
+				t.Errorf("unexpected request %s %s", r.URL.Hostname(), r.URL.Path)
 			}
+			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 		})
-	}
+		if count, retry, err := cdc.DrainCapture(tc, 0); err != nil || retry || count != 0 {
+			t.Fatalf("drain failed: %d, %v, %v", count, retry, err)
+		}
+		if queries != 1 || drains != 1 {
+			t.Fatalf("unexpected maintenance requests: queries=%d drains=%d", queries, drains)
+		}
+	})
+
+	t.Run("across-k8s non-owner drain via local target pod", func(t *testing.T) {
+		tc := getTidbClusterWithClusterDomain("cluster.2")
+		tc.Spec.TiCDC = &v1alpha1.TiCDCSpec{Replicas: 1}
+		cdc := defaultTiCDCControl{}
+		localTarget := getCaptureAdvertiseAddressPrefix(tc, 0)
+		remoteOwner := "remote-ticdc-0.remote-ticdc-peer.default.svc.cluster.1"
+		// Across-k8s status only tracks local pods; the real owner is in cluster.1.
+		tc.Status.TiCDC.Captures = map[string]v1alpha1.TiCDCCapture{
+			TiCDCMemberName(tc.Name) + "-0": {ID: "b", Ready: true},
+		}
+		original := http.DefaultTransport
+		t.Cleanup(func() { http.DefaultTransport = original })
+		var queries, drains int
+		http.DefaultTransport = ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Hostname() != localTarget {
+				t.Fatalf("request sent to %s, want local target pod %s", r.URL.Hostname(), localTarget)
+			}
+			code, body := http.StatusOK, ""
+			switch r.URL.Path {
+			case "/api/v1/captures":
+				queries++
+				payload, _ := json.Marshal([]captureInfo{
+					{ID: "remote-a", AdvertiseAddr: remoteOwner + ":8301", IsOwner: true},
+					{ID: "b", AdvertiseAddr: localTarget + ":8301"},
+				})
+				body = string(payload)
+			case "/api/v1/captures/drain":
+				drains++
+				var payload drainCaptureRequest
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.CaptureID != "b" {
+					t.Errorf("drain must target b: %+v, %v", payload, err)
+				}
+				code, body = http.StatusAccepted, `{"current_table_count":2}`
+			default:
+				t.Errorf("unexpected request %s %s", r.URL.Hostname(), r.URL.Path)
+			}
+			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		})
+		if count, retry, err := cdc.DrainCapture(tc, 0); err != nil || retry || count != 2 {
+			t.Fatalf("across-k8s drain failed: count=%d retry=%v err=%v", count, retry, err)
+		}
+		if queries != 1 || drains != 1 {
+			t.Fatalf("unexpected across-k8s requests: queries=%d drains=%d", queries, drains)
+		}
+	})
+
+	t.Run("owner pod resigns via target pod", func(t *testing.T) {
+		tc := getTidbCluster()
+		cdc := defaultTiCDCControl{}
+		a := getCaptureAdvertiseAddressPrefix(tc, 1)
+		b := getCaptureAdvertiseAddressPrefix(tc, 0)
+		original := http.DefaultTransport
+		t.Cleanup(func() { http.DefaultTransport = original })
+		var queries, resigns int
+		http.DefaultTransport = ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Hostname() != b {
+				t.Fatalf("request sent to %s, want target pod %s", r.URL.Hostname(), b)
+			}
+			code, body := http.StatusOK, ""
+			switch r.URL.Path {
+			case "/api/v1/captures":
+				queries++
+				payload, _ := json.Marshal([]captureInfo{
+					{ID: "a", AdvertiseAddr: a + ":8301"},
+					{ID: "b", AdvertiseAddr: b + ":8301", IsOwner: true},
+				})
+				body = string(payload)
+			case "/api/v1/owner/resign":
+				if r.Method != http.MethodPost {
+					t.Errorf("resign method = %s, want POST", r.Method)
+				}
+				resigns++
+				code = http.StatusAccepted
+			default:
+				t.Errorf("unexpected request %s %s", r.URL.Hostname(), r.URL.Path)
+			}
+			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		})
+		if count, retry, err := cdc.DrainCapture(tc, 0); err != nil || !retry || count != 0 {
+			t.Fatalf("expected retry after resign, got count=%d retry=%v err=%v", count, retry, err)
+		}
+		if queries != 1 || resigns != 1 {
+			t.Fatalf("unexpected resign requests: queries=%d resigns=%d", queries, resigns)
+		}
+	})
 }
 
 func TestTiCDCGetCapturesHTTPStatusHandling(t *testing.T) {
@@ -181,8 +185,6 @@ func TestTiCDCSingleCaptureSkipsMaintenance(t *testing.T) {
 		tc.Spec.TiCDC = &v1alpha1.TiCDCSpec{Replicas: 1}
 		svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
-			case "/status":
-				fmt.Fprint(w, `{"id":"b","is_owner":true}`)
 			case "/api/v1/captures":
 				json.NewEncoder(w).Encode([]captureInfo{{ID: "b", AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 0), IsOwner: true}})
 			default:
@@ -210,8 +212,6 @@ func TestTiCDCSingleCaptureSkipsMaintenance(t *testing.T) {
 			}
 			svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/status":
-					fmt.Fprint(w, `{"id":"b","is_owner":true}`)
 				case "/api/v1/captures":
 					json.NewEncoder(w).Encode([]captureInfo{{ID: "b", AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 0), IsOwner: true}})
 				default:
@@ -272,8 +272,6 @@ func TestTiCDCDrainInvalidResponse(t *testing.T) {
 			tc := getTidbCluster()
 			svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/status":
-					fmt.Fprint(w, `{"id":"owner","is_owner":true}`)
 				case "/api/v1/captures":
 					json.NewEncoder(w).Encode([]captureInfo{
 						{ID: "target", AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1)},
@@ -333,9 +331,6 @@ func TestTiCDCControllerDrainCaptureMultiClusters(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"id":"owner","is_owner":true}`)
-	})
 	svr := httptest.NewServer(mux)
 	for p, h := range handlers {
 		mux.HandleFunc(p, h)
@@ -675,9 +670,6 @@ func TestTiCDCControllerDrainCapture(t *testing.T) {
 
 	for _, c := range cases {
 		mux := http.NewServeMux()
-		mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprint(w, `{"id":"owner","is_owner":true}`)
-		})
 		svr := httptest.NewServer(mux)
 		for p, h := range c.handlers {
 			mux.HandleFunc(p, h)

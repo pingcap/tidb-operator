@@ -121,7 +121,7 @@ func TestTiCDCUpgradeCaptureQueryFailure(t *testing.T) {
 	}
 	oldSet := newStatefulSetForTiCDCUpgrader()
 	mngerutils.SetStatefulSetLastAppliedConfigAnnotation(oldSet)
-	owner := "upgrader-ticdc-1.upgrader-ticdc-peer.default"
+	target := "upgrader-ticdc-0.upgrader-ticdc-peer.default"
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
 	queries, drains := 0, 0
@@ -130,9 +130,10 @@ func TestTiCDCUpgradeCaptureQueryFailure(t *testing.T) {
 		code, body := http.StatusOK, ""
 		switch r.URL.Path {
 		case "/status":
-			body = fmt.Sprintf(`{"id":%q,"version":%q,"is_owner":%t}`, r.URL.Hostname(), version, r.URL.Hostname() == owner)
+			g.Expect(r.URL.Hostname()).To(Equal(target))
+			body = fmt.Sprintf(`{"id":"b","version":%q,"is_owner":false}`, version)
 		case "/api/v1/captures":
-			g.Expect(r.URL.Hostname()).To(Equal(owner))
+			g.Expect(r.URL.Hostname()).To(Equal(target))
 			queries++
 			if fail {
 				code, body = http.StatusInternalServerError, `{"error":"owner unavailable"}`
@@ -140,7 +141,7 @@ func TestTiCDCUpgradeCaptureQueryFailure(t *testing.T) {
 				body = `[{"id":"a","address":"upgrader-ticdc-1.upgrader-ticdc-peer.default:8301","is_owner":true},{"id":"b","address":"upgrader-ticdc-0.upgrader-ticdc-peer.default:8301","is_owner":false}]`
 			}
 		case "/api/v1/captures/drain":
-			g.Expect(r.URL.Hostname()).To(Equal(owner))
+			g.Expect(r.URL.Hostname()).To(Equal(target))
 			var payload struct {
 				CaptureID string `json:"capture_id"`
 			}
