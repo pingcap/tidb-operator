@@ -50,7 +50,7 @@ type TiCDCControlInterface interface {
 	GetStatus(tc *v1alpha1.TidbCluster, ordinal int32) (*CaptureStatus, error)
 	// DrainCapture resigns ownership if the target capture is the owner
 	// (returning retry=true so the caller waits for ownership transfer) and
-	// drains its tables in a single owner-discovery pass. It returns 0 with
+	// drains its tables in a single pass via the target Pod. It returns 0 with
 	// retry=false for true single-node clusters or HTTP 404, and retries when
 	// ownership transfer is in progress, the API is unavailable (503), or a
 	// multi-replica cluster temporarily reports a single capture.

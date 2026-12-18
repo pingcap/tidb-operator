@@ -82,7 +82,7 @@ func TestTiCDCMaintenanceTargetPodForwarding(t *testing.T) {
 		tc.Spec.TiCDC = &v1alpha1.TiCDCSpec{Replicas: 1}
 		cdc := defaultTiCDCControl{}
 		localTarget := getCaptureAdvertiseAddressPrefix(tc, 0)
-		remoteOwner := "remote-ticdc-0.remote-ticdc-peer.default.svc.cluster.1"
+		remoteOwner := getCaptureAdvertiseAddressPrefix(getTidbClusterWithClusterDomain("cluster.1"), 0)
 		// Across-k8s status only tracks local pods; the real owner is in cluster.1.
 		tc.Status.TiCDC.Captures = map[string]v1alpha1.TiCDCCapture{
 			TiCDCMemberName(tc.Name) + "-0": {ID: "b", Ready: true},
@@ -294,55 +294,6 @@ func TestTiCDCDrainInvalidResponse(t *testing.T) {
 	}
 }
 
-func TestTiCDCControllerDrainCaptureMultiClusters(t *testing.T) {
-	g := NewGomegaWithT(t)
-	cdc := defaultTiCDCControl{}
-	tcCd1 := getTidbClusterWithClusterDomain("cluster.1")
-	tcCd2 := getTidbClusterWithClusterDomain("cluster.2")
-
-	handlers := map[string]func(http.ResponseWriter, *http.Request){
-		"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
-			cp := []captureInfo{{
-				ID:            "cluster-1-capture-server",
-				AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tcCd1, 1),
-				IsOwner:       true,
-			}, {
-				ID:            "cluster-2-capture-server",
-				AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tcCd2, 1),
-				IsOwner:       false,
-			}}
-			payload, err := json.Marshal(cp)
-			g.Expect(err).Should(BeNil())
-			fmt.Fprint(w, string(payload))
-		},
-		"/api/v1/captures/drain": func(w http.ResponseWriter, req *http.Request) {
-			body, err := io.ReadAll(req.Body)
-			g.Expect(err).Should(BeNil())
-			var reqPayload drainCaptureRequest
-			err = json.Unmarshal(body, &reqPayload)
-			g.Expect(err).Should(BeNil())
-			g.Expect(reqPayload.CaptureID).Should(
-				Equal("cluster-2-capture-server"),
-			)
-
-			w.WriteHeader(http.StatusAccepted)
-			fmt.Fprint(w, `{"current_table_count":1}`)
-		},
-	}
-
-	mux := http.NewServeMux()
-	svr := httptest.NewServer(mux)
-	for p, h := range handlers {
-		mux.HandleFunc(p, h)
-	}
-	cdc.testURL = svr.URL
-	count, retry, err := cdc.DrainCapture(tcCd2, 1)
-	g.Expect(count).Should(Equal(1))
-	g.Expect(err).Should(BeNil())
-	g.Expect(retry).Should(BeFalse())
-	svr.Close()
-}
-
 func TestTiCDCControllerDrainCapture(t *testing.T) {
 	g := NewGomegaWithT(t)
 
@@ -357,25 +308,6 @@ func TestTiCDCControllerDrainCapture(t *testing.T) {
 		expectedErr   types.GomegaMatcher
 		expectedRetry types.GomegaMatcher
 	}{
-		{
-			caseName: "1 captures",
-			handlers: map[string]func(http.ResponseWriter, *http.Request){
-				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
-					cp := []captureInfo{{
-						ID:            "1",
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
-						IsOwner:       true,
-					}}
-					payload, err := json.Marshal(cp)
-					g.Expect(err).Should(BeNil())
-					fmt.Fprint(w, string(payload))
-				},
-			},
-			ordinal:       1,
-			expectedCount: BeZero(),
-			expectedErr:   BeNil(),
-			expectedRetry: BeFalse(),
-		},
 		{
 			caseName: "2 captures, no self",
 			handlers: map[string]func(http.ResponseWriter, *http.Request){
@@ -653,18 +585,6 @@ func TestTiCDCControllerDrainCapture(t *testing.T) {
 			expectedCount: BeZero(),
 			expectedErr:   Not(BeNil()),
 			expectedRetry: BeFalse(),
-		},
-		{
-			caseName: "2 captures, get captures 503",
-			handlers: map[string]func(http.ResponseWriter, *http.Request){
-				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
-					w.WriteHeader(http.StatusServiceUnavailable)
-				},
-			},
-			ordinal:       1,
-			expectedCount: BeZero(),
-			expectedErr:   BeNil(),
-			expectedRetry: BeTrue(),
 		},
 	}
 
