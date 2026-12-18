@@ -46,11 +46,6 @@ type drainCaptureRequest struct {
 	CaptureID string `json:"capture_id"`
 }
 
-// drainCaptureResp is response for manual `DrainCapture`
-type drainCaptureResp struct {
-	CurrentTableCount int `json:"current_table_count"`
-}
-
 // TiCDCControlInterface is the interface that knows how to manage ticdc captures
 type TiCDCControlInterface interface {
 	// GetStatus returns ticdc's status
@@ -82,7 +77,10 @@ func (c *defaultTiCDCControl) GetStatus(tc *v1alpha1.TidbCluster, ordinal int32)
 		return nil, err
 	}
 
-	baseURL := c.getBaseURL(tc, ordinal)
+	return getStatus(httpClient, c.getBaseURL(tc, ordinal))
+}
+
+func getStatus(httpClient *http.Client, baseURL string) (*CaptureStatus, error) {
 	url := fmt.Sprintf("%s/status", baseURL)
 	body, err := getBodyOK(httpClient, url)
 	if err != nil {
@@ -101,7 +99,7 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 		return 0, false, err
 	}
 
-	baseURL, err := c.getOwnerURL(tc, ordinal)
+	baseURL, err := c.getOwnerURL(httpClient, tc, ordinal)
 	if err != nil {
 		return 0, false, err
 	}
@@ -216,7 +214,7 @@ func expectsMultipleCaptures(tc *v1alpha1.TidbCluster) bool {
 // getOwnerURL refreshes local status rather than relying on the cached owner
 // flag, which can be stale immediately after resign. Queries to /status do not
 // require coordinator forwarding. Each reconciliation makes a bounded pass.
-func (c *defaultTiCDCControl) getOwnerURL(tc *v1alpha1.TidbCluster, ordinal int32) (string, error) {
+func (c *defaultTiCDCControl) getOwnerURL(httpClient *http.Client, tc *v1alpha1.TidbCluster, ordinal int32) (string, error) {
 	ordinals := sets.NewInt32(ordinal)
 	for podName := range tc.Status.TiCDC.Captures {
 		id, err := util.GetOrdinalFromPodName(podName)
@@ -228,7 +226,8 @@ func (c *defaultTiCDCControl) getOwnerURL(tc *v1alpha1.TidbCluster, ordinal int3
 	var ownerURL string
 	var statusErr error
 	for _, id := range ordinals.List() {
-		status, err := c.GetStatus(tc, id)
+		url := c.getBaseURL(tc, id)
+		status, err := getStatus(httpClient, url)
 		if err != nil {
 			statusErr = err
 			continue
@@ -236,7 +235,6 @@ func (c *defaultTiCDCControl) getOwnerURL(tc *v1alpha1.TidbCluster, ordinal int3
 		if !status.IsOwner || status.ID == "" {
 			continue
 		}
-		url := c.getBaseURL(tc, id)
 		if ownerURL != "" && ownerURL != url {
 			return "", fmt.Errorf("ticdc owner changed during discovery, retry")
 		}

@@ -442,24 +442,6 @@ func TestTiCDCGracefulDrainTiCDC(t *testing.T) {
 			},
 		},
 		{
-			caseName: "shutdown retry resign owner",
-			cdcCtl: &controller.FakeTiCDCControl{
-				DrainCaptureFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (tableCount int, retry bool, err error) {
-					return 0, true, nil
-				},
-			},
-			podCtl: &podCtlMock{
-				updatePod: func(_ runtime.Object, p *corev1.Pod) (*corev1.Pod, error) {
-					return p, nil
-				},
-			},
-			pod: newPod,
-			expectedErr: func(err error, name string) {
-				g.Expect(err).Should(Not(BeNil()), name)
-				g.Expect(controller.IsRequeueError(err)).Should(BeTrue(), name)
-			},
-		},
-		{
 			caseName: "shutdown retry drain capture #1",
 			cdcCtl: &controller.FakeTiCDCControl{
 				DrainCaptureFn: func(tc *v1alpha1.TidbCluster, ordinal int32) (tableCount int, retry bool, err error) {

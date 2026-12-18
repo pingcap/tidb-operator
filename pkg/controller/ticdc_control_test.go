@@ -260,193 +260,6 @@ func TestTiCDCDrainInvalidResponse(t *testing.T) {
 	}
 }
 
-func TestTiCDCControllerResignOwner(t *testing.T) {
-	g := NewGomegaWithT(t)
-
-	cdc := defaultTiCDCControl{}
-	tc := getTidbCluster()
-
-	cases := []struct {
-		caseName      string
-		handlers      map[string]func(http.ResponseWriter, *http.Request)
-		ordinal       int32
-		expectedCount types.GomegaMatcher
-		expectedRetry types.GomegaMatcher
-		expectedErr   types.GomegaMatcher
-	}{
-		{
-			caseName: "1 captures",
-			handlers: map[string]func(http.ResponseWriter, *http.Request){
-				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
-					cp := []captureInfo{{
-						ID:            "1",
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
-						IsOwner:       true,
-					}}
-					payload, err := json.Marshal(cp)
-					g.Expect(err).Should(BeNil())
-					fmt.Fprint(w, string(payload))
-				},
-			},
-			ordinal:       1,
-			expectedCount: BeZero(),
-			expectedRetry: BeFalse(),
-			expectedErr:   BeNil(),
-		},
-		{
-			caseName: "2 captures, no owner",
-			handlers: map[string]func(http.ResponseWriter, *http.Request){
-				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
-					cp := []captureInfo{{
-						ID:            "1",
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
-					}, {
-						ID:            "2",
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
-					}}
-					payload, err := json.Marshal(cp)
-					g.Expect(err).Should(BeNil())
-					fmt.Fprint(w, string(payload))
-				},
-			},
-			ordinal:       1,
-			expectedCount: BeZero(),
-			expectedRetry: BeFalse(),
-			expectedErr:   Not(BeNil()),
-		},
-		{
-			caseName: "2 captures, resign owner 202",
-			handlers: map[string]func(http.ResponseWriter, *http.Request){
-				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
-					cp := []captureInfo{{
-						ID:            "1",
-						IsOwner:       true,
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
-					}, {
-						ID:            "2",
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
-					}}
-					payload, err := json.Marshal(cp)
-					g.Expect(err).Should(BeNil())
-					fmt.Fprint(w, string(payload))
-				},
-				"/api/v1/owner/resign": func(w http.ResponseWriter, req *http.Request) {
-					g.Expect(req.Method).To(Equal(http.MethodPost))
-					w.WriteHeader(http.StatusAccepted)
-				},
-			},
-			ordinal:       1,
-			expectedCount: BeZero(),
-			expectedRetry: BeTrue(),
-			expectedErr:   BeNil(),
-		},
-		{
-			caseName: "2 captures, resign owner 404",
-			handlers: map[string]func(http.ResponseWriter, *http.Request){
-				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
-					cp := []captureInfo{{
-						ID:            "1",
-						IsOwner:       true,
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
-					}, {
-						ID:            "2",
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
-					}}
-					payload, err := json.Marshal(cp)
-					g.Expect(err).Should(BeNil())
-					fmt.Fprint(w, string(payload))
-				},
-				"/api/v1/owner/resign": func(w http.ResponseWriter, req *http.Request) {
-					w.WriteHeader(http.StatusNotFound)
-				},
-			},
-			ordinal:       1,
-			expectedCount: BeZero(),
-			expectedRetry: BeFalse(),
-			expectedErr:   BeNil(),
-		},
-		{
-			caseName: "2 captures, resign owner 503",
-			handlers: map[string]func(http.ResponseWriter, *http.Request){
-				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
-					cp := []captureInfo{{
-						ID:            "1",
-						IsOwner:       true,
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
-					}, {
-						ID:            "2",
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
-					}}
-					payload, err := json.Marshal(cp)
-					g.Expect(err).Should(BeNil())
-					fmt.Fprint(w, string(payload))
-				},
-				"/api/v1/owner/resign": func(w http.ResponseWriter, req *http.Request) {
-					w.WriteHeader(http.StatusServiceUnavailable)
-				},
-			},
-			ordinal:       1,
-			expectedCount: BeZero(),
-			expectedRetry: BeTrue(),
-			expectedErr:   BeNil(),
-		},
-		{
-			caseName: "2 captures, resign owner 500",
-			handlers: map[string]func(http.ResponseWriter, *http.Request){
-				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
-					cp := []captureInfo{{
-						ID:            "1",
-						IsOwner:       true,
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
-					}, {
-						ID:            "2",
-						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
-					}}
-					payload, err := json.Marshal(cp)
-					g.Expect(err).Should(BeNil())
-					fmt.Fprint(w, string(payload))
-				},
-				"/api/v1/owner/resign": func(w http.ResponseWriter, req *http.Request) {
-					w.WriteHeader(http.StatusInternalServerError)
-				},
-			},
-			ordinal:       1,
-			expectedCount: BeZero(),
-			expectedRetry: BeFalse(),
-			expectedErr:   Not(BeNil()),
-		},
-		{
-			caseName: "2 captures, get captures 503",
-			handlers: map[string]func(http.ResponseWriter, *http.Request){
-				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
-					w.WriteHeader(http.StatusServiceUnavailable)
-				},
-			},
-			ordinal:       1,
-			expectedCount: BeZero(),
-			expectedRetry: BeTrue(),
-			expectedErr:   BeNil(),
-		},
-	}
-
-	for _, c := range cases {
-		mux := http.NewServeMux()
-		mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprint(w, `{"id":"owner","is_owner":true}`)
-		})
-		svr := httptest.NewServer(mux)
-		for p, h := range c.handlers {
-			mux.HandleFunc(p, h)
-		}
-		cdc.testURL = svr.URL
-		count, retry, err := cdc.DrainCapture(tc, c.ordinal)
-		g.Expect(count).Should(c.expectedCount, c.caseName)
-		g.Expect(retry).Should(c.expectedRetry, c.caseName)
-		g.Expect(err).Should(c.expectedErr, c.caseName)
-		svr.Close()
-	}
-}
-
 func TestTiCDCControllerDrainCaptureMultiClusters(t *testing.T) {
 	g := NewGomegaWithT(t)
 	cdc := defaultTiCDCControl{}
@@ -478,12 +291,8 @@ func TestTiCDCControllerDrainCaptureMultiClusters(t *testing.T) {
 				Equal("cluster-2-capture-server"),
 			)
 
-			payload, err := json.Marshal(
-				drainCaptureResp{CurrentTableCount: 1},
-			)
-			g.Expect(err).Should(BeNil())
 			w.WriteHeader(http.StatusAccepted)
-			fmt.Fprint(w, string(payload))
+			fmt.Fprint(w, `{"current_table_count":1}`)
 		},
 	}
 
@@ -595,10 +404,8 @@ func TestTiCDCControllerDrainCapture(t *testing.T) {
 					fmt.Fprint(w, string(payload))
 				},
 				"/api/v1/captures/drain": func(w http.ResponseWriter, req *http.Request) {
-					payload, err := json.Marshal(drainCaptureResp{CurrentTableCount: 0})
-					g.Expect(err).Should(BeNil())
 					w.WriteHeader(http.StatusAccepted)
-					fmt.Fprint(w, string(payload))
+					fmt.Fprint(w, `{"current_table_count":0}`)
 				},
 			},
 			ordinal:       1,
@@ -623,10 +430,8 @@ func TestTiCDCControllerDrainCapture(t *testing.T) {
 					fmt.Fprint(w, string(payload))
 				},
 				"/api/v1/captures/drain": func(w http.ResponseWriter, req *http.Request) {
-					payload, err := json.Marshal(drainCaptureResp{CurrentTableCount: 0})
-					g.Expect(err).Should(BeNil())
 					w.WriteHeader(http.StatusOK)
-					fmt.Fprint(w, string(payload))
+					fmt.Fprint(w, `{"current_table_count":0}`)
 				},
 			},
 			ordinal:       1,
@@ -658,10 +463,8 @@ func TestTiCDCControllerDrainCapture(t *testing.T) {
 					g.Expect(err).Should(BeNil())
 					g.Expect(reqPayload.CaptureID).Should(Equal("1"))
 
-					payload, err := json.Marshal(drainCaptureResp{CurrentTableCount: 1})
-					g.Expect(err).Should(BeNil())
 					w.WriteHeader(http.StatusAccepted)
-					fmt.Fprint(w, string(payload))
+					fmt.Fprint(w, `{"current_table_count":1}`)
 				},
 			},
 			ordinal:       1,
@@ -718,6 +521,107 @@ func TestTiCDCControllerDrainCapture(t *testing.T) {
 			expectedCount: BeZero(),
 			expectedErr:   BeNil(),
 			expectedRetry: BeTrue(),
+		},
+		{
+			caseName: "2 captures, resign owner 202",
+			handlers: map[string]func(http.ResponseWriter, *http.Request){
+				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
+					cp := []captureInfo{{
+						ID:            "1",
+						IsOwner:       true,
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
+					}, {
+						ID:            "2",
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
+					}}
+					payload, err := json.Marshal(cp)
+					g.Expect(err).Should(BeNil())
+					fmt.Fprint(w, string(payload))
+				},
+				"/api/v1/owner/resign": func(w http.ResponseWriter, req *http.Request) {
+					g.Expect(req.Method).To(Equal(http.MethodPost))
+					w.WriteHeader(http.StatusAccepted)
+				},
+			},
+			ordinal:       1,
+			expectedCount: BeZero(),
+			expectedErr:   BeNil(),
+			expectedRetry: BeTrue(),
+		},
+		{
+			caseName: "2 captures, resign owner 404",
+			handlers: map[string]func(http.ResponseWriter, *http.Request){
+				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
+					cp := []captureInfo{{
+						ID:            "1",
+						IsOwner:       true,
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
+					}, {
+						ID:            "2",
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
+					}}
+					payload, err := json.Marshal(cp)
+					g.Expect(err).Should(BeNil())
+					fmt.Fprint(w, string(payload))
+				},
+				"/api/v1/owner/resign": func(w http.ResponseWriter, req *http.Request) {
+					w.WriteHeader(http.StatusNotFound)
+				},
+			},
+			ordinal:       1,
+			expectedCount: BeZero(),
+			expectedErr:   BeNil(),
+			expectedRetry: BeFalse(),
+		},
+		{
+			caseName: "2 captures, resign owner 503",
+			handlers: map[string]func(http.ResponseWriter, *http.Request){
+				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
+					cp := []captureInfo{{
+						ID:            "1",
+						IsOwner:       true,
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
+					}, {
+						ID:            "2",
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
+					}}
+					payload, err := json.Marshal(cp)
+					g.Expect(err).Should(BeNil())
+					fmt.Fprint(w, string(payload))
+				},
+				"/api/v1/owner/resign": func(w http.ResponseWriter, req *http.Request) {
+					w.WriteHeader(http.StatusServiceUnavailable)
+				},
+			},
+			ordinal:       1,
+			expectedCount: BeZero(),
+			expectedErr:   BeNil(),
+			expectedRetry: BeTrue(),
+		},
+		{
+			caseName: "2 captures, resign owner 500",
+			handlers: map[string]func(http.ResponseWriter, *http.Request){
+				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
+					cp := []captureInfo{{
+						ID:            "1",
+						IsOwner:       true,
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
+					}, {
+						ID:            "2",
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
+					}}
+					payload, err := json.Marshal(cp)
+					g.Expect(err).Should(BeNil())
+					fmt.Fprint(w, string(payload))
+				},
+				"/api/v1/owner/resign": func(w http.ResponseWriter, req *http.Request) {
+					w.WriteHeader(http.StatusInternalServerError)
+				},
+			},
+			ordinal:       1,
+			expectedCount: BeZero(),
+			expectedErr:   Not(BeNil()),
+			expectedRetry: BeFalse(),
 		},
 		{
 			caseName: "2 captures, get captures 503",

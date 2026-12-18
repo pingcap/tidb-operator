@@ -125,28 +125,6 @@ In `ticdcUpgrader.Upgrade` (`pkg/manager/member/ticdc_upgrader.go`):
    - Otherwise, send `PUT <ownerURL>/api/v1/captures/drain` with `{"capture_id": this.ID}`, accepting `200` and `202`, and return `*resp.CurrentTableCount, false, nil`.
 3. Requeue with `controller.RequeueErrorf` whenever `DrainCapture` returns `retry == true` or `tableCount != 0`; proceed once `tableCount == 0` and `retry == false`.
 
-```mermaid
-flowchart TD
-    Start["Target Pod (ordinal)"] --> CheckSupport{"Graceful maintenance supported?"}
-    CheckSupport -- "No" --> Proceed["Advance partition / ScaleIn"]
-    CheckSupport -- "Yes" --> Timeout{"Graceful shutdown timeout?"}
-    Timeout -- "Yes" --> Proceed
-    Timeout -- "No" --> Discover["DrainCapture: probe /status for owner"]
-    Discover --> Captures["GET /api/v1/captures on owner"]
-    Captures -- "503 or empty []" --> Requeue["Requeue (retry)"]
-    Captures -- "404" --> Proceed
-    Captures -- "len == 1 and expectsMultipleCaptures" --> Requeue
-    Captures -- "len == 1 (single node)" --> Proceed
-    Captures -- "len >= 2" --> IsOwner{"owner.ID == this.ID?"}
-    IsOwner -- "Yes" --> Resign["POST /api/v1/owner/resign on target Pod"]
-    Resign -- "404" --> Proceed
-    Resign -- "200 / 202 / 503" --> Requeue
-    IsOwner -- "No" --> Drain["PUT /api/v1/captures/drain on owner"]
-    Drain -- "404" --> Proceed
-    Drain -- "503 or count > 0" --> Requeue
-    Drain -- "200 / 202 and count == 0" --> Proceed
-```
-
 ### Controller API
 
 `TiCDCControlInterface` exposes two methods for maintenance and upgrade checks (`pkg/controller/ticdc_control.go`):
