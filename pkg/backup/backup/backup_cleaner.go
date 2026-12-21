@@ -154,15 +154,14 @@ func (bc *backupCleaner) StopLogBackup(backup *v1alpha1.Backup) error {
 		return err
 	}
 
-	if !started {
-		// Let any in-flight start Job exit before stop checks whether the BR task exists.
-		finished, err := bc.ensureBackupJobFinished(backup)
-		if err != nil {
-			return err
-		}
-		if !finished {
-			return controller.RequeueErrorf("backup %s/%s is waiting for log backup jobs to finish", ns, name)
-		}
+	// Deletion uses a separate stop Job. Finish foreground cancellation of
+	// this Backup's command Jobs before starting it, even after start succeeded.
+	finished, err := bc.ensureBackupJobFinished(backup)
+	if err != nil {
+		return err
+	}
+	if !finished {
+		return controller.RequeueErrorf("backup %s/%s is waiting for log backup jobs to finish", ns, name)
 	}
 
 	job, reason, err := bc.makeStopLogBackupJob(backup, tc)
@@ -324,18 +323,7 @@ func (bc *backupCleaner) markLogBackupStopped(backup *v1alpha1.Backup) error {
 
 // IsLogBackupStoppedForCleanup checks stop completion before cleaning or finalizing a log backup.
 func IsLogBackupStoppedForCleanup(backup *v1alpha1.Backup) bool {
-	if v1alpha1.IsLogBackupAlreadyStop(backup) {
-		return true
-	}
-	if _, stopped := v1alpha1.GetBackupCondition(&backup.Status, v1alpha1.BackupStopped); stopped != nil && stopped.Status == corev1.ConditionTrue {
-		return true
-	}
-	if backup.Status.LogSubCommandStatuses[v1alpha1.LogStopCommand].Phase == v1alpha1.BackupComplete {
-		return true
-	}
-	// Older backups can record stop completion only in the top-level conditions.
-	_, completed := v1alpha1.GetBackupCondition(&backup.Status, v1alpha1.BackupComplete)
-	return completed != nil && completed.Command == v1alpha1.LogStopCommand && completed.Status == corev1.ConditionTrue
+	return v1alpha1.IsLogBackupAlreadyStop(backup)
 }
 
 func (bc *backupCleaner) CleanData(backup *v1alpha1.Backup) error {
@@ -797,6 +785,10 @@ func (bc *backupCleaner) getBackupJobNames(backup *v1alpha1.Backup) []string {
 }
 
 func (bc *backupCleaner) isJobDoneOrFailed(job *batchv1.Job) bool {
+	return isJobDoneOrFailed(job)
+}
+
+func isJobDoneOrFailed(job *batchv1.Job) bool {
 	for _, condition := range job.Status.Conditions {
 		if (condition.Type == batchv1.JobComplete || condition.Type == batchv1.JobFailed) && condition.Status == corev1.ConditionTrue {
 			return true
