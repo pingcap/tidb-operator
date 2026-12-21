@@ -127,6 +127,11 @@ const (
 	// this endpoint to confirm the configuration of ready Pods that do not need
 	// recreation, even when updateStrategy.config is Restart. An unsupported
 	// endpoint keeps the instance unsynced and can stall a rolling update.
+	//
+	// Before disabling this gate, wait for all TiKV instances to confirm the
+	// latest ConfigMap. Disabling it during a pending reload can leave TiKV
+	// running stale configuration while reporting Synced=True.
+	// See https://github.com/pingcap/tidb-operator/issues/7221.
 	TiKVConfigHotReload      Feature      = "TiKVConfigHotReload"
 	TiKVConfigHotReloadStage FeatureStage = "ALPHA"
 	_                                     = _TiKVConfigHotReload
