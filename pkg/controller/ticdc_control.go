@@ -44,27 +44,17 @@ type drainCaptureRequest struct {
 	CaptureID string `json:"capture_id"`
 }
 
-// drainCaptureResp is response for manual `DrainCapture`
-type drainCaptureResp struct {
-	CurrentTableCount int `json:"current_table_count"`
-}
-
 // TiCDCControlInterface is the interface that knows how to manage ticdc captures
 type TiCDCControlInterface interface {
 	// GetStatus returns ticdc's status
 	GetStatus(tc *v1alpha1.TidbCluster, ordinal int32) (*CaptureStatus, error)
-	// DrainCapture remove capture ownership and moves its tables to other captures.
-	// Returns the number of tables in the capture.
-	// If there is only one capture, it always return 0.
+	// DrainCapture resigns ownership if the target capture is the owner
+	// (returning retry=true so the caller waits for ownership transfer) and
+	// drains its tables in a single pass via the target Pod. It returns 0 with
+	// retry=false for true single-node clusters or HTTP 404, and retries when
+	// ownership transfer is in progress, the API is unavailable (503), or a
+	// multi-replica cluster temporarily reports a single capture.
 	DrainCapture(tc *v1alpha1.TidbCluster, ordinal int32) (tableCount int, retry bool, err error)
-	// ResignOwner tries to resign ownership from the current capture.
-	// Returns true if the capture has already resigned ownership,
-	// otherwise caller should retry resign owner.
-	// If there is only one capture, it always return true.
-	ResignOwner(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error)
-	// IsHealthy gets the healthy status of TiCDC cluster.
-	// Returns true if the TiCDC cluster is heathy.
-	IsHealthy(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error)
 }
 
 // defaultTiCDCControl is default implementation of TiCDCControlInterface.
@@ -105,7 +95,6 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 	}
 
 	baseURL := c.getBaseURL(tc, ordinal)
-
 	captures, retry, err := getCaptures(httpClient, baseURL)
 	if err != nil {
 		klog.Warningf("ticdc control: drain capture is failed, error: %v", err)
@@ -115,9 +104,16 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 		// Let caller retry drain capture.
 		return 0, true, nil
 	}
-	if len(captures) == 1 || len(captures) == 0 {
+	if len(captures) == 0 {
+		// An empty list without retry/error denotes the API 404 case.
+		return 0, false, nil
+	}
+	if len(captures) == 1 {
+		if expectsMultipleCaptures(tc) {
+			klog.Infof("ticdc control: only 1 capture visible in multi-replica cluster %s/%s, retry drain capture", tc.GetNamespace(), tc.GetName())
+			return 0, true, nil
+		}
 		// No way to drain a single node TiCDC cluster, ignore.
-		// Can't get capture info, ignore.
 		return 0, false, nil
 	}
 
@@ -128,6 +124,32 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 	}
 	if owner == nil {
 		return 0, false, fmt.Errorf("owner not found, captures: %+v", captures)
+	}
+
+	if owner.ID == this.ID {
+		// TiCDC's /api/v1/owner/resign endpoint uses owner-forwarding middleware
+		// without an expected owner ID check, so addressing baseURL reduces
+		// unnecessary hops yet cannot eliminate the narrow TOCTOU window if
+		// ownership changes right before POST arrives; subsequent reconciles
+		// self-heal by observing the new owner.
+		res, err := httpClient.Post(baseURL+"/api/v1/owner/resign", "", nil)
+		if err != nil {
+			return 0, false, fmt.Errorf("ticdc resign owner failed, request error: %v", err)
+		}
+		defer httputil.DeferClose(res.Body)
+		if res.StatusCode == http.StatusNotFound {
+			klog.Infof("ticdc control: %s does not support resign owner, skip", this.AdvertiseAddr)
+			return 0, false, nil
+		}
+		if res.StatusCode == http.StatusServiceUnavailable {
+			klog.Infof("ticdc control: %s service unavailable resign owner, retry", this.AdvertiseAddr)
+			return 0, true, nil
+		}
+		if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusAccepted {
+			return 0, false, fmt.Errorf("ticdc resign owner failed, HTTP status: %d", res.StatusCode)
+		}
+		klog.Infof("ticdc control: %s resign owner accepted, wait for ownership transfer", this.AdvertiseAddr)
+		return 0, true, nil
 	}
 
 	payload := drainCaptureRequest{
@@ -156,117 +178,31 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 		klog.Infof("ticdc control: %s service unavailable drain capture, retry", this.AdvertiseAddr)
 		return 0, true, nil
 	}
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusAccepted {
+		return 0, false, fmt.Errorf("ticdc drain capture failed, HTTP status: %d", res.StatusCode)
+	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		return 0, false, fmt.Errorf("ticdc drain capture failed, read response error: %v", err)
 	}
 
-	var resp drainCaptureResp
+	// A missing or null count must not be interpreted as a completed drain.
+	var resp struct {
+		CurrentTableCount *int `json:"current_table_count"`
+	}
 	err = json.Unmarshal(body, &resp)
 	if err != nil {
-		// It is likely the TiCDC does not support the API, ignore.
-		return 0, false, nil
+		return 0, false, fmt.Errorf("ticdc drain capture failed, invalid response: %v", err)
 	}
-	return resp.CurrentTableCount, false, nil
+	if resp.CurrentTableCount == nil || *resp.CurrentTableCount < 0 {
+		return 0, false, fmt.Errorf("ticdc drain capture failed, missing or invalid current_table_count")
+	}
+	return *resp.CurrentTableCount, false, nil
 }
 
-func (c *defaultTiCDCControl) ResignOwner(tc *v1alpha1.TidbCluster, ordinal int32) (bool, error) {
-	httpClient, err := c.getHTTPClient(tc)
-	if err != nil {
-		klog.Warningf("ticdc control: resign owner failed, error: %v", err)
-		return false, err
-	}
-
-	baseURL := c.getBaseURL(tc, ordinal)
-	captures, retry, err := getCaptures(httpClient, baseURL)
-	if err != nil {
-		klog.Warningf("ticdc control: resign owner failed, error: %v", err)
-		return false, err
-	}
-	if retry {
-		// Let caller retry resign owner.
-		return false, nil
-	}
-	if len(captures) == 1 || len(captures) == 0 {
-		// No way to resign owner in a single node TiCDC cluster, ignore.
-		// Can't get capture info, ignore.
-		return true, nil
-	}
-
-	this, owner := getOrdinalAndOwnerCaptureInfo(tc, ordinal, captures)
-	if owner != nil && this != nil {
-		if owner.ID != this.ID {
-			// Ownership has been transferred another capture.
-			return true, nil
-		}
-	} else {
-		// Owner or this capture not found, resign ownership from the capture is
-		// meaning less, ignore.
-		return true, nil
-	}
-
-	res, err := httpClient.Post(baseURL+"/api/v1/owner/resign", "", nil)
-	if err != nil {
-		return false, fmt.Errorf("ticdc resign owner failed, request error: %v", err)
-	}
-	httputil.DeferClose(res.Body)
-	if res.StatusCode == http.StatusNotFound {
-		// It is likely the TiCDC does not support the API, ignore.
-		klog.Infof("ticdc control: %s does not support resign owner, skip", this.AdvertiseAddr)
-		return true, nil
-	}
-	if res.StatusCode == http.StatusServiceUnavailable {
-		// Let caller retry resign owner.
-		klog.Infof("ticdc control: %s service unavailable resign owner, retry", this.AdvertiseAddr)
-		return false, nil
-	}
-	return false, nil
-}
-
-func (c *defaultTiCDCControl) IsHealthy(tc *v1alpha1.TidbCluster, ordinal int32) (bool, error) {
-	httpClient, err := c.getHTTPClient(tc)
-	if err != nil {
-		klog.Warningf("ticdc control: get http client failed, error: %v", err)
-		return false, err
-	}
-
-	captures, retry, err := getCaptures(httpClient, c.getBaseURL(tc, ordinal))
-	if err != nil {
-		klog.Warningf("ticdc control: get capture failed, error: %v", err)
-		return false, err
-	}
-	if retry {
-		// Let caller retry.
-		return false, nil
-	}
-	if len(captures) == 0 {
-		// No way to get capture info, ignore.
-		return true, nil
-	}
-
-	_, owner := getOrdinalAndOwnerCaptureInfo(tc, ordinal, captures)
-	if owner == nil {
-		// Unhealthy, owner is not found.
-		return false, nil
-	}
-
-	healthURL := fmt.Sprintf("%s://%s/api/v1/health", tc.Scheme(), owner.AdvertiseAddr)
-	res, err := httpClient.Get(healthURL)
-	if err != nil {
-		return false, fmt.Errorf("ticdc get health failed, request error: %v", err)
-	}
-	httputil.DeferClose(res.Body)
-	if res.StatusCode == http.StatusNotFound {
-		// It is likely the TiCDC does not support the API, ignore.
-		klog.Infof("ticdc control: %s does not support health API, skip", owner.AdvertiseAddr)
-		return true, nil
-	}
-	if res.StatusCode == http.StatusInternalServerError {
-		// Let caller retry get health.
-		klog.Infof("ticdc control: %s report unhealthy, retry", owner.AdvertiseAddr)
-		return false, nil
-	}
-	return true, nil
+func expectsMultipleCaptures(tc *v1alpha1.TidbCluster) bool {
+	return tc.TiCDCDeployDesiredReplicas() > 1 || len(tc.Status.TiCDC.Captures) > 1 ||
+		(tc.Status.TiCDC.StatefulSet != nil && tc.Status.TiCDC.StatefulSet.Replicas > 1)
 }
 
 func (c *defaultTiCDCControl) getBaseURL(tc *v1alpha1.TidbCluster, ordinal int32) string {
@@ -311,6 +247,9 @@ func getCaptures(httpClient *http.Client, baseURL string) ([]captureInfo, bool, 
 		// TiCDC is not ready, retry.
 		return nil, true, nil
 	}
+	if res.StatusCode != http.StatusOK {
+		return nil, false, fmt.Errorf("ticdc get captures failed, HTTP status: %d", res.StatusCode)
+	}
 
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
@@ -319,8 +258,15 @@ func getCaptures(httpClient *http.Client, baseURL string) ([]captureInfo, bool, 
 	var resp []captureInfo
 	err = json.Unmarshal(body, &resp)
 	if err != nil {
-		// It is likely the TiCDC does not support the API, ignore.
-		return nil, false, nil
+		return nil, false, fmt.Errorf("ticdc get captures failed, invalid response: %v", err)
+	}
+	if len(resp) == 0 {
+		return nil, true, nil
+	}
+	for _, capture := range resp {
+		if capture.ID == "" || capture.AdvertiseAddr == "" {
+			return nil, false, fmt.Errorf("ticdc get captures failed, missing capture ID or address")
+		}
 	}
 	return resp, false, nil
 }
@@ -345,8 +291,6 @@ func getOrdinalAndOwnerCaptureInfo(
 type FakeTiCDCControl struct {
 	GetStatusFn    func(tc *v1alpha1.TidbCluster, ordinal int32) (*CaptureStatus, error)
 	DrainCaptureFn func(tc *v1alpha1.TidbCluster, ordinal int32) (tableCount int, retry bool, err error)
-	ResignOwnerFn  func(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error)
-	IsHealthyFn    func(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error)
 }
 
 // NewFakeTiCDCControl returns a FakeTiCDCControl instance
@@ -366,18 +310,4 @@ func (c *FakeTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int32)
 		return 0, false, fmt.Errorf("undefined DrainCapture")
 	}
 	return c.DrainCaptureFn(tc, ordinal)
-}
-
-func (c *FakeTiCDCControl) ResignOwner(tc *v1alpha1.TidbCluster, ordinal int32) (ok bool, err error) {
-	if c.ResignOwnerFn == nil {
-		return true, fmt.Errorf("undefined ResignOwner")
-	}
-	return c.ResignOwnerFn(tc, ordinal)
-}
-
-func (c *FakeTiCDCControl) IsHealthy(tc *v1alpha1.TidbCluster, ordinal int32) (bool, error) {
-	if c.IsHealthyFn == nil {
-		return true, fmt.Errorf("undefined IsHealthy")
-	}
-	return c.IsHealthyFn(tc, ordinal)
 }
