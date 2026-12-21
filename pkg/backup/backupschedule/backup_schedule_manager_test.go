@@ -922,7 +922,16 @@ func TestCalculateExpiredBackupsWithLogBackup(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		deletedBackups, truncateTS, err := calExpiredBackupsAndLogBackup(tc.backups, tc.logBackup, tc.reservedTime)
+		bs := &v1alpha1.BackupSchedule{ObjectMeta: metav1.ObjectMeta{Name: "plan", UID: "schedule"}}
+		bs.Spec.MaxReservedTime = pointer.StringPtr(tc.reservedTime.String())
+		tc.logBackup.Name = "stream"
+		tc.logBackup.Spec.Mode = v1alpha1.BackupModeLog
+		bs.Status.LogBackup = &tc.logBackup.Name
+		backups := append(tc.backups, tc.logBackup)
+		for _, b := range backups {
+			b.OwnerReferences = []metav1.OwnerReference{controller.GetBackupScheduleOwnerRef(bs)}
+		}
+		deletedBackups, truncateTS, err := classifyBackups(bs, backups).expired(bs, now)
 		g.Expect(err).Should(BeNil())
 		g.Expect(len(deletedBackups)).Should(Equal(tc.expectedDeleteBackupCount))
 		g.Expect(truncateTS).Should(Equal(tc.expectedTruncateTS))
@@ -1090,6 +1099,7 @@ func fakeBackup(ts *int64) *v1alpha1.Backup {
 		return backup
 	}
 	backup.Status.CommitTs = getTSOStr(*ts)
+	v1alpha1.UpdateBackupCondition(&backup.Status, &v1alpha1.BackupCondition{Type: v1alpha1.BackupComplete, Status: v1.ConditionTrue})
 	return backup
 }
 
@@ -1193,7 +1203,7 @@ func TestScheduleFailureBeforePrepare(t *testing.T) {
 func TestLogCommandScheduledTruncateKeepsCacheReadOnly(t *testing.T) {
 	h := newHelper(t)
 	defer h.close()
-	bs := &v1alpha1.BackupSchedule{ObjectMeta: metav1.ObjectMeta{Name: "schedule", Namespace: "ns"}}
+	bs := &v1alpha1.BackupSchedule{ObjectMeta: metav1.ObjectMeta{Name: "schedule", Namespace: "ns", UID: "plan"}}
 	bs.Spec.MaxReservedTime = pointer.StringPtr("24h")
 	labels := label.NewBackupSchedule().Instance(bs.Name).BackupSchedule(bs.Name).Labels()
 	now := time.Now()
@@ -1201,21 +1211,187 @@ func TestLogCommandScheduledTruncateKeepsCacheReadOnly(t *testing.T) {
 		created := now.AddDate(0, 0, -days)
 		ts := created.Unix()
 		b := fakeBackup(&ts)
-		b.ObjectMeta = metav1.ObjectMeta{Namespace: bs.Namespace, Name: fmt.Sprintf("snap-%d", days), Labels: labels, CreationTimestamp: metav1.NewTime(created)}
-		v1alpha1.UpdateBackupCondition(&b.Status, &v1alpha1.BackupCondition{Type: v1alpha1.BackupComplete, Status: v1.ConditionTrue})
+		b.ObjectMeta = metav1.ObjectMeta{OwnerReferences: []metav1.OwnerReference{controller.GetBackupScheduleOwnerRef(bs)}, Namespace: bs.Namespace, Name: fmt.Sprintf("snap-%d", days), Labels: labels, CreationTimestamp: metav1.NewTime(created)}
 		h.createBackup(b)
 	}
 	start, checkpoint := now.AddDate(0, 0, -3).Unix(), now.Add(-10*time.Minute).Unix()
 	stream := fakeLogBackup(&start, &checkpoint)
-	stream.ObjectMeta = metav1.ObjectMeta{Namespace: bs.Namespace, Name: "stream", Labels: labels}
+	stream.ObjectMeta = metav1.ObjectMeta{OwnerReferences: []metav1.OwnerReference{controller.GetBackupScheduleOwnerRef(bs)}, Namespace: bs.Namespace, Name: "stream", Labels: labels}
+	bs.Status.LogBackup = &stream.Name
 	stream.Spec.Mode = v1alpha1.BackupModeLog
 	stream.Status.Phase = v1alpha1.BackupRunning
 	h.createBackup(stream)
 	cached, err := h.deps.BackupLister.Backups(bs.Namespace).Get(stream.Name)
 	require.NoError(t, err)
-	NewBackupScheduleManager(h.deps).(*backupScheduleManager).backupGCByMaxReservedTime(bs)
+	NewBackupScheduleManager(h.deps).(*backupScheduleManager).backupGC(bs)
 	updated, err := h.deps.Clientset.PingcapV1alpha1().Backups(bs.Namespace).Get(context.Background(), stream.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	require.Equal(t, getTSOStr(now.AddDate(0, 0, -2).Unix()), updated.Spec.LogTruncateUntil)
 	require.Empty(t, cached.Spec.LogTruncateUntil)
+}
+
+// Exercise the real GC entry point. Assert deletion by name: the right count
+// alone cannot distinguish a recovery point from a failed attempt.
+func TestScheduleRetention(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	tsAgo := func(hours int) string { return getTSOStr(now.Add(-time.Duration(hours) * time.Hour).Unix()) }
+	const (
+		complete = v1alpha1.BackupComplete
+		failed   = v1alpha1.BackupFailed
+	)
+	for _, tc := range []struct {
+		name          string
+		count         int32
+		stream        bool
+		phase         v1alpha1.BackupConditionType
+		ts            string
+		change        func(*v1alpha1.Backup)
+		deleteOld     bool
+		truncate      string
+		missingStream bool
+		deleteAttempt bool
+		compact       *metav1.Time
+	}{
+		{name: "no replacement", phase: failed, deleteAttempt: true},
+		{name: "invalid", phase: v1alpha1.BackupInvalid, deleteAttempt: true},
+		{name: "failed with timestamp", phase: failed, deleteAttempt: true, ts: tsAgo(25)},
+		{name: "missing timestamp", phase: complete},
+		{name: "zero timestamp", phase: complete, ts: "0"},
+		{name: "invalid timestamp", phase: complete, ts: "bad"},
+		{name: "inside window", phase: complete, ts: getTSOStr(now.Add(-time.Hour).Unix())},
+		{name: "at boundary", phase: complete, ts: tsAgo(24), deleteOld: true, truncate: tsAgo(24)},
+		{name: "earlier data in newer object", phase: complete, ts: tsAgo(28), deleteAttempt: true, truncate: tsAgo(26)},
+		{name: "deleting", phase: complete, ts: tsAgo(25), change: func(b *v1alpha1.Backup) {
+			b.DeletionTimestamp = &metav1.Time{Time: now}
+			b.Finalizers = []string{label.BackupProtectionFinalizer}
+		}},
+		{name: "other schedule", phase: complete, ts: tsAgo(25), change: func(b *v1alpha1.Backup) { b.OwnerReferences[0].UID = "other" }},
+		{name: "narrower scope", phase: complete, ts: tsAgo(25), change: func(b *v1alpha1.Backup) {
+			b.Spec.Type = v1alpha1.BackupTypeDB
+			b.Spec.BR.DB = "single"
+		}},
+		{name: "different filter", phase: complete, ts: tsAgo(25), change: func(b *v1alpha1.Backup) { b.Spec.TableFilter = []string{"single.*"} }},
+		{name: "missing stream", phase: failed, missingStream: true, deleteAttempt: true},
+		{name: "compact limit", phase: complete, ts: tsAgo(24), deleteOld: true, truncate: tsAgo(25), compact: &metav1.Time{Time: now.Add(-25 * time.Hour)}},
+		{name: "count pending", count: 1},
+		{name: "count failed", count: 1, phase: failed},
+		{name: "count invalid", count: 1, phase: v1alpha1.BackupInvalid},
+		{name: "count log and pending", count: 2, stream: true},
+		{name: "count unknown time", count: 1, phase: complete},
+		{name: "count other cluster", count: 1, phase: complete, ts: getTSOStr(now.Unix()), change: func(b *v1alpha1.Backup) { b.Spec.BR.Cluster = "other" }},
+		{name: "count replacement", count: 1, stream: true, phase: complete, ts: getTSOStr(now.Unix()), deleteOld: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHelper(t)
+			defer h.close()
+			bs := &v1alpha1.BackupSchedule{ObjectMeta: metav1.ObjectMeta{Name: "plan", Namespace: "ns", UID: "schedule"}}
+			bs.Spec.BackupTemplate = v1alpha1.BackupSpec{BR: &v1alpha1.BRConfig{Cluster: "db"}, Mode: v1alpha1.BackupModeSnapshot, Type: v1alpha1.BackupTypeFull}
+			bs.Spec.MaxBackups = pointer.Int32Ptr(1)
+			if tc.count > 0 {
+				bs.Spec.MaxBackups = &tc.count
+			} else {
+				bs.Spec.MaxReservedTime = pointer.StringPtr("24h")
+			}
+			if tc.compact != nil {
+				bs.Spec.CompactBackupTemplate = &v1alpha1.CompactSpec{Concurrency: 4}
+				bs.Status.LastCompactProgress = tc.compact
+			}
+			var stream *v1alpha1.Backup
+			if tc.stream || tc.count == 0 {
+				bs.Spec.LogBackupTemplate = bs.Spec.BackupTemplate.DeepCopy()
+				bs.Spec.LogBackupTemplate.Mode = v1alpha1.BackupModeLog
+				stream = buildLogBackup(bs, now.Add(-48*time.Hour))
+				stream.CreationTimestamp = metav1.NewTime(now.Add(-48 * time.Hour))
+				stream.Status.CommitTs = getTSOStr(stream.CreationTimestamp.Unix())
+				stream.Status.LogCheckpointTs = getTSOStr(now.Unix())
+				stream.Status.Phase = v1alpha1.BackupRunning
+				bs.Status.LogBackup = &stream.Name
+				if !tc.missingStream {
+					h.createBackup(stream)
+				}
+			}
+			create := func(name string, age time.Duration, phase v1alpha1.BackupConditionType, ts string, change func(*v1alpha1.Backup)) {
+				b := buildBackup(bs, now.Add(-age))
+				b.Name = name
+				b.CreationTimestamp = metav1.NewTime(now.Add(-age))
+				b.Status.CommitTs = ts
+				if phase != "" {
+					v1alpha1.UpdateBackupCondition(&b.Status, &v1alpha1.BackupCondition{Type: phase, Status: v1.ConditionTrue})
+				}
+				if change != nil {
+					change(b)
+				}
+				h.createBackup(b)
+			}
+			create("old", 26*time.Hour, complete, getTSOStr(now.Add(-26*time.Hour).Unix()), nil)
+			create("attempt", 25*time.Hour, tc.phase, tc.ts, tc.change)
+			bs.Status.LastBackup = "attempt"
+			m := NewBackupScheduleManager(h.deps).(*backupScheduleManager)
+			m.now = func() time.Time { return now }
+			m.backupGC(bs)
+			get := func(name string) (*v1alpha1.Backup, error) {
+				return h.deps.Clientset.PingcapV1alpha1().Backups(bs.Namespace).Get(context.Background(), name, metav1.GetOptions{})
+			}
+			for name, deleted := range map[string]bool{"old": tc.deleteOld, "attempt": tc.deleteAttempt} {
+				_, err := get(name)
+				if deleted {
+					require.True(t, errors.IsNotFound(err), "%s should be deleted", name)
+				} else {
+					require.NoError(t, err, "%s should survive", name)
+				}
+			}
+			if stream != nil && !tc.missingStream {
+				after, err := get(stream.Name)
+				require.NoError(t, err)
+				require.Equal(t, tc.truncate, after.Spec.LogTruncateUntil)
+			}
+		})
+	}
+}
+
+func TestScheduleRetentionAfterFailures(t *testing.T) {
+	for _, byTime := range []bool{false, true} {
+		t.Run(fmt.Sprintf("byTime=%v", byTime), func(t *testing.T) {
+			h := newHelper(t)
+			defer h.close()
+			now := time.Now().UTC().Truncate(time.Second)
+			bs := &v1alpha1.BackupSchedule{ObjectMeta: metav1.ObjectMeta{Name: "plan", Namespace: "ns", UID: "schedule"}}
+			bs.Spec.BackupTemplate = v1alpha1.BackupSpec{BR: &v1alpha1.BRConfig{Cluster: "db"}, Mode: v1alpha1.BackupModeSnapshot}
+			bs.Spec.MaxBackups = pointer.Int32Ptr(2)
+			if byTime {
+				bs.Spec.MaxReservedTime = pointer.StringPtr("24h")
+			}
+			for _, item := range []struct {
+				name  string
+				age   time.Duration
+				phase v1alpha1.BackupConditionType
+			}{
+				{"good", 3 * time.Hour, v1alpha1.BackupComplete},
+				{"expired", 48 * time.Hour, v1alpha1.BackupInvalid},
+				{"recent", time.Hour, v1alpha1.BackupFailed},
+				{"pending", 0, ""},
+			} {
+				when := now.Add(-item.age)
+				b := buildBackup(bs, when)
+				b.CreationTimestamp = metav1.NewTime(when)
+				b.Name = item.name
+				if item.phase == v1alpha1.BackupComplete {
+					b.Status.CommitTs = getTSOStr(when.Unix())
+				}
+				if item.phase != "" {
+					v1alpha1.UpdateBackupCondition(&b.Status, &v1alpha1.BackupCondition{Type: item.phase, Status: v1.ConditionTrue})
+				}
+				h.createBackup(b)
+			}
+			bs.Status.LastBackup = "pending"
+			NewBackupScheduleManager(h.deps).(*backupScheduleManager).backupGC(bs)
+			got, err := h.deps.Clientset.PingcapV1alpha1().Backups(bs.Namespace).List(context.Background(), metav1.ListOptions{})
+			require.NoError(t, err)
+			var names []string
+			for _, b := range got.Items {
+				names = append(names, b.Name)
+			}
+			require.ElementsMatch(t, []string{"good", "recent", "pending"}, names)
+		})
+	}
 }
