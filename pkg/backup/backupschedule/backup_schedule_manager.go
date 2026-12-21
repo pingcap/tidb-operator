@@ -770,8 +770,8 @@ func (bm *backupScheduleManager) backupGCByMaxReservedTime(bs *v1alpha1.BackupSc
 	}
 
 	if truncateTSO > 0 {
-		// truncate the log backup
-		if err = bm.deps.BackupControl.TruncateLogBackup(logBackup, truncateTSO); err != nil {
+		// TruncateLogBackup mutates the spec. Keep the informer object read-only.
+		if err = bm.deps.BackupControl.TruncateLogBackup(logBackup.DeepCopy(), truncateTSO); err != nil {
 			klog.Errorf("backup schedule %s/%s truncate log backup %s failed, truncateTSO %d, err %v", ns, bsName, logBackup.GetName(), truncateTSO, err)
 			return
 		}

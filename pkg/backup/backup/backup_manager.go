@@ -551,7 +551,7 @@ func (bm *backupManager) makeBackupJob(backup *v1alpha1.Backup, tc *v1alpha1.Tid
 			}
 		case v1alpha1.LogTruncateCommand:
 			updateStatus = &controller.BackupUpdateStatus{
-				LogTruncatingUntil: &backup.Spec.LogTruncateUntil,
+				LogTruncatingUntil: pointer.StringPtr(backup.Spec.LogTruncateUntil),
 			}
 		}
 	}
@@ -1188,7 +1188,7 @@ func (bm *backupManager) skipLogBackupSync(backup *v1alpha1.Backup) (bool, error
 		updateStatus := &controller.BackupUpdateStatus{
 			TimeStarted:        &metav1.Time{Time: time.Now()},
 			TimeCompleted:      &metav1.Time{Time: time.Now()},
-			LogTruncatingUntil: &backup.Spec.LogTruncateUntil,
+			LogTruncatingUntil: pointer.StringPtr(backup.Spec.LogTruncateUntil),
 		}
 		err = bm.statusUpdater.Update(backup, &v1alpha1.BackupCondition{
 			Command: v1alpha1.LogTruncateCommand,
