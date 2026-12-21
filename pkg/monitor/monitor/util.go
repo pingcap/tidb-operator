@@ -1253,6 +1253,8 @@ func getMonitorStatefulSet(sa *core.ServiceAccount, secret *core.Secret, monitor
 	}
 
 	if monitor.Spec.AutomountServiceAccountToken != nil && !*monitor.Spec.AutomountServiceAccountToken {
+		// Also on the pod, as BuildPodSpec does: a policy can take the mount below for an automounted token.
+		statefulSet.Spec.Template.Spec.AutomountServiceAccountToken = monitor.Spec.AutomountServiceAccountToken
 		statefulSet.Spec.Template.Spec.Volumes = append(
 			statefulSet.Spec.Template.Spec.Volumes,
 			util.SATokenProjectionVolume(),
