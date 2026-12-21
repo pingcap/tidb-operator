@@ -1189,3 +1189,33 @@ func TestScheduleFailureBeforePrepare(t *testing.T) {
 		})
 	}
 }
+
+func TestLogCommandScheduledTruncateKeepsCacheReadOnly(t *testing.T) {
+	h := newHelper(t)
+	defer h.close()
+	bs := &v1alpha1.BackupSchedule{ObjectMeta: metav1.ObjectMeta{Name: "schedule", Namespace: "ns"}}
+	bs.Spec.MaxReservedTime = pointer.StringPtr("24h")
+	labels := label.NewBackupSchedule().Instance(bs.Name).BackupSchedule(bs.Name).Labels()
+	now := time.Now()
+	for _, days := range []int{4, 3, 2, 1} {
+		created := now.AddDate(0, 0, -days)
+		ts := created.Unix()
+		b := fakeBackup(&ts)
+		b.ObjectMeta = metav1.ObjectMeta{Namespace: bs.Namespace, Name: fmt.Sprintf("snap-%d", days), Labels: labels, CreationTimestamp: metav1.NewTime(created)}
+		v1alpha1.UpdateBackupCondition(&b.Status, &v1alpha1.BackupCondition{Type: v1alpha1.BackupComplete, Status: v1.ConditionTrue})
+		h.createBackup(b)
+	}
+	start, checkpoint := now.AddDate(0, 0, -3).Unix(), now.Add(-10*time.Minute).Unix()
+	stream := fakeLogBackup(&start, &checkpoint)
+	stream.ObjectMeta = metav1.ObjectMeta{Namespace: bs.Namespace, Name: "stream", Labels: labels}
+	stream.Spec.Mode = v1alpha1.BackupModeLog
+	stream.Status.Phase = v1alpha1.BackupRunning
+	h.createBackup(stream)
+	cached, err := h.deps.BackupLister.Backups(bs.Namespace).Get(stream.Name)
+	require.NoError(t, err)
+	NewBackupScheduleManager(h.deps).(*backupScheduleManager).backupGCByMaxReservedTime(bs)
+	updated, err := h.deps.Clientset.PingcapV1alpha1().Backups(bs.Namespace).Get(context.Background(), stream.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, getTSOStr(now.AddDate(0, 0, -2).Unix()), updated.Spec.LogTruncateUntil)
+	require.Empty(t, cached.Spec.LogTruncateUntil)
+}

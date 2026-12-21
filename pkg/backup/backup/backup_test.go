@@ -1752,3 +1752,24 @@ func TestLogCommandDeleteWhilePausing(t *testing.T) {
 	_, err = jobs.Get(ctx, b.GetStopLogBackupJobName(), metav1.GetOptions{})
 	require.NoError(t, err)
 }
+
+func TestLogCommandKeepsScheduledCutoff(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := backupReadinessCluster("clusters")
+	b := backupForReadinessTest(tc, v1alpha1.BackupModeLog)
+	b.Status.CommitTs = "100"
+	b.Status.Phase = v1alpha1.BackupRunning
+	b.Spec.LogSubcommand = v1alpha1.LogStartCommand
+	b.Spec.LogTruncateUntil = "200"
+	bm := NewBackupManager(h.Deps).(*backupManager)
+	job, update, _, err := bm.makeBackupJob(b, tc)
+	require.NoError(t, err)
+	require.Contains(t, job.Spec.Template.Spec.Containers[0].Args, "--truncate-until=200")
+	latest := b.DeepCopy()
+	latest.Spec.LogTruncateUntil = "300"
+	h.createBackup(latest)
+	require.NoError(t, bm.UpdateStatus(b, &v1alpha1.BackupCondition{Command: v1alpha1.LogTruncateCommand, Type: v1alpha1.BackupScheduled, Status: corev1.ConditionTrue}, update))
+	require.Equal(t, "300", b.Spec.LogTruncateUntil)
+	require.Equal(t, "200", b.Status.LogSubCommandStatuses[v1alpha1.LogTruncateCommand].LogTruncatingUntil)
+}
