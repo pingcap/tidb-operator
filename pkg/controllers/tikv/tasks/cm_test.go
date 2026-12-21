@@ -979,7 +979,7 @@ prefix = "data"
 		fc := client.NewFakeClient(append([]client.Object{cluster, kv}, workers...)...)
 		rc := &ReconcileContext{State: st}
 		require.True(t, CondNeedsTiKVWorkers(rc).Satisfy())
-		res, _ := task.RunTask(t.Context(), common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc, rc.TiKVWorkerSlice(), fc))
+		res, _ := task.RunTask(t.Context(), common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc.TiKVWorker(), fc))
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 
 		// Rendering must use the snapshot from the context task.
@@ -1022,7 +1022,7 @@ prefix = "data"
 	run := func() task.Result {
 		rc := &ReconcileContext{State: st}
 		res, _ := task.RunTask(t.Context(), task.Block(
-			task.If(CondNeedsTiKVWorkers(rc), common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc, rc.TiKVWorkerSlice(), fc)),
+			task.If(CondNeedsTiKVWorkers(rc), common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc.TiKVWorker(), fc)),
 			TaskConfigMap(rc, fc, manager, cache),
 		))
 		return res

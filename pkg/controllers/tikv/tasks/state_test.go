@@ -93,7 +93,7 @@ func TestState(t *testing.T) {
 	}
 }
 
-func TestTiKVWorkerSliceIsIndependentOfPeers(t *testing.T) {
+func TestTiKVWorkerStateIsIndependentOfPeers(t *testing.T) {
 	// Model a TiKV controller that also lists its own peers.
 	s := &struct {
 		State
@@ -114,18 +114,20 @@ func TestTiKVWorkerSliceIsIndependentOfPeers(t *testing.T) {
 		v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTiKVWorker,
 	}
 	c := client.NewFakeClient(peer, worker)
+	workers := s.TiKVWorker()
 	load := task.Block(
 		common.TaskContextPeerSlice(s, c),
-		common.TaskContextClusterInstanceSlice[scope.TiKVWorker](s, s.TiKVWorkerSlice(), c),
+		common.TaskContextClusterInstanceSlice[scope.TiKVWorker](workers, c),
 	)
 	s.SetCluster(cluster)
+	require.Same(t, cluster, workers.Cluster())
 	current := peer.DeepCopy()
 	current.Name = "kv-0"
 	s.SetObject(current)
 	res, _ := task.RunTask(t.Context(), load)
 	require.Equal(t, task.SComplete, res.Status(), res.Message())
 	require.Len(t, s.InstanceSlice(), 1)
-	require.Len(t, s.TiKVWorkerSlice().InstanceSlice(), 1)
+	require.Len(t, s.TiKVWorker().InstanceSlice(), 1)
 	assert.Equal(t, peer.Name, s.InstanceSlice()[0].Name)
-	assert.Equal(t, worker.Name, s.TiKVWorkerSlice().InstanceSlice()[0].Name)
+	assert.Equal(t, worker.Name, s.TiKVWorker().InstanceSlice()[0].Name)
 }
