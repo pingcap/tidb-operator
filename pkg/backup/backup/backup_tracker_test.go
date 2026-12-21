@@ -1799,3 +1799,107 @@ func TestQueryFailureReportRechecksBackupOnRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestLateLogCommandAfterStop(t *testing.T) {
+	for _, cmd := range []v1alpha1.LogSubCommandType{v1alpha1.LogPauseCommand, v1alpha1.LogResumeCommand, v1alpha1.LogTruncateCommand} {
+		t.Run(string(cmd), func(t *testing.T) {
+			b := &v1alpha1.Backup{
+				ObjectMeta: metav1.ObjectMeta{Name: "stream", Namespace: "ns", UID: "stream-uid", ResourceVersion: "1"},
+				Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, LogSubcommand: v1alpha1.LogStopCommand, LogTruncateUntil: "200"},
+				Status:     v1alpha1.BackupStatus{Phase: v1alpha1.BackupRunning, CommitTs: "100"},
+			}
+			stopped := b.DeepCopy()
+			stopped.ResourceVersion = "2"
+			stopped.Status.Phase = v1alpha1.BackupStopped
+			stopped.Status.LogSubCommandStatuses = map[v1alpha1.LogSubCommandType]v1alpha1.LogSubCommandStatus{
+				v1alpha1.LogStopCommand: {Command: v1alpha1.LogStopCommand, Phase: v1alpha1.BackupComplete},
+			}
+			indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+			require.NoError(t, indexer.Add(b.DeepCopy()))
+			client := fake.NewSimpleClientset(stopped.DeepCopy())
+			writes := 0
+			client.PrependReactor("update", "backups", func(clienttesting.Action) (bool, runtime.Object, error) {
+				writes++
+				if writes == 1 {
+					require.NoError(t, indexer.Update(stopped))
+					return true, nil, apierrors.NewConflict(v1alpha1.Resource("backups"), b.Name, errors.New("stale version"))
+				}
+				return false, nil, nil
+			})
+			updater := controller.NewRealBackupConditionUpdater(client, listers.NewBackupLister(indexer), nil)
+			status := &controller.BackupUpdateStatus{}
+			if cmd == v1alpha1.LogTruncateCommand {
+				cutoff := b.Spec.LogTruncateUntil
+				status.LogSuccessTruncateUntil = &cutoff
+			}
+			require.NoError(t, updater.Update(b, &v1alpha1.BackupCondition{Command: cmd, Type: v1alpha1.BackupComplete, Status: corev1.ConditionTrue}, status))
+			stored, err := client.PingcapV1alpha1().Backups("ns").Get(context.Background(), b.Name, metav1.GetOptions{})
+			require.NoError(t, err)
+			require.Equal(t, v1alpha1.BackupStopped, stored.Status.Phase)
+			if cmd == v1alpha1.LogTruncateCommand {
+				require.Equal(t, 2, writes)
+				require.Equal(t, "200", stored.Status.LogSuccessTruncateUntil)
+			} else {
+				require.Equal(t, 1, writes)
+				require.Equal(t, stopped.Status, stored.Status)
+			}
+		})
+	}
+}
+
+func TestLateLogCommandDuringDeletion(t *testing.T) {
+	now := metav1.Now()
+	for _, stop := range []v1alpha1.BackupCondition{
+		{Type: v1alpha1.BackupStopped, Status: corev1.ConditionTrue},
+		{Type: v1alpha1.BackupComplete, Command: v1alpha1.LogStopCommand, Status: corev1.ConditionTrue},
+	} {
+		b := &v1alpha1.Backup{ObjectMeta: metav1.ObjectMeta{Name: "stream", Namespace: "ns", UID: "current", DeletionTimestamp: &now},
+			Spec:   v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, CleanPolicy: v1alpha1.CleanPolicyTypeRetain},
+			Status: v1alpha1.BackupStatus{Phase: stop.Type, Conditions: []v1alpha1.BackupCondition{stop}}}
+		indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+		require.NoError(t, indexer.Add(b.DeepCopy()))
+		client := fake.NewSimpleClientset(b.DeepCopy())
+		updater := controller.NewRealBackupConditionUpdater(client, listers.NewBackupLister(indexer), nil)
+		err := updater.Update(b.DeepCopy(), &v1alpha1.BackupCondition{Command: v1alpha1.LogTruncateCommand, Type: v1alpha1.BackupRunning, Status: corev1.ConditionTrue}, nil)
+		require.True(t, controller.IsIgnoreError(err))
+		require.Empty(t, client.Actions())
+	}
+}
+
+func TestLateLogCheckpointAfterReplacement(t *testing.T) {
+	old := &v1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "stream", UID: "old"},
+		Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog},
+	}
+	current := old.DeepCopy()
+	current.UID = "new"
+	indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+	require.NoError(t, indexer.Add(current))
+	client := fake.NewSimpleClientset(current.DeepCopy())
+	updater := controller.NewRealBackupConditionUpdater(client, listers.NewBackupLister(indexer), nil)
+	ts := "200"
+	err := updater.Update(old, nil, &controller.BackupUpdateStatus{LogCheckpointTs: &ts})
+	require.True(t, controller.IsIgnoreError(err))
+	require.Empty(t, client.Actions())
+}
+
+func TestLogCommandAlreadyTruncatedAfterStop(t *testing.T) {
+	b := &v1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "stream", UID: "stream-uid"},
+		Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, LogSubcommand: v1alpha1.LogStopCommand, LogTruncateUntil: "200"},
+		Status:     v1alpha1.BackupStatus{Phase: v1alpha1.BackupStopped, CommitTs: "100", LogSuccessTruncateUntil: "300"},
+	}
+	indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+	require.NoError(t, indexer.Add(b.DeepCopy()))
+	client := fake.NewSimpleClientset(b.DeepCopy())
+	bm := &backupManager{backupTracker: &backupTracker{}, statusUpdater: controller.NewRealBackupConditionUpdater(client, listers.NewBackupLister(indexer), nil)}
+	for i := 0; i < 2; i++ {
+		skip, err := bm.skipBackupSync(b)
+		require.NoError(t, err)
+		require.True(t, skip)
+		require.True(t, v1alpha1.IsBackupComplete(b))
+		require.Equal(t, "300", b.Status.LogSuccessTruncateUntil)
+		require.NoError(t, indexer.Update(b.DeepCopy()))
+	}
+	require.Len(t, client.Actions(), 1, "do not rewrite completion on every reconcile")
+}

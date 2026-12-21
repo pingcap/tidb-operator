@@ -609,7 +609,9 @@ func TestCleanLogBackupWaitsForStop(t *testing.T) {
 					require.NoError(t, err)
 					_, complete := v1alpha1.GetBackupCondition(&current.Status, v1alpha1.BackupComplete)
 					require.NotNil(t, complete)
-					require.Equal(t, v1alpha1.LogTruncateCommand, complete.Command)
+					// During deletion a late truncate must preserve the stop evidence.
+					require.Equal(t, v1alpha1.LogStopCommand, complete.Command)
+					require.NotEqual(t, truncatedUntil, current.Status.LogSuccessTruncateUntil)
 					require.True(t, IsLogBackupStoppedForCleanup(current))
 				}
 			} else {
@@ -1694,6 +1696,24 @@ func TestLogCommandReuseAndCleanup(t *testing.T) {
 	next, err := jobs.Get(ctx, old.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	require.Contains(t, next.Spec.Template.Spec.Containers[0].Args, "--truncate-until=300")
+}
+
+func TestLogCommandStopIsTerminal(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := newBackupReadinessCluster("clusters")
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	h.createReadinessCluster(tc)
+	b := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	b.Status.CommitTs = "100"
+	b.Status.Phase = v1alpha1.BackupStopped
+	b.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+	bm := NewBackupManager(h.Deps)
+	h.createReadinessBackup(b)
+	require.NoError(t, bm.Sync(b.DeepCopy()))
+	list, err := h.Deps.KubeClientset.BatchV1().Jobs(b.Namespace).List(context.Background(), metav1.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, list.Items, 0)
 }
 
 func TestLogCommandDeleteWhilePausing(t *testing.T) {

@@ -445,6 +445,10 @@ func (bm *backupManager) skipBackupSync(backup *v1alpha1.Backup) (bool, error) {
 			// The log backup command needs to be executed, don't skip
 			return false, nil
 		}
+		// A stopped stream can still truncate retained logs, but has no tracker.
+		if v1alpha1.IsLogBackupAlreadyStop(backup) {
+			return true, nil
+		}
 		// The log backup command can be skipped, but we still need to sync kernel status
 		return bm.backupTracker.SyncLogBackupState(backup)
 	case v1alpha1.BackupModeVolumeSnapshot:
@@ -1169,14 +1173,18 @@ func (bm *backupManager) skipLogBackupSync(backup *v1alpha1.Backup) (bool, error
 	}
 
 	command := v1alpha1.ParseLogBackupSubcommand(backup)
-	if command != v1alpha1.LogTruncateCommand && v1alpha1.IsLogSubcommandAlreadySync(backup, command) {
+	if command != v1alpha1.LogTruncateCommand && (v1alpha1.IsLogBackupAlreadyStop(backup) || v1alpha1.IsLogSubcommandAlreadySync(backup, command)) {
 		return true, nil
 	}
 
 	// Handle the special case for LogTruncateCommand
 	var err error
 	if command == v1alpha1.LogTruncateCommand && v1alpha1.IsLogBackupAlreadyTruncate(backup) {
-		// If skipping truncate, update status
+		// Record a skipped cutoff only once. Changing the timestamps on every
+		// reconcile would enqueue the same request again.
+		if v1alpha1.IsBackupComplete(backup) {
+			return true, nil
+		}
 		updateStatus := &controller.BackupUpdateStatus{
 			TimeStarted:        &metav1.Time{Time: time.Now()},
 			TimeCompleted:      &metav1.Time{Time: time.Now()},

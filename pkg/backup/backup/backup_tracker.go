@@ -258,7 +258,7 @@ func (bt *backupTracker) refreshLogBackupProgress(ns, name string) {
 		// Check if should stop tracking
 		if backup.DeletionTimestamp != nil ||
 			backup.Status.Phase == v1alpha1.BackupComplete ||
-			backup.Status.Phase == v1alpha1.BackupStopped {
+			v1alpha1.IsLogBackupAlreadyStop(backup) {
 			klog.Infof("log backup %s/%s is being deleted/complete/stopped, will remove %s from tracker", ns, name, logkey)
 			bt.removeLogBackup(ns, name)
 			return
