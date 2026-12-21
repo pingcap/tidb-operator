@@ -16,6 +16,7 @@ package coreutil
 
 import (
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
@@ -53,4 +54,15 @@ func TiKVWorkerCompactorURLFromRef(c *v1alpha1.Cluster, name string) string {
 // TiKVWorkerAvailable excludes terminating workers even if their last Ready condition is still true.
 func TiKVWorkerAvailable(w *v1alpha1.TiKVWorker) bool {
 	return w.DeletionTimestamp.IsZero() && meta.IsStatusConditionTrue(w.Status.Conditions, v1alpha1.CondReady)
+}
+
+// ReadyTiKVWorkerGroups returns groups with at least one available worker.
+func ReadyTiKVWorkerGroups(workers []*v1alpha1.TiKVWorker) sets.Set[string] {
+	ready := sets.New[string]()
+	for _, worker := range workers {
+		if TiKVWorkerAvailable(worker) {
+			ready.Insert(worker.Labels[v1alpha1.LabelKeyGroup])
+		}
+	}
+	return ready
 }

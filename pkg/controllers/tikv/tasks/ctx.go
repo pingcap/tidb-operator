@@ -19,13 +19,9 @@ import (
 
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/sets"
 
-	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
@@ -42,8 +38,6 @@ type ReconcileContext struct {
 	PDSynced bool
 
 	Store *pdv1.Store
-
-	ReadyWorkerGroups sets.Set[string]
 
 	// IsStoreReady will be set only when pd is synced and the store is ok
 	// It may be outdated so the tikv is healthy only when the pod is also available
@@ -127,27 +121,8 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager) task
 	})
 }
 
-func TaskContextTiKVWorkers(state *ReconcileContext, c client.Client) task.Task {
-	return task.NameTaskFunc("ContextTiKVWorkers", func(ctx context.Context) task.Result {
-		if state.Object().Spec.RemoteWorkers == nil || !state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
-			return task.Complete().With("worker availability is not required")
-		}
-		if !state.FeatureGates().Enabled(metav1alpha1.TiKVConfigHotReload) {
-			return task.Fail().With("TiKVWorkerScaleToZero requires TiKVConfigHotReload")
-		}
-
-		cluster := state.Cluster()
-		workers, err := apicall.ListClusterInstances[scope.TiKVWorker](ctx, c, cluster.Namespace, cluster.Name)
-		if err != nil {
-			return task.Fail().With("cannot list TiKV workers: %v", err)
-		}
-		ready := sets.New[string]()
-		for _, worker := range workers {
-			if coreutil.TiKVWorkerAvailable(worker) {
-				ready.Insert(worker.Labels[v1alpha1.LabelKeyGroup])
-			}
-		}
-		state.ReadyWorkerGroups = ready
-		return task.Complete().With("found %d ready TiKV worker groups", len(ready))
+func CondNeedsTiKVWorkers(state State) task.Condition {
+	return task.CondFunc(func() bool {
+		return state.Object().Spec.RemoteWorkers != nil && state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero)
 	})
 }

@@ -378,3 +378,14 @@ remote-compactor-addr = "compactor"
 	assert.Contains(t, string(data), "remote-coprocessor-addr = ''")
 	assert.Contains(t, string(data), "remote-compactor-addr = 'compactor'")
 }
+
+func TestOverlayWorkerScaleToZeroRequiresHotReload(t *testing.T) {
+	cluster := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Namespace: "ns"}}
+	kv := &v1alpha1.TiKV{ObjectMeta: metav1.ObjectMeta{Name: "kv-0", Namespace: "ns"}}
+	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker: v1alpha1.WorkerReference{Name: "default"},
+	}
+	fg := features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero})
+	cfg := &Config{}
+	require.ErrorContains(t, cfg.Overlay(cluster, kv, fg, nil), "TiKVWorkerScaleToZero requires TiKVConfigHotReload")
+}

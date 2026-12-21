@@ -123,7 +123,7 @@ func TaskConfigMap(
 		if err := decoder.Decode([]byte(state.Object().Spec.Config), &cfg); err != nil {
 			return task.Fail().With("tikv config cannot be decoded: %v", err)
 		}
-		if err := cfg.Overlay(state.Cluster(), state.Object(), state.FeatureGates(), state.ReadyWorkerGroups); err != nil {
+		if err := cfg.Overlay(state.Cluster(), state.Object(), state.FeatureGates(), coreutil.ReadyTiKVWorkerGroups(state.InstanceSlice())); err != nil {
 			return task.Fail().With("cannot generate tikv config: %v", err)
 		}
 

@@ -125,6 +125,9 @@ func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg feat
 	}
 
 	if refs := tikv.Spec.RemoteWorkers; refs != nil {
+		if fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !fg.Enabled(metav1alpha1.TiKVConfigHotReload) {
+			return fmt.Errorf("TiKVWorkerScaleToZero requires TiKVConfigHotReload")
+		}
 		c.overlayWorkers(cluster, refs, fg, ready)
 	}
 

@@ -653,3 +653,30 @@ func TestTaskContextPeerSlicePreservesAllPeers(t *testing.T) {
 		})
 	}
 }
+
+func TestTaskContextClusterInstanceSlice(t *testing.T) {
+	state := &peerSliceState{fakeObjectState: newFakeObjectState[scope.PD](&v1alpha1.PD{})}
+	state.SetCluster(&v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "tc", Namespace: "test"}})
+	pd := func(name, namespace, cluster, group string) *v1alpha1.PD {
+		return &v1alpha1.PD{ObjectMeta: metav1.ObjectMeta{
+			Name: name, Namespace: namespace,
+			Labels: map[string]string{
+				v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
+				v1alpha1.LabelKeyCluster:   cluster,
+				v1alpha1.LabelKeyComponent: "pd",
+				v1alpha1.LabelKeyGroup:     group,
+			},
+		}}
+	}
+	c := client.NewFakeClient(
+		pd("pd-a", "test", "tc", "a"),
+		pd("pd-b", "test", "tc", "b"),
+		pd("other-cluster", "test", "other", "a"),
+		pd("other-namespace", "other", "tc", "a"),
+	)
+	result, _ := task.RunTask(t.Context(), TaskContextClusterInstanceSlice[scope.PD](state, c))
+	require.Equal(t, task.SComplete, result.Status(), result.Message())
+	require.Len(t, state.peers, 2)
+	assert.Equal(t, "pd-a", state.peers[0].Name)
+	assert.Equal(t, "pd-b", state.peers[1].Name)
+}

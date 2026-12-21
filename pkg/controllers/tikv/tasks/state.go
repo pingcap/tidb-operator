@@ -41,6 +41,7 @@ type state struct {
 
 	cluster *v1alpha1.Cluster
 	tikv    *v1alpha1.TiKV
+	workers []*v1alpha1.TiKVWorker
 	pod     *corev1.Pod
 
 	// Pod cannot be updated when call DELETE API, so we have to set this field to indicate
@@ -63,6 +64,7 @@ type State interface {
 	stateutil.Key
 	stateutil.RWObject[*v1alpha1.TiKV]
 	stateutil.RWCluster
+	stateutil.RWInstanceSlice[*v1alpha1.TiKVWorker]
 	stateutil.RWStatusChanged
 	stateutil.RWPod
 	stateutil.RWHealth
@@ -84,6 +86,14 @@ func (s *state) Object() *v1alpha1.TiKV {
 
 func (s *state) SetObject(tikv *v1alpha1.TiKV) {
 	s.tikv = tikv
+}
+
+func (s *state) InstanceSlice() []*v1alpha1.TiKVWorker {
+	return s.workers
+}
+
+func (s *state) SetInstanceSlice(workers []*v1alpha1.TiKVWorker) {
+	s.workers = workers
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {

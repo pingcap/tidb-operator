@@ -41,6 +41,7 @@ import (
 	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	tikvapi "github.com/pingcap/tidb-operator/v2/pkg/tikvapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
 	tikvm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tikv"
@@ -977,7 +978,8 @@ prefix = "data"
 		t.Helper()
 		fc := client.NewFakeClient(append([]client.Object{cluster, kv}, workers...)...)
 		rc := &ReconcileContext{State: st}
-		res, _ := task.RunTask(t.Context(), TaskContextTiKVWorkers(rc, fc))
+		require.True(t, CondNeedsTiKVWorkers(rc).Satisfy())
+		res, _ := task.RunTask(t.Context(), common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc, fc))
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 
 		// Rendering must use the snapshot from the context task.
@@ -1020,7 +1022,7 @@ prefix = "data"
 	run := func() task.Result {
 		rc := &ReconcileContext{State: st}
 		res, _ := task.RunTask(t.Context(), task.Block(
-			TaskContextTiKVWorkers(rc, fc),
+			task.If(CondNeedsTiKVWorkers(rc), common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc, fc)),
 			TaskConfigMap(rc, fc, manager, cache),
 		))
 		return res
@@ -1033,8 +1035,7 @@ prefix = "data"
 	// TiKV instances without worker references do not need a worker list.
 	refs := kv.Spec.RemoteWorkers
 	kv.Spec.RemoteWorkers = nil
-	res, _ = task.RunTask(t.Context(), TaskContextTiKVWorkers(&ReconcileContext{State: st}, fc))
-	require.Equal(t, task.SComplete, res.Status(), res.Message())
+	require.False(t, CondNeedsTiKVWorkers(st).Satisfy())
 	kv.Spec.RemoteWorkers = refs
 
 	// A disabled gate must preserve static addresses without listing workers.
