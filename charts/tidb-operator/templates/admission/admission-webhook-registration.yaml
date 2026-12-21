@@ -1,4 +1,4 @@
-{{- if .Values.admissionWebhook.create }}
+{{- if or .Values.admissionWebhook.create (.Values.azureHypervPTP).enabled }}
 apiVersion: apiregistration.k8s.io/v1
 kind: APIService
 metadata:
@@ -24,7 +24,7 @@ spec:
     name: tidb-admission-webhook
     namespace: {{ .Release.Namespace }}
 ---
-{{- if .Values.admissionWebhook.validation.statefulSets }}
+{{- if and .Values.admissionWebhook.create .Values.admissionWebhook.validation.statefulSets }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
@@ -65,7 +65,7 @@ webhooks:
         resources: ["statefulsets"]
 {{- end }}
 ---
-{{- if .Values.admissionWebhook.validation.pingcapResources }}
+{{- if and .Values.admissionWebhook.create .Values.admissionWebhook.validation.pingcapResources }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
@@ -99,7 +99,7 @@ webhooks:
         resources: ["tidbclusters"]
 {{- end }}
 ---
-{{- if .Values.admissionWebhook.mutation.pingcapResources }}
+{{- if and .Values.admissionWebhook.create .Values.admissionWebhook.mutation.pingcapResources }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingWebhookConfiguration
 metadata:
@@ -131,5 +131,41 @@ webhooks:
         apiGroups: [ "pingcap.com"]
         apiVersions: ["v1alpha1"]
         resources: ["tidbclusters"]
+{{- end }}
+---
+{{- if (.Values.azureHypervPTP).enabled }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: tidb-azure-hyperv-ptp
+webhooks:
+  - name: hyperv-ptp.tidb.pingcap.com
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Ignore
+    timeoutSeconds: 2
+    {{- if not .Values.clusterScoped }}
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Release.Namespace }}
+    {{- end }}
+    objectSelector:
+      matchLabels:
+        app.kubernetes.io/managed-by: tidb-operator
+        app.kubernetes.io/component: tikv
+    rules:
+      - operations: ["CREATE"]
+        apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["pods"]
+        scope: Namespaced
+    clientConfig:
+      service:
+        name: kubernetes
+        namespace: default
+        path: /apis/admission.tidb.pingcap.com/v1alpha1/hypervptpmutations
+      {{- with .Values.admissionWebhook.cabundle }}
+      caBundle: {{ . }}
+      {{- end }}
 {{- end }}
 {{- end }}
