@@ -25,6 +25,7 @@ import (
 	"github.com/pingcap/tidb-operator/pkg/apis/label"
 	"github.com/pingcap/tidb-operator/pkg/apis/pingcap/v1alpha1"
 	"github.com/pingcap/tidb-operator/pkg/backup/constants"
+	listers "github.com/pingcap/tidb-operator/pkg/client/listers/pingcap/v1alpha1"
 	"github.com/pingcap/tidb-operator/pkg/controller"
 	"github.com/stretchr/testify/require"
 	batchv1 "k8s.io/api/batch/v1"
@@ -32,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/client-go/tools/cache"
 	"k8s.io/utils/pointer"
 )
 
@@ -45,6 +47,7 @@ func TestManager(t *testing.T) {
 	bs := &v1alpha1.BackupSchedule{}
 	bs.Namespace = "ns"
 	bs.Name = "bsname"
+	bs.Spec.BackupTemplate.BR = &v1alpha1.BRConfig{Cluster: "db"}
 
 	// test pause
 	bs.Spec.Pause = true
@@ -141,7 +144,7 @@ func TestManager(t *testing.T) {
 	helper.checkBacklist(bs.Namespace, 3, false)
 
 	t.Log("test has log backup")
-	bs.Spec.LogBackupTemplate = &v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog}
+	bs.Spec.LogBackupTemplate = &v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, BR: bs.Spec.BackupTemplate.BR}
 	logBackup := buildLogBackup(bs, now.Add(-72*time.Hour))
 	logBackup.Status.CommitTs = getTSOStr(now.Add(-72 * time.Hour).Unix())
 	logBackup.Status.LogCheckpointTs = getTSOStr(now.Unix())
@@ -828,113 +831,43 @@ func TestSyncWithEmptyMinCompactStartTs(t *testing.T) {
 }
 
 func TestCalculateExpiredBackupsWithLogBackup(t *testing.T) {
-	g := NewGomegaWithT(t)
-	type testCase struct {
-		backups                   []*v1alpha1.Backup
-		logBackup                 *v1alpha1.Backup
-		reservedTime              time.Duration
-		expectedDeleteBackupCount int
-		expectedTruncateTS        uint64
-	}
-
-	var (
-		now       = time.Now()
-		last10Min = now.Add(-time.Minute * 10).Unix()
-		last1Day  = now.Add(-time.Hour * 24 * 1).Unix()
-		last2Day  = now.Add(-time.Hour * 24 * 2).Unix()
-		last3Day  = now.Add(-time.Hour * 24 * 3).Unix()
-		last4Day  = now.Add(-time.Hour * 24 * 4).Unix()
-	)
-
-	testCases := []*testCase{
-		// no backup should be deleted and log backup just start, no commit ts/checkpoint ts
-		{
-			backups: []*v1alpha1.Backup{
-				fakeBackup(&last10Min),
-			},
-			logBackup:                 fakeLogBackup(nil, nil),
-			reservedTime:              24 * time.Hour,
-			expectedDeleteBackupCount: 0,
-			expectedTruncateTS:        0,
-		},
-		// backup should be delete and log backup just start, no commit ts/checkpoint ts
-		{
-			backups: []*v1alpha1.Backup{
-				fakeBackup(&last3Day),
-				fakeBackup(&last2Day),
-				fakeBackup(&last1Day),
-				fakeBackup(&last10Min),
-			},
-			logBackup:                 fakeLogBackup(&last10Min, nil),
-			reservedTime:              24 * time.Hour,
-			expectedDeleteBackupCount: 1,
-			expectedTruncateTS:        0,
-		},
-		// no backup should be deleted, has log backup
-		{
-			backups: []*v1alpha1.Backup{
-				fakeBackup(&last3Day),
-				fakeBackup(&last1Day),
-			},
-			logBackup:                 fakeLogBackup(&last4Day, &last10Min),
-			reservedTime:              24 * time.Hour,
-			expectedDeleteBackupCount: 0,
-			expectedTruncateTS:        0,
-		},
-		// 1 backup should be deleted, no log backup should be truncated
-		{
-			backups: []*v1alpha1.Backup{
-				fakeBackup(&last3Day),
-				fakeBackup(&last2Day),
-				fakeBackup(&last1Day),
-			},
-			logBackup:                 fakeLogBackup(&last1Day, &last10Min),
-			reservedTime:              24 * time.Hour,
-			expectedDeleteBackupCount: 1,
-			expectedTruncateTS:        0,
-		},
-		// 2 backup should be deleted, no log backup should be truncated
-		{
-			backups: []*v1alpha1.Backup{
-				fakeBackup(&last4Day),
-				fakeBackup(&last3Day),
-				fakeBackup(&last2Day),
-				fakeBackup(&last1Day),
-			},
-			logBackup:                 fakeLogBackup(&last1Day, &last10Min),
-			reservedTime:              24 * time.Hour,
-			expectedDeleteBackupCount: 2,
-			expectedTruncateTS:        0,
-		},
-		// 2 backup should be deleted, has log backup should be truncated
-		{
-			backups: []*v1alpha1.Backup{
-				fakeBackup(&last4Day),
-				fakeBackup(&last3Day),
-				fakeBackup(&last2Day),
-				fakeBackup(&last1Day),
-			},
-			logBackup:                 fakeLogBackup(&last3Day, &last10Min),
-			reservedTime:              24 * time.Hour,
-			expectedDeleteBackupCount: 2,
-			expectedTruncateTS:        getTSO(last2Day),
-		},
-	}
-
-	for _, tc := range testCases {
-		bs := &v1alpha1.BackupSchedule{ObjectMeta: metav1.ObjectMeta{Name: "plan", UID: "schedule"}}
-		bs.Spec.MaxReservedTime = pointer.StringPtr(tc.reservedTime.String())
-		tc.logBackup.Name = "stream"
-		tc.logBackup.Spec.Mode = v1alpha1.BackupModeLog
-		bs.Status.LogBackup = &tc.logBackup.Name
-		backups := append(tc.backups, tc.logBackup)
-		for _, b := range backups {
-			b.OwnerReferences = []metav1.OwnerReference{controller.GetBackupScheduleOwnerRef(bs)}
-		}
-		deletedBackups, truncateTS, err := classifyBackups(bs, backups).expired(bs, now)
-		g.Expect(err).Should(BeNil())
-		g.Expect(len(deletedBackups)).Should(Equal(tc.expectedDeleteBackupCount))
-		g.Expect(truncateTS).Should(Equal(tc.expectedTruncateTS))
+	now := time.Now()
+	recent := now.Add(-10 * time.Minute).Unix()
+	day := func(days int) int64 { return now.Add(-time.Duration(days) * 24 * time.Hour).Unix() }
+	one, two, three, four := day(1), day(2), day(3), day(4)
+	for _, tc := range []struct {
+		name              string
+		timestamps        []int64
+		start, checkpoint *int64
+		deleted           int
+		truncate          uint64
+	}{
+		{"starting", []int64{recent}, nil, nil, 0, 0},
+		{"no checkpoint", []int64{three, two, one, recent}, &recent, nil, 1, 0},
+		{"only base", []int64{three, one}, &four, &recent, 0, 0},
+		{"before log start", []int64{three, two, one}, &one, &recent, 1, 0},
+		{"two before log start", []int64{four, three, two, one}, &one, &recent, 2, 0},
+		{"within log range", []int64{four, three, two, one}, &three, &recent, 2, getTSO(two)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bs := &v1alpha1.BackupSchedule{ObjectMeta: metav1.ObjectMeta{Name: "plan", UID: "schedule"}}
+			bs.Spec.MaxReservedTime = pointer.StringPtr("24h")
+			stream := fakeLogBackup(tc.start, tc.checkpoint)
+			stream.Name = "stream"
+			stream.Spec.Mode = v1alpha1.BackupModeLog
+			bs.Status.LogBackup = &stream.Name
+			backups := []*v1alpha1.Backup{stream}
+			for _, ts := range tc.timestamps {
+				backups = append(backups, fakeBackup(&ts))
+			}
+			for _, b := range backups {
+				b.OwnerReferences = []metav1.OwnerReference{controller.GetBackupScheduleOwnerRef(bs)}
+			}
+			expired, truncate, err := classifyBackups(bs, backups).expired(bs, now)
+			require.NoError(t, err)
+			require.Len(t, expired, tc.deleted)
+			require.Equal(t, tc.truncate, truncate)
+		})
 	}
 }
 
@@ -1095,6 +1028,7 @@ func (h *helper) deleteBackupSchedule(bk *v1alpha1.BackupSchedule) {
 
 func fakeBackup(ts *int64) *v1alpha1.Backup {
 	backup := &v1alpha1.Backup{}
+	backup.Spec.BR = &v1alpha1.BRConfig{Cluster: "db"}
 	if ts == nil {
 		return backup
 	}
@@ -1105,6 +1039,7 @@ func fakeBackup(ts *int64) *v1alpha1.Backup {
 
 func fakeLogBackup(startTS, checkPointTS *int64) *v1alpha1.Backup {
 	logBackup := &v1alpha1.Backup{}
+	logBackup.Spec.BR = &v1alpha1.BRConfig{Cluster: "db"}
 	if startTS == nil {
 		return logBackup
 	}
@@ -1394,4 +1329,89 @@ func TestScheduleRetentionAfterFailures(t *testing.T) {
 			require.ElementsMatch(t, []string{"good", "recent", "pending"}, names)
 		})
 	}
+}
+
+func TestScheduleRecoveryWindows(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	bs := &v1alpha1.BackupSchedule{ObjectMeta: metav1.ObjectMeta{Name: "plan", Namespace: "ns", UID: "plan"}}
+	bs.Spec.BackupTemplate.BR = &v1alpha1.BRConfig{Cluster: "db"}
+	var backups []*v1alpha1.Backup
+	for _, hours := range []int{100, 72, 42, 24, 0} {
+		at := now.Add(-time.Duration(hours) * time.Hour)
+		b := buildBackup(bs, at)
+		b.Status.CommitTs = getTSOStr(at.Unix())
+		v1alpha1.UpdateBackupCondition(&b.Status, &v1alpha1.BackupCondition{Type: v1alpha1.BackupComplete, Status: v1.ConditionTrue})
+		backups = append(backups, b)
+		bs.Spec.BackupTemplate.Type = v1alpha1.BackupTypeFull
+		bs.Spec.BackupTemplate.Mode = v1alpha1.BackupModeSnapshot
+		bs.Spec.BackupTemplate.BR.ClusterNamespace = bs.Namespace
+	}
+	expect := func(t *testing.T, want []*v1alpha1.Backup, cut string) {
+		t.Helper()
+		expired, truncate, err := classifyBackups(bs, backups).expired(bs, now)
+		require.NoError(t, err)
+		require.ElementsMatch(t, want, expired)
+		require.Equal(t, cut, strconv.FormatUint(truncate, 10))
+	}
+	bs.Spec.MaxBackups = pointer.Int32Ptr(1)
+	t.Run("equivalent defaults", func(t *testing.T) { expect(t, backups[:4], "0") })
+	backups[0].Spec = *backups[1].Spec.DeepCopy()
+	backups[0].Spec.BR.Cluster = "other"
+	t.Run("changed source", func(t *testing.T) { expect(t, backups[1:4], "0") })
+	backups[0].Spec.BR.Cluster = "db"
+	bs.Spec.MaxReservedTime = pointer.StringPtr("24h")
+	bs.Spec.LogBackupTemplate = bs.Spec.BackupTemplate.DeepCopy()
+	bs.Spec.LogBackupTemplate.Mode = v1alpha1.BackupModeLog
+	stream := buildLogBackup(bs, now)
+	stream.Status.CommitTs = getTSOStr(now.Add(-120 * time.Hour).Unix())
+	bs.Status.LogBackup = &stream.Name
+	backups = append(backups, stream)
+	stream.Status.LogCheckpointTs = getTSOStr(now.Add(-48 * time.Hour).Unix())
+	for _, phase := range []v1alpha1.BackupConditionType{v1alpha1.BackupPaused, v1alpha1.BackupStopped} {
+		stream.Status.Phase = phase
+		t.Run(string(phase), func(t *testing.T) { expect(t, []*v1alpha1.Backup{backups[0], backups[2]}, backups[1].Status.CommitTs) })
+	}
+	stream.Status.Phase = v1alpha1.BackupRunning
+	stream.Status.LogCheckpointTs = getTSOStr(now.Unix())
+	t.Run("caught up", func(t *testing.T) { expect(t, backups[:3], backups[3].Status.CommitTs) })
+	stream.Spec.BR.ClusterNamespace = "other"
+	expired, truncate, err := classifyBackups(bs, backups).expired(bs, now)
+	require.ErrorContains(t, err, "different source clusters")
+	require.Empty(t, expired)
+	require.Zero(t, truncate)
+}
+
+func TestScheduleGCWithStaleList(t *testing.T) {
+	h := newHelper(t)
+	defer h.close()
+	bs := &v1alpha1.BackupSchedule{ObjectMeta: metav1.ObjectMeta{Name: "plan", Namespace: "ns", UID: "plan"}}
+	bs.Spec.MaxReservedTime = pointer.StringPtr("1h")
+	bs.Spec.Schedule = "* * * * *"
+	bs.Spec.BackupTemplate.BR = &v1alpha1.BRConfig{Cluster: "db"}
+	now := time.Now()
+	old := now.Add(-2 * time.Hour)
+	b := buildBackup(bs, old)
+	b.CreationTimestamp = metav1.NewTime(old)
+	b.Status.CommitTs = getTSOStr(old.Unix())
+	v1alpha1.UpdateBackupCondition(&b.Status, &v1alpha1.BackupCondition{Type: v1alpha1.BackupComplete, Status: v1.ConditionTrue})
+	h.createBackup(b)
+	bs.Status.LastBackup = b.Name
+	bs.Status.LastBackupTime = &b.CreationTimestamp
+
+	// Hold the informer at the previous generation while Sync creates the next one.
+	live := h.deps.BackupLister
+	index := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc})
+	require.NoError(t, index.Add(b))
+	h.deps.BackupLister = listers.NewBackupLister(index)
+	m := NewBackupScheduleManager(h.deps).(*backupScheduleManager)
+	m.now = func() time.Time { return now }
+	require.NoError(t, m.Sync(bs))
+	h.deps.BackupLister = live
+	successor := h.checkBacklist(bs.Namespace, 1, false).Items[0]
+	require.NotEqual(t, b.Name, successor.Name)
+	require.Equal(t, successor.Name, bs.Status.LastBackup)
+	require.Equal(t, now, bs.Status.LastBackupTime.Time)
+	now = now.Add(2 * time.Minute)
+	require.True(t, controller.IsRequeueError(m.Sync(bs)))
+	h.checkBacklist(bs.Namespace, 1, false)
 }
