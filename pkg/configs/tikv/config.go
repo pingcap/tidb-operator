@@ -89,6 +89,10 @@ func ResolveWorkerGroups(refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates) Wo
 			groups.Worker = groups.Coprocessor
 		}
 	}
+	// Legacy routing may still use this group for remote worker requests.
+	if !coreutil.TiKVRemoteCoprocessorEnabled(refs) {
+		groups.Coprocessor = ""
+	}
 	return groups
 }
 
@@ -144,12 +148,8 @@ func (c *Config) overlayWorkers(cluster *v1alpha1.Cluster, refs *v1alpha1.TiKVRe
 	if available(groups.Worker) {
 		worker = ptr.To(coreutil.TiKVWorkerCoprocessorURLFromRef(cluster, groups.Worker))
 	}
-	if available(groups.Coprocessor) {
-		addr := ""
-		if coreutil.TiKVRemoteCoprocessorEnabled(refs) {
-			addr = coreutil.TiKVWorkerCoprocessorURLFromRef(cluster, groups.Coprocessor)
-		}
-		coprocessor = &addr
+	if groups.Coprocessor != "" && available(groups.Coprocessor) {
+		coprocessor = ptr.To(coreutil.TiKVWorkerCoprocessorURLFromRef(cluster, groups.Coprocessor))
 	}
 
 	// Keep decoded tables so overwrite can remove stale addresses while

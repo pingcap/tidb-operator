@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/workqueue"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -88,6 +89,11 @@ func TestTiKVWorkerEventHandler(t *testing.T) {
 	unrelated := kv.DeepCopy()
 	unrelated.Name = "unrelated"
 	unrelated.Spec.RemoteWorkers.Compactor = nil
+	unrelated.Spec.RemoteWorkers.Coprocessor = &v1alpha1.CoprocessorReference{Name: "target", Enabled: ptr.To(false)}
+	unrelated.Spec.Features = []metav1alpha1.Feature{
+		metav1alpha1.FeatureModification, metav1alpha1.TiKVConfigHotReload,
+		metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.IndependentKVEngineWorker,
+	}
 	disabled := kv.DeepCopy()
 	disabled.Name = "disabled"
 	disabled.Spec.Features = []metav1alpha1.Feature{metav1alpha1.FeatureModification}
@@ -112,6 +118,9 @@ func TestTiKVWorkerEventHandler(t *testing.T) {
 		q.Done(req)
 	}
 	ctx := t.Context()
+	unlabeled := ready.DeepCopy()
+	delete(unlabeled.Labels, v1alpha1.LabelKeyGroup)
+	h.Create(ctx, event.CreateEvent{Object: unlabeled}, q)
 	h.Create(ctx, event.CreateEvent{Object: worker}, q)
 	h.Update(ctx, event.UpdateEvent{ObjectOld: ready, ObjectNew: ready.DeepCopy()}, q)
 	require.Zero(t, q.Len())

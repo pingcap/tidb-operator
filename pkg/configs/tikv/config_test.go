@@ -146,13 +146,13 @@ func TestOverlayRemoteWorkers(t *testing.T) {
 		omitExistingCoprocessor   bool
 		coprocessor               string
 		compactor                 string
-		wantRemoteCoprocessorAddr string
+		wantRemoteCoprocessorAddr *string
 		wantRemoteWorkerAddr      string
 		wantRemoteCompactorAddr   string
 	}{
 		{
 			name:                      "legacy default worker fallback",
-			wantRemoteCoprocessorAddr: workerCoprocessorURL,
+			wantRemoteCoprocessorAddr: ptr.To(workerCoprocessorURL),
 			wantRemoteWorkerAddr:      workerCoprocessorURL,
 			wantRemoteCompactorAddr:   workerCompactorURL,
 		},
@@ -160,7 +160,7 @@ func TestOverlayRemoteWorkers(t *testing.T) {
 			name:                      "coprocessor ref defaults to enabled",
 			coprocessor:               "copr-a",
 			compactor:                 "compactor-a",
-			wantRemoteCoprocessorAddr: coprocessorURL,
+			wantRemoteCoprocessorAddr: ptr.To(coprocessorURL),
 			wantRemoteWorkerAddr:      coprocessorURL,
 			wantRemoteCompactorAddr:   compactorURL,
 		},
@@ -169,7 +169,7 @@ func TestOverlayRemoteWorkers(t *testing.T) {
 			coprocessor:               "copr-a",
 			coprocessorEnabled:        &enabled,
 			compactor:                 "compactor-a",
-			wantRemoteCoprocessorAddr: coprocessorURL,
+			wantRemoteCoprocessorAddr: ptr.To(coprocessorURL),
 			wantRemoteWorkerAddr:      coprocessorURL,
 			wantRemoteCompactorAddr:   compactorURL,
 		},
@@ -254,15 +254,17 @@ func TestOverlayRemoteWorkers(t *testing.T) {
 			}
 
 			require.NoError(t, cfg.Overlay(cluster, tikv, features.NewFromFeatures(gateFeatures), nil))
-			assert.Equal(t, &tc.wantRemoteCoprocessorAddr, cfg.KVEngine.RemoteCoprocessorAddr)
+			assert.Equal(t, tc.wantRemoteCoprocessorAddr, cfg.KVEngine.RemoteCoprocessorAddr)
 			assert.Equal(t, &tc.wantRemoteWorkerAddr, cfg.KVEngine.RemoteWorkerAddr)
 			assert.Equal(t, &tc.wantRemoteCompactorAddr, cfg.DFS.RemoteCompactorAddr)
 
-			// The coprocessor address is always rendered explicitly so that disabling
-			// it clears any address coming from the original config.
 			data, err := encoder.Encode(cfg)
 			require.NoError(t, err)
-			assert.Contains(t, string(data), "remote-coprocessor-addr = '"+tc.wantRemoteCoprocessorAddr+"'")
+			if tc.wantRemoteCoprocessorAddr == nil {
+				assert.NotContains(t, string(data), "remote-coprocessor-addr")
+			} else {
+				assert.Contains(t, string(data), "remote-coprocessor-addr = '"+*tc.wantRemoteCoprocessorAddr+"'")
+			}
 			assert.Contains(t, string(data), "remote-worker-addr = '"+tc.wantRemoteWorkerAddr+"'")
 			assert.Contains(t, string(data), "remote-compactor-addr = '"+tc.wantRemoteCompactorAddr+"'")
 		})
@@ -346,12 +348,10 @@ remote-compactor-addr = "compactor"
 			return string(data)
 		}
 
-		data := render(sets.New("copr"))
-		assert.Contains(t, data, "remote-coprocessor-addr = ''")
-		assert.NotContains(t, data, "remote-worker-addr")
-		assert.NotContains(t, data, "[dfs]")
-
-		data = render(sets.New[string]())
+		data := render(sets.New[string]())
+		assert.Equal(t, data, render(sets.New("copr")))
+		assert.Equal(t, render(sets.New("default")), render(sets.New("default", "copr")))
+		assert.NotContains(t, data, "remote-coprocessor-addr")
 		assert.NotContains(t, data, "[kvengine]")
 		assert.NotContains(t, data, "[dfs]")
 	}

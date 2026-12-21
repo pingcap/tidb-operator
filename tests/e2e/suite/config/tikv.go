@@ -128,7 +128,8 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 
 				var targetGRPCConcurrency int
 				for _, pod := range initialPods {
-					cfg := mustGetTiKVRuntimeConfig(ctx, f, pod)
+					cfg, err := getTiKVRuntimeConfig(ctx, f, pod)
+					f.Must(err)
 					gomega.Expect(cfg.Log.Level).To(gomega.Equal("info"))
 					if targetGRPCConcurrency == 0 {
 						targetGRPCConcurrency = cfg.Server.GRPCConcurrency + 1
@@ -166,7 +167,8 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 				f.Must(err)
 				gomega.Expect(reloadedPods).To(gomega.HaveLen(replicas))
 				for _, pod := range reloadedPods {
-					cfg := mustGetTiKVRuntimeConfig(ctx, f, pod)
+					cfg, err := getTiKVRuntimeConfig(ctx, f, pod)
+					f.Must(err)
 					gomega.Expect(cfg.Log.Level).To(gomega.Equal("debug"))
 				}
 
@@ -236,7 +238,8 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 				f.Must(err)
 				gomega.Expect(restartedPods).To(gomega.HaveLen(replicas))
 				for _, pod := range restartedPods {
-					cfg := mustGetTiKVRuntimeConfig(ctx, f, pod)
+					cfg, err := getTiKVRuntimeConfig(ctx, f, pod)
+					f.Must(err)
 					gomega.Expect(cfg.Server.GRPCConcurrency).To(gomega.Equal(targetGRPCConcurrency))
 				}
 			})
@@ -251,27 +254,38 @@ var _ = ginkgo.PDescribe("TiKV config hot reload",
 	},
 )
 
-func mustGetTiKVRuntimeConfig(ctx context.Context, f *framework.Framework, pod *corev1.Pod) *tikvRuntimeConfig {
-	ginkgo.GinkgoHelper()
-	pfCtx, cancel := context.WithCancel(ctx)
+func getTiKVRuntimeConfig(ctx context.Context, f *framework.Framework, pod *corev1.Pod) (*tikvRuntimeConfig, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	ports := f.PortForwardPod(pfCtx, pod, []string{fmt.Sprintf(":%d", v1alpha1.DefaultTiKVPortStatus)})
-	gomega.Expect(ports).To(gomega.HaveLen(1))
+	ports, err := f.TryPortForwardPod(ctx, pod, []string{fmt.Sprintf(":%d", v1alpha1.DefaultTiKVPortStatus)})
+	if err != nil {
+		return nil, err
+	}
+	if len(ports) != 1 {
+		return nil, fmt.Errorf("expected one forwarded port for %s, got %d", pod.Name, len(ports))
+	}
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/config", ports[0].Local)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
-	f.Must(err)
+	if err != nil {
+		return nil, err
+	}
 
-	httpClient := &http.Client{Timeout: 15 * time.Second}
-	resp, err := httpClient.Do(req)
-	f.Must(err)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
 	defer resp.Body.Close()
 
-	gomega.Expect(resp.StatusCode).To(gomega.Equal(http.StatusOK))
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET /config on %s returned %s", pod.Name, resp.Status)
+	}
 	var cfg tikvRuntimeConfig
-	f.Must(json.NewDecoder(resp.Body).Decode(&cfg))
-	return &cfg
+	if err := json.NewDecoder(resp.Body).Decode(&cfg); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
 }
 
 // The default next-gen image predates hot reload of dfs.remote-compactor-addr.
@@ -333,7 +347,8 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 						g.Expect(cfg["kvengine"]).NotTo(gomega.HaveKey("remote-coprocessor-addr"))
 						g.Expect(cfg["dfs"]).NotTo(gomega.HaveKey("remote-compactor-addr"))
 					}
-					runtimeCfg := mustGetTiKVRuntimeConfig(ctx, f, pod)
+					runtimeCfg, err := getTiKVRuntimeConfig(ctx, f, pod)
+					g.Expect(err).NotTo(gomega.HaveOccurred())
 					g.Expect(runtimeCfg.KVEngine.Worker).To(gomega.Equal(wantWorker))
 					g.Expect(runtimeCfg.KVEngine.Coprocessor).To(gomega.Equal(wantWorker))
 					g.Expect(runtimeCfg.DFS.Compactor).To(gomega.Equal(wantCompactor))

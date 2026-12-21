@@ -226,6 +226,10 @@ func (r *Reconciler) enqueueWorkerConsumers(
 	worker *v1alpha1.TiKVWorker,
 	q workqueue.TypedRateLimitingInterface[reconcile.Request],
 ) {
+	group := worker.Labels[v1alpha1.LabelKeyGroup]
+	if group == "" {
+		return
+	}
 	cluster, err := apicall.GetCluster[scope.TiKVWorker](ctx, r.Client, worker)
 	if err != nil {
 		r.Logger.Error(err, "cannot get cluster for TiKV worker", "worker", worker.Name)
@@ -241,7 +245,6 @@ func (r *Reconciler) enqueueWorkerConsumers(
 		r.Logger.Error(err, "cannot list TiKV instances", "cluster", cluster.Name)
 		return
 	}
-	group := worker.Labels[v1alpha1.LabelKeyGroup]
 	for _, kv := range instances {
 		if kv.Spec.RemoteWorkers == nil {
 			continue
