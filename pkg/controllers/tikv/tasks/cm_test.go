@@ -976,7 +976,13 @@ prefix = "data"
 	check := func(calls int, roles []string, workers ...client.Object) {
 		t.Helper()
 		fc := client.NewFakeClient(append([]client.Object{cluster, kv}, workers...)...)
-		res, _ := task.RunTask(t.Context(), TaskConfigMap(&ReconcileContext{State: st}, fc, manager, cache))
+		rc := &ReconcileContext{State: st}
+		res, _ := task.RunTask(t.Context(), TaskContextTiKVWorkers(rc, fc))
+		require.Equal(t, task.SComplete, res.Status(), res.Message())
+
+		// Rendering must use the snapshot from the context task.
+		fc.WithError("list", "tikvworkers", stderrors.New("unexpected second list"))
+		res, _ = task.RunTask(t.Context(), TaskConfigMap(rc, fc, manager, cache))
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 		require.Equal(t, calls, cli.called)
 		var cm corev1.ConfigMap
@@ -1011,14 +1017,30 @@ prefix = "data"
 
 	fc := client.NewFakeClient(cluster, kv)
 	fc.WithError("list", "tikvworkers", stderrors.New("list failed"))
-	res, _ := task.RunTask(t.Context(), TaskConfigMap(&ReconcileContext{State: st}, fc, manager, cache))
+	run := func() task.Result {
+		rc := &ReconcileContext{State: st}
+		res, _ := task.RunTask(t.Context(), task.Block(
+			TaskContextTiKVWorkers(rc, fc),
+			TaskConfigMap(rc, fc, manager, cache),
+		))
+		return res
+	}
+	res := run()
 	require.Equal(t, task.SFail, res.Status())
+	require.Contains(t, res.Message(), "list failed")
 	require.Equal(t, 6, cli.called)
+
+	// TiKV instances without worker references do not need a worker list.
+	refs := kv.Spec.RemoteWorkers
+	kv.Spec.RemoteWorkers = nil
+	res, _ = task.RunTask(t.Context(), TaskContextTiKVWorkers(&ReconcileContext{State: st}, fc))
+	require.Equal(t, task.SComplete, res.Status(), res.Message())
+	kv.Spec.RemoteWorkers = refs
 
 	// A disabled gate must preserve static addresses without listing workers.
 	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVConfigHotReload}}
 	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
-	res, _ = task.RunTask(t.Context(), TaskConfigMap(&ReconcileContext{State: st}, fc, manager, cache))
+	res = run()
 	require.Equal(t, task.SComplete, res.Status(), res.Message())
 	var cm corev1.ConfigMap
 	require.NoError(t, fc.Get(t.Context(), client.ObjectKeyFromObject(pod), &cm))
