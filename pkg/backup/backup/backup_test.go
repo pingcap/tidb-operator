@@ -1552,3 +1552,174 @@ func TestLogBackupWaitingForClusterPreservesForeignJob(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, foreignJob.UID, gotJob.UID)
 }
+
+func TestLogCommandWaitsForPauseDuringRollout(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := newBackupReadinessCluster("clusters")
+	tc.Status.PD.StatefulSet.UpdateRevision = "rolling"
+	tc.Status.PD.StatefulSet.UpdatedReplicas = 0
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	require.Equal(t, corev1.ConditionFalse, tidbcluster.GetTidbClusterReadyCondition(tc.Status).Status)
+	h.createReadinessCluster(tc)
+	b := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	b.Status.CommitTs = "100"
+	b.Status.Phase = v1alpha1.BackupRunning
+	b.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+	b.Status.LogSubCommandStatuses = map[v1alpha1.LogSubCommandType]v1alpha1.LogSubCommandStatus{
+		v1alpha1.LogStartCommand: {Command: v1alpha1.LogStartCommand, Phase: v1alpha1.BackupComplete},
+		v1alpha1.LogPauseCommand: {Command: v1alpha1.LogPauseCommand, Phase: v1alpha1.BackupRunning},
+	}
+	pause := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Namespace: b.Namespace, Name: b.GetBackupJobName(), UID: "pause-job", OwnerReferences: []metav1.OwnerReference{controller.GetBackupOwnerRef(b)}}, Status: batchv1.JobStatus{Active: 1}}
+	b.Spec.LogSubcommand = v1alpha1.LogStopCommand
+	bm := NewBackupManager(h.Deps)
+	h.createReadinessBackup(b)
+	h.createJob(pause)
+	ctx := context.Background()
+	jobs := h.Deps.KubeClientset.BatchV1().Jobs(b.Namespace)
+	err := bm.Sync(b.DeepCopy())
+	require.True(t, controller.IsRequeueError(err), "stop should wait for pause: %v", err)
+	_, err = jobs.Get(ctx, b.GetBackupJobName(), metav1.GetOptions{})
+	require.True(t, errors.IsNotFound(err))
+	current, err := jobs.Get(ctx, pause.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Nil(t, current.DeletionTimestamp)
+	// A late pause completion is still valid while stop is waiting.
+	require.NoError(t, bm.UpdateStatus(b, &v1alpha1.BackupCondition{Command: v1alpha1.LogPauseCommand, Type: v1alpha1.BackupComplete, Status: corev1.ConditionTrue}, nil))
+	require.Equal(t, v1alpha1.BackupPaused, b.Status.Phase)
+	current.Status.Active = 0
+	current.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
+	_, err = jobs.UpdateStatus(ctx, current, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		cached, e := h.Deps.BackupLister.Backups(b.Namespace).Get(b.Name)
+		return e == nil && cached.Status.Phase == v1alpha1.BackupPaused
+	}, 5*time.Second, 10*time.Millisecond)
+	require.NoError(t, bm.Sync(b.DeepCopy()))
+	stop, err := jobs.Get(ctx, b.GetBackupJobName(), metav1.GetOptions{})
+	require.NoError(t, err)
+	require.True(t, metav1.IsControlledBy(stop, b))
+	require.Contains(t, stop.Spec.Template.Spec.Containers[0].Args, "--subcommand=log-stop")
+	_, err = jobs.Get(ctx, pause.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+}
+
+func TestLogCommandJobBoundaries(t *testing.T) {
+	for _, tt := range []struct {
+		name                    string
+		previous, next          v1alpha1.LogSubCommandType
+		terminal                batchv1.JobConditionType
+		foreign, deleting, wait bool
+	}{
+		{name: "pause before stop", previous: v1alpha1.LogPauseCommand, next: v1alpha1.LogStopCommand, wait: true},
+		{name: "resume before pause", previous: v1alpha1.LogResumeCommand, next: v1alpha1.LogPauseCommand, wait: true},
+		{name: "truncate before stop", previous: v1alpha1.LogTruncateCommand, next: v1alpha1.LogStopCommand, wait: true},
+		{name: "start before truncate", previous: v1alpha1.LogStartCommand, next: v1alpha1.LogTruncateCommand, wait: true},
+		{name: "stop before truncate", previous: v1alpha1.LogStopCommand, next: v1alpha1.LogTruncateCommand, wait: true},
+		{name: "deleting", previous: v1alpha1.LogPauseCommand, next: v1alpha1.LogStopCommand, deleting: true, terminal: batchv1.JobComplete, wait: true},
+		{name: "failed", previous: v1alpha1.LogPauseCommand, next: v1alpha1.LogStopCommand, terminal: batchv1.JobFailed},
+		{name: "foreign", previous: v1alpha1.LogPauseCommand, next: v1alpha1.LogStopCommand, foreign: true},
+		{name: "foreign target", previous: v1alpha1.LogStopCommand, next: v1alpha1.LogStopCommand, foreign: true, terminal: batchv1.JobComplete, wait: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHelper(t)
+			t.Cleanup(h.Close)
+			b := newReadinessBackup(newBackupReadinessCluster("clusters"), v1alpha1.BackupModeLog)
+			b.Status.CommitTs = "100"
+			b.Status.Phase = v1alpha1.BackupRunning
+			b.Spec.LogSubcommand = tt.next
+			if tt.next == v1alpha1.LogTruncateCommand {
+				b.Spec.LogSubcommand = v1alpha1.LogStartCommand
+				b.Spec.LogTruncateUntil = "200"
+			}
+			require.Equal(t, tt.next, v1alpha1.ParseLogBackupSubcommand(b))
+			owner := b.DeepCopy()
+			if tt.foreign {
+				owner.UID = "another-backup"
+			}
+			job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Namespace: b.Namespace, Name: fmt.Sprintf("backup-%s-%s", b.Name, tt.previous), OwnerReferences: []metav1.OwnerReference{controller.GetBackupOwnerRef(owner)}}}
+			job.Status.Failed = 1
+			job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionFalse}}
+			if tt.terminal != "" {
+				job.Status.Conditions = []batchv1.JobCondition{{Type: tt.terminal, Status: corev1.ConditionTrue}}
+			}
+			if tt.deleting {
+				now := metav1.Now()
+				job.DeletionTimestamp = &now
+			}
+			h.createJob(job)
+			// Keep the local Job cache empty, as it can be just after a creation.
+			deps := *h.Deps
+			deps.JobLister = batchlisters.NewJobLister(cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{}))
+			bm := &backupManager{deps: &deps}
+			err := bm.waitPreTaskDone(b)
+			if tt.wait {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			_, err = h.Deps.KubeClientset.BatchV1().Jobs(b.Namespace).Get(context.Background(), job.Name, metav1.GetOptions{})
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestLogCommandReuseAndCleanup(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := newBackupReadinessCluster("clusters")
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	h.createReadinessCluster(tc)
+	b := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	b.Status.CommitTs = "100"
+	b.Status.Phase = v1alpha1.BackupRunning
+	b.Spec.LogSubcommand = v1alpha1.LogStartCommand
+	b.Spec.LogTruncateUntil = "300"
+	b.Status.LogSuccessTruncateUntil = "200"
+	b.Status.LogSubCommandStatuses = map[v1alpha1.LogSubCommandType]v1alpha1.LogSubCommandStatus{
+		v1alpha1.LogTruncateCommand: {Command: v1alpha1.LogTruncateCommand, Phase: v1alpha1.BackupComplete, LogTruncatingUntil: "200"},
+	}
+	bm := NewBackupManager(h.Deps)
+	h.createReadinessBackup(b)
+	old := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: b.GetBackupJobName(), Namespace: b.Namespace, UID: "first", OwnerReferences: []metav1.OwnerReference{controller.GetBackupOwnerRef(b)}},
+		Status: batchv1.JobStatus{Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}}}
+	h.createJob(old)
+	jobs := h.Deps.KubeClientset.BatchV1().Jobs(b.Namespace)
+	ctx := context.Background()
+	err := bm.Sync(b.DeepCopy())
+	require.True(t, controller.IsRequeueError(err), "must retry even if the Job deletion event is lost: %v", err)
+	_, err = jobs.Get(ctx, old.Name, metav1.GetOptions{})
+	require.True(t, errors.IsNotFound(err))
+	require.NoError(t, bm.Sync(b.DeepCopy()))
+	next, err := jobs.Get(ctx, old.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Contains(t, next.Spec.Template.Spec.Containers[0].Args, "--truncate-until=300")
+}
+
+func TestLogCommandDeleteWhilePausing(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := newBackupReadinessCluster("clusters")
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	h.createReadinessCluster(tc)
+	b := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	b.Status.CommitTs = "100"
+	b.Status.Phase = v1alpha1.BackupRunning
+	b.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+	b.Spec.CleanPolicy = v1alpha1.CleanPolicyTypeRetain
+	now := metav1.Now()
+	b.DeletionTimestamp = &now
+	h.createReadinessBackup(b)
+	h.createJob(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Namespace: b.Namespace, Name: b.GetBackupJobName(), UID: "pending", OwnerReferences: []metav1.OwnerReference{controller.GetBackupOwnerRef(b)}}})
+	cleaner := NewBackupCleaner(h.Deps, controller.NewRealBackupConditionUpdater(h.Deps.Clientset, h.Deps.BackupLister, h.Deps.Recorder))
+	jobs := h.Deps.KubeClientset.BatchV1().Jobs(b.Namespace)
+	ctx := context.Background()
+	require.True(t, controller.IsRequeueError(cleaner.Clean(b)))
+	_, err := jobs.Get(ctx, b.GetStopLogBackupJobName(), metav1.GetOptions{})
+	require.True(t, errors.IsNotFound(err))
+	_, err = jobs.Get(ctx, b.GetBackupJobName(), metav1.GetOptions{})
+	require.True(t, errors.IsNotFound(err))
+	require.True(t, controller.IsRequeueError(cleaner.Clean(b)))
+	_, err = jobs.Get(ctx, b.GetStopLogBackupJobName(), metav1.GetOptions{})
+	require.NoError(t, err)
+}

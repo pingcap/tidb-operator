@@ -66,6 +66,8 @@ func (bk *Backup) GetAllLogBackupJobName() []string {
 		fmt.Sprintf("backup-%s-%s", bk.GetName(), LogStartCommand),
 		fmt.Sprintf("backup-%s-%s", bk.GetName(), LogStopCommand),
 		fmt.Sprintf("backup-%s-%s", bk.GetName(), LogTruncateCommand),
+		fmt.Sprintf("backup-%s-%s", bk.GetName(), LogPauseCommand),
+		fmt.Sprintf("backup-%s-%s", bk.GetName(), LogResumeCommand),
 	}
 }
 

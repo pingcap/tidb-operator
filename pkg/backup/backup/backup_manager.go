@@ -34,6 +34,7 @@ import (
 	"github.com/pingcap/tidb-operator/pkg/util/tidbcluster"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -468,7 +469,10 @@ func (bm *backupManager) waitPreTaskDone(backup *v1alpha1.Backup) error {
 		return controller.RequeueErrorf("log backup %s/%s command %s should wait log backup start complete", ns, name, logBackupSubcommand)
 	}
 
-	// log backup should wait old job done
+	if backup.Spec.Mode == v1alpha1.BackupModeLog {
+		return bm.waitLogBackupJobs(backup, backupJobName)
+	}
+
 	oldJob, err := bm.deps.JobLister.Jobs(ns).Get(backupJobName)
 	if oldJob != nil {
 		return waitOldBackupJobDone(ns, name, backupJobName, bm, backup, oldJob)
@@ -1315,19 +1319,49 @@ func shouldLogBackupCommandRequeue(backup *v1alpha1.Backup) bool {
 	return false
 }
 
+// Commands have distinct Job names. Check the API directly because a spec change
+// can reach the Backup informer before the previous Job reaches the Job informer.
+func (bm *backupManager) waitLogBackupJobs(backup *v1alpha1.Backup, target string) error {
+	jobs := bm.deps.KubeClientset.BatchV1().Jobs(backup.Namespace)
+	var previous *batchv1.Job
+	for _, name := range backup.GetAllLogBackupJobName() {
+		job, err := jobs.Get(context.TODO(), name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("get log backup job %s/%s: %w", backup.Namespace, name, err)
+		}
+		if !metav1.IsControlledBy(job, backup) {
+			if name == target {
+				return fmt.Errorf("job %s/%s is not controlled by backup %s", backup.Namespace, name, backup.Name)
+			}
+			continue
+		}
+		// Job completion alone does not enqueue the Backup.
+		if job.DeletionTimestamp != nil || !isJobDoneOrFailed(job) {
+			return controller.RequeueErrorf("backup %s/%s is waiting for job %s", backup.Namespace, backup.Name, name)
+		}
+		if name == target {
+			previous = job
+		}
+	}
+	if previous != nil {
+		// Only a repeat of the same command needs to reuse a Job name.
+		if err := bm.deps.JobControl.DeleteJob(backup, previous); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("delete log backup job %s/%s: %w", backup.Namespace, target, err)
+		}
+		return controller.RequeueErrorf("backup %s/%s is waiting to reuse job %s", backup.Namespace, backup.Name, target)
+	}
+	return nil
+}
+
 // waitOldBackupJobDone wait old backup job done
 func waitOldBackupJobDone(ns, name, backupJobName string, bm *backupManager, backup *v1alpha1.Backup, oldJob *batchv1.Job) error {
 	if oldJob.DeletionTimestamp != nil {
 		return controller.RequeueErrorf("backup %s/%s job %s is being deleted", ns, name, backupJobName)
 	}
-	finished := false
-	for _, c := range oldJob.Status.Conditions {
-		if (c.Type == batchv1.JobComplete || c.Type == batchv1.JobFailed) && c.Status == corev1.ConditionTrue {
-			finished = true
-			break
-		}
-	}
-	if finished {
+	if isJobDoneOrFailed(oldJob) {
 		// when teardown volume snapshot backup, just wait execution job done, don't need to delete the execution job
 		if backup.Spec.Mode == v1alpha1.BackupModeVolumeSnapshot &&
 			backup.Spec.FederalVolumeBackupPhase == v1alpha1.FederalVolumeBackupTeardown {
