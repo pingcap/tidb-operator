@@ -14,9 +14,11 @@
 package backupschedule
 
 import (
+	"cmp"
 	"fmt"
-	"math"
 	"path"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -688,99 +690,52 @@ func createBackup(bkController controller.BackupControlInterface, bs *v1alpha1.B
 }
 
 func (bm *backupScheduleManager) backupGC(bs *v1alpha1.BackupSchedule) {
-	ns := bs.GetNamespace()
-	bsName := bs.GetName()
-
-	// if MaxBackups and MaxReservedTime are set at the same time, MaxReservedTime is preferred.
-	if bs.Spec.MaxReservedTime != nil {
-		bm.backupGCByMaxReservedTime(bs)
-		bm.compactGCByMaxReservedTime(bs)
+	// Time retention takes precedence when both policies are configured.
+	switch {
+	case bs.Spec.MaxReservedTime != nil:
+		defer bm.compactGCByMaxReservedTime(bs)
+	case bs.Spec.MaxBackups != nil && *bs.Spec.MaxBackups > 0:
+		defer bm.compactGCByMaxBackups(bs)
+	default:
+		klog.Warningf("backup schedule %s/%s does not set backup gc policy", bs.Namespace, bs.Name)
 		return
 	}
 
-	if bs.Spec.MaxBackups != nil && *bs.Spec.MaxBackups > 0 {
-		bm.backupGCByMaxBackups(bs)
-		bm.compactGCByMaxBackups(bs)
-		return
-	}
-	// TODO: When the backup schedule gc policy is not set, we should set a default backup gc policy.
-	klog.Warningf("backup schedule %s/%s does not set backup gc policy", ns, bsName)
-}
-
-func (bm *backupScheduleManager) backupGCByMaxReservedTime(bs *v1alpha1.BackupSchedule) {
-	ns := bs.GetNamespace()
-	bsName := bs.GetName()
-
-	reservedTime, err := time.ParseDuration(*bs.Spec.MaxReservedTime)
+	backups, err := bm.getBackupList(bs)
 	if err != nil {
-		klog.Errorf("backup schedule %s/%s, invalid MaxReservedTime %s", ns, bsName, *bs.Spec.MaxReservedTime)
+		klog.Errorf("list backups for GC: %v", err)
 		return
 	}
-
-	backupsList, err := bm.getBackupList(bs)
+	history := classifyBackups(bs, backups)
+	expired, truncateTSO, err := history.expired(bs, bm.now())
 	if err != nil {
-		klog.Errorf("backupGCByMaxReservedTime, err: %s", err)
+		klog.Errorf("backup schedule %s/%s: cannot calculate retention: %v", bs.Namespace, bs.Name, err)
 		return
 	}
-
-	ascBackups, logBackup := separateSnapshotBackupsAndLogBackup(backupsList)
-	if len(ascBackups) == 0 {
-		return
-	}
-
-	var (
-		expiredBackups []*v1alpha1.Backup
-		truncateTSO    uint64
-	)
-
-	if logBackup != nil {
-		expiredBackups, truncateTSO, err = calExpiredBackupsAndLogBackup(ascBackups, logBackup, reservedTime)
-		if err != nil {
-			klog.Errorf("caculate expired backups with log backup, err: %s", err)
+	for _, b := range expired {
+		if err := bm.deps.BackupControl.DeleteBackup(b); err != nil {
+			klog.Errorf("backup schedule %s/%s gc backup %s failed: %v", bs.Namespace, bs.Name, b.Name, err)
 			return
 		}
-	} else {
-		expiredBackups, err = calculateExpiredBackups(ascBackups, reservedTime)
-		if err != nil {
-			klog.Errorf("caculate expired backups without log backup, err: %s", err)
+		klog.Infof("backup schedule %s/%s gc backup %s success", bs.Namespace, bs.Name, b.Name)
+	}
+	if len(expired) > 0 && len(expired) == len(backups) {
+		bm.resetLastBackup(bs)
+	}
+
+	if bs.Spec.CompactBackupTemplate != nil {
+		if bs.Status.LastCompactProgress == nil {
 			return
 		}
+		truncateTSO = min(truncateTSO, config.GoTimeToTS(bs.Status.LastCompactProgress.Time))
 	}
-
-	for _, backup := range expiredBackups {
-		// delete the expired backup
-		if err = bm.deps.BackupControl.DeleteBackup(backup); err != nil {
-			klog.Errorf("backup schedule %s/%s gc backup %s failed, err %v", ns, bsName, backup.GetName(), err)
-			return
-		}
-		klog.Infof("backup schedule %s/%s gc backup %s success", ns, bsName, backup.GetName())
-	}
-
-	var compactProgress uint64
-	if bs.Spec.CompactBackupTemplate == nil {
-		compactProgress = math.MaxUint64
-	} else if bs.Status.LastCompactProgress == nil {
-		compactProgress = 0
-	} else {
-		compactProgress = config.GoTimeToTS(bs.Status.LastCompactProgress.Time)
-	}
-
-	if truncateTSO > compactProgress {
-		truncateTSO = compactProgress
-	}
-
 	if truncateTSO > 0 {
 		// TruncateLogBackup mutates the spec. Keep the informer object read-only.
-		if err = bm.deps.BackupControl.TruncateLogBackup(logBackup.DeepCopy(), truncateTSO); err != nil {
-			klog.Errorf("backup schedule %s/%s truncate log backup %s failed, truncateTSO %d, err %v", ns, bsName, logBackup.GetName(), truncateTSO, err)
+		if err := bm.deps.BackupControl.TruncateLogBackup(history.stream.DeepCopy(), truncateTSO); err != nil {
+			klog.Errorf("backup schedule %s/%s truncate log backup %s to %d failed: %v", bs.Namespace, bs.Name, history.stream.Name, truncateTSO, err)
 			return
 		}
-		klog.Infof("backup schedule %s/%s truncate log backup %s success, truncateTSO %d", ns, bsName, logBackup.GetName(), truncateTSO)
-	}
-
-	if len(expiredBackups) == len(backupsList) && len(expiredBackups) > 0 {
-		// All backups have been deleted, so the last backup information in the backupSchedule should be reset
-		bm.resetLastBackup(bs)
+		klog.Infof("backup schedule %s/%s truncate log backup %s to %d success", bs.Namespace, bs.Name, history.stream.Name, truncateTSO)
 	}
 }
 
@@ -824,29 +779,148 @@ func (bm *backupScheduleManager) compactGCByMaxReservedTime(bs *v1alpha1.BackupS
 	}
 }
 
-// separateSnapshotBackupsAndLogBackup return snapshot backups order by create time asc and log backup
-func separateSnapshotBackupsAndLogBackup(backupsList []*v1alpha1.Backup) ([]*v1alpha1.Backup, *v1alpha1.Backup) {
-	var (
-		ascBackupList = make([]*v1alpha1.Backup, 0)
-		logBackup     *v1alpha1.Backup
-	)
+// A failed attempt is eligible for cleanup, but cannot replace a recovery point.
+type snapshot struct {
+	backup *v1alpha1.Backup
+	ts     uint64
+}
 
-	for _, backup := range backupsList {
-		if backup.Spec.Mode == v1alpha1.BackupModeLog {
-			logBackup = backup
+type backupHistory struct {
+	snapshots []snapshot // oldest data first, regardless of CR creation order
+	failed    []*v1alpha1.Backup
+	stream    *v1alpha1.Backup
+}
+
+func classifyBackups(bs *v1alpha1.BackupSchedule, backups []*v1alpha1.Backup) backupHistory {
+	var h backupHistory
+	for _, b := range backups {
+		if b.DeletionTimestamp != nil || !metav1.IsControlledBy(b, bs) {
 			continue
 		}
-		// Completed, failed or invalid backups will be GC'ed
-		if !v1alpha1.IsBackupFailed(backup) && !v1alpha1.IsBackupComplete(backup) && !v1alpha1.IsBackupInvalid(backup) {
+		if b.Spec.Mode == v1alpha1.BackupModeLog {
+			if bs.Status.LogBackup != nil && b.Name == *bs.Status.LogBackup {
+				h.stream = b
+			}
 			continue
 		}
-		ascBackupList = append(ascBackupList, backup)
+		if v1alpha1.IsBackupFailed(b) || v1alpha1.IsBackupInvalid(b) {
+			if !v1alpha1.IsBackupComplete(b) {
+				h.failed = append(h.failed, b)
+			}
+			continue
+		}
+		if !v1alpha1.IsBackupComplete(b) {
+			continue
+		}
+		ts, err := config.ParseTSString(b.Status.CommitTs)
+		if err != nil || ts == 0 {
+			klog.Warningf("backup %s/%s has no valid commit timestamp, skipping GC for it", b.Namespace, b.Name)
+			continue
+		}
+		h.snapshots = append(h.snapshots, snapshot{b, ts})
 	}
-
-	sort.Slice(ascBackupList, func(i, j int) bool {
-		return ascBackupList[i].CreationTimestamp.Unix() < ascBackupList[j].CreationTimestamp.Unix()
+	slices.SortFunc(h.snapshots, func(a, b snapshot) int {
+		if a.ts == b.ts {
+			return strings.Compare(a.backup.Name, b.backup.Name)
+		}
+		return cmp.Compare(a.ts, b.ts)
 	})
-	return ascBackupList, logBackup
+	return h
+}
+
+// A schedule can be edited in place. A narrower backup cannot replace a full
+// one. Treat changes in arbitrary tool options conservatively as well.
+func sameBackupScope(a, b *v1alpha1.BackupSpec) bool {
+	if a.Type != b.Type || a.Mode != b.Mode || !slices.Equal(a.TableFilter, b.TableFilter) {
+		return false
+	}
+	if a.BR == nil || b.BR == nil {
+		return a.BR == b.BR && reflect.DeepEqual(a.From, b.From) && reflect.DeepEqual(a.Dumpling, b.Dumpling)
+	}
+	return a.BR.Cluster == b.BR.Cluster && a.BR.ClusterNamespace == b.BR.ClusterNamespace &&
+		a.BR.DB == b.BR.DB && a.BR.Table == b.BR.Table && slices.Equal(a.BR.Options, b.BR.Options)
+}
+
+func (h backupHistory) expired(bs *v1alpha1.BackupSchedule, now time.Time) ([]*v1alpha1.Backup, uint64, error) {
+	var expired []*v1alpha1.Backup
+	var keepFrom int
+	var truncate uint64
+	if bs.Spec.MaxReservedTime != nil {
+		period, err := time.ParseDuration(*bs.Spec.MaxReservedTime)
+		if err != nil {
+			return nil, 0, err
+		}
+		cutoff := now.Add(-period)
+		for _, b := range h.failed {
+			if b.CreationTimestamp.Time.Before(cutoff) {
+				expired = append(expired, b)
+			}
+		}
+		if h.stream != nil {
+			keepFrom, truncate, err = calExpiredBackupsAndLogBackup(h.snapshots, h.stream, period)
+			if err != nil {
+				return nil, 0, err
+			}
+		} else if bs.Spec.LogBackupTemplate == nil && bs.Status.LogBackup == nil {
+			// A missing log backup must never turn PITR into snapshot-only GC.
+			limit := config.GoTimeToTS(cutoff)
+			keepFrom = sort.Search(len(h.snapshots), func(i int) bool { return h.snapshots[i].ts >= limit })
+		}
+	} else {
+		n := int(*bs.Spec.MaxBackups)
+		keepFrom = max(0, len(h.snapshots)-n)
+		// Fill unused slots with recent failures. Preserve LastBackup until
+		// scheduling has consumed its failure evidence.
+		sort.Sort(byCreateTimeDesc(h.failed))
+		for i, b := range h.failed {
+			if i+len(h.snapshots) >= n && b.Name != bs.Status.LastBackup {
+				expired = append(expired, b)
+			}
+		}
+	}
+	if keepFrom > 0 && keepFrom < len(h.snapshots) {
+		base := h.snapshots[keepFrom].backup
+		for _, s := range h.snapshots {
+			if !sameBackupScope(&s.backup.Spec, &base.Spec) {
+				klog.Warningf("backup schedule %s/%s has snapshots of different scope, retaining them", bs.Namespace, bs.Name)
+				return expired, 0, nil
+			}
+		}
+	}
+	for _, s := range h.snapshots[:keepFrom] {
+		expired = append(expired, s.backup)
+	}
+	return expired, truncate, nil
+}
+
+// Retain the last successful snapshot at or before the start of the PITR
+// window. The same snapshot bounds both deletion and log truncation.
+func calExpiredBackupsAndLogBackup(snapshots []snapshot, stream *v1alpha1.Backup, period time.Duration) (int, uint64, error) {
+	if len(snapshots) < 2 {
+		return 0, 0, nil
+	}
+	checkpoint, err := config.ParseTSString(stream.Status.LogCheckpointTs)
+	if err != nil {
+		return 0, 0, err
+	}
+	latest := checkpoint
+	if latest == 0 {
+		latest = snapshots[len(snapshots)-1].ts
+	}
+	cutoff := config.GoTimeToTS(config.TSToGoTime(latest).Add(-period))
+	base := sort.Search(len(snapshots), func(i int) bool { return snapshots[i].ts > cutoff }) - 1
+	if base <= 0 {
+		return 0, 0, nil
+	}
+	start, err := config.ParseTSString(stream.Status.CommitTs)
+	if err != nil {
+		return 0, 0, err
+	}
+	ts := snapshots[base].ts
+	if start == 0 || ts <= start || ts > checkpoint {
+		return base, 0, nil
+	}
+	return base, ts, nil
 }
 
 // separateAllSnapshotBackupsAndLogBackup return all snapshot backups order by create time asc and log backup,
@@ -871,71 +945,6 @@ func separateAllSnapshotBackupsAndLogBackup(backupsList []*v1alpha1.Backup) ([]*
 	return ascBackupList, logBackup
 }
 
-// calExpiredBackupsAndLogBackup calculate what backups and log backup we can delete or truncate.
-//
-// snapshot1----snapshot2--------------snapshot3-----snapshot...----snapshot n-----------> snapshot backups
-// ---------------------------------------------------------------------checkpointTS----> log backup
-// ---t1-----------t2-------expiredTS-----t3------------t...-----------tn------------------> time
-//
-// supposed that expiredTS = checkpointTS - retentionPeriod, and expiredTS is between t2 and t3.
-// we should promise user can restore to any time between expiredTS and checkpointTS,
-// so we should reserve snapshots from snapshot2 to snapshot n.
-// then we can delete snapshot1 and truncate log backup to t2.
-// so the returned value is snapshot1 and t2.
-func calExpiredBackupsAndLogBackup(backupsList []*v1alpha1.Backup, logBackup *v1alpha1.Backup, reservedTime time.Duration) ([]*v1alpha1.Backup, uint64, error) {
-	var (
-		lastestTSO     uint64
-		expiredTSO     uint64
-		expiredBackups []*v1alpha1.Backup
-		truncateTSO    uint64
-		err            error
-	)
-
-	// caculate latest ts
-	lastestTSO, err = calculateLatestTSO(backupsList, logBackup)
-	if err != nil {
-		return nil, 0, perrors.Annotate(err, "calculate latest tso")
-	}
-
-	expiredTSO = calculateExpiredTSO(lastestTSO, reservedTime)
-
-	// calculate expired backups
-	expiredBackups, err = calExpiredBackupsWithLogBackupOn(backupsList, expiredTSO)
-	if err != nil {
-		return nil, 0, perrors.Annotate(err, "calculate expired backups which should be deleted")
-	}
-
-	// no expired backup should be deleted, we can skip and wait next time.
-	// because log backup checkpoint ts is always changing, but we should't frequently delete or truncate.
-	// we can delete or truncate log backup when there has backup should be deleted, and this is not frequent and will not trigger repeatedly.
-	if len(expiredBackups) == 0 {
-		return nil, 0, nil
-	}
-
-	// calculate truncate tso
-	truncateTSO, err = calLogBackupTruncateTSO(backupsList, logBackup, expiredTSO)
-	if err != nil {
-		return nil, 0, perrors.Annotate(err, "calculate expired log backup tso which should be truncated")
-	}
-
-	return expiredBackups, truncateTSO, nil
-}
-
-func calculateExpiredBackups(backupsList []*v1alpha1.Backup, reservedTime time.Duration) ([]*v1alpha1.Backup, error) {
-	expiredTS := config.TSToTSO(time.Now().Add(-1 * reservedTime).Unix())
-	i := 0
-	for ; i < len(backupsList); i++ {
-		startTS, err := config.ParseTSString(backupsList[i].Status.CommitTs)
-		if err != nil {
-			return nil, perrors.Annotatef(err, "parse start tso: %s", backupsList[i].Status.CommitTs)
-		}
-		if startTS >= expiredTS {
-			break
-		}
-	}
-	return backupsList[:i], nil
-}
-
 func calculateExpiredCompacts(compactsList []*v1alpha1.CompactBackup, reservedTime time.Duration) ([]*v1alpha1.CompactBackup, error) {
 	expiredTS := config.TSToTSO(time.Now().Add(-1 * reservedTime).Unix())
 	i := 0
@@ -953,159 +962,6 @@ func calculateExpiredCompacts(compactsList []*v1alpha1.CompactBackup, reservedTi
 		}
 	}
 	return compactsList[:i], nil
-}
-
-// calculateLatestTSO calculate the latest tso in auto backups and log backups
-func calculateLatestTSO(backupsList []*v1alpha1.Backup, logBackup *v1alpha1.Backup) (uint64, error) {
-	var (
-		currentBackupTS    uint64
-		latestBackupTS     uint64
-		latestCheckPointTS uint64
-		latestTS           uint64
-		err                error
-	)
-
-	// get latestCheckPointTs
-	latestCheckPointTS, err = config.ParseTSString(logBackup.Status.LogCheckpointTs)
-	if err != nil {
-		return 0, perrors.Annotatef(err, "parse checkpoint ts of log backup %s/%s", logBackup.Namespace, logBackup.Name)
-	}
-
-	for _, backup := range backupsList {
-		currentBackupTS, err = config.ParseTSString(backup.Status.CommitTs)
-		if err != nil {
-			return 0, perrors.Annotatef(err, "parse backup ts of backup %s/%s", backup.Namespace, backup.Name)
-		}
-		if currentBackupTS > latestBackupTS {
-			latestBackupTS = currentBackupTS
-		}
-	}
-
-	// use the larger of backup and logBackup ts as the latestTS
-	latestTS = latestBackupTS
-	if latestCheckPointTS > latestTS {
-		latestTS = latestCheckPointTS
-	}
-
-	return latestTS, nil
-}
-
-// calculateExpiredTSO calculate latestTSO - reservedTime
-func calculateExpiredTSO(latestTSO uint64, reservedTime time.Duration) uint64 {
-	latestTS := config.TSOToTS(latestTSO)
-	expiredTS := time.Unix(latestTS, 0).Add(-1 * reservedTime).Unix()
-	return config.TSToTSO(expiredTS)
-}
-
-// calExpiredBackupsWithLogBackupOn according to expired tso calculate expired backups when there is log backup.
-// we will save latest expired snapshot backup to make sure it can be used as the starting point of PiTR Restore.
-func calExpiredBackupsWithLogBackupOn(backupsList []*v1alpha1.Backup, expiredTSO uint64) ([]*v1alpha1.Backup, error) {
-	var (
-		i                int
-		currentBackupTSO uint64
-		err              error
-	)
-
-	for ; i < len(backupsList); i++ {
-		currentBackupTSO, err = config.ParseTSString(backupsList[i].Status.CommitTs)
-		if err != nil {
-			return nil, perrors.Annotatef(err, "parse backup ts of backup %s/%s", backupsList[i].Namespace, backupsList[i].Name)
-		}
-
-		if currentBackupTSO > expiredTSO {
-			break
-		}
-	}
-
-	if i != 0 {
-		return backupsList[:i-1], nil
-	}
-
-	return nil, nil
-}
-
-// calLogBackupTruncateTSO according to expired tso calculate log backup truncate tso
-func calLogBackupTruncateTSO(backupsList []*v1alpha1.Backup, logBackup *v1alpha1.Backup, expiredTSO uint64) (uint64, error) {
-	var truncateTSO uint64
-	for i := 0; i < len(backupsList); i++ {
-		currentBackupTSO, err := config.ParseTSString(backupsList[i].Status.CommitTs)
-		if err != nil {
-			return 0, perrors.Annotatef(err, "parse backup ts of backup %s/%s", backupsList[i].Namespace, backupsList[i].Name)
-		}
-
-		if currentBackupTSO > expiredTSO {
-			break
-		}
-
-		truncateTSO = currentBackupTSO
-	}
-
-	// check truncate tso is within log backup's effective range
-	isTruncateTSOInLogBackup, err := checkTruncateTSOWithinLogBackupRange(logBackup, truncateTSO)
-	if err != nil {
-		return 0, perrors.Annotate(err, "check truncate ts in log backup")
-	}
-	if isTruncateTSOInLogBackup {
-		return truncateTSO, nil
-	}
-
-	return 0, nil
-}
-
-func checkTruncateTSOWithinLogBackupRange(logBackup *v1alpha1.Backup, truncateTSO uint64) (bool, error) {
-	var (
-		startTSO      uint64
-		checkPointTSO uint64
-		err           error
-	)
-
-	startTSO, err = config.ParseTSString(logBackup.Status.CommitTs)
-	if err != nil {
-		return false, perrors.Annotatef(err, "parse commit ts of log backup %s/%s", logBackup.Namespace, logBackup.Name)
-	}
-
-	checkPointTSO, err = config.ParseTSString(logBackup.Status.LogCheckpointTs)
-	if err != nil {
-		return false, perrors.Annotatef(err, "parse checkpoint ts of log backup %s/%s", logBackup.Namespace, logBackup.Name)
-	}
-
-	if truncateTSO > startTSO && truncateTSO <= checkPointTSO {
-		return true, nil
-	}
-
-	return false, nil
-}
-
-func (bm *backupScheduleManager) backupGCByMaxBackups(bs *v1alpha1.BackupSchedule) {
-	ns := bs.GetNamespace()
-	bsName := bs.GetName()
-
-	backupsList, err := bm.getBackupList(bs)
-	if err != nil {
-		klog.Errorf("backupGCByMaxBackups failed, err: %s", err)
-		return
-	}
-
-	sort.Sort(byCreateTimeDesc(backupsList))
-
-	var deleteCount int
-	for i, backup := range backupsList {
-		if i < int(*bs.Spec.MaxBackups) {
-			continue
-		}
-		// delete the backup
-		if err := bm.deps.BackupControl.DeleteBackup(backup); err != nil {
-			klog.Errorf("backup schedule %s/%s gc backup %s failed, err %v", ns, bsName, backup.GetName(), err)
-			return
-		}
-		deleteCount += 1
-		klog.Infof("backup schedule %s/%s gc backup %s success", ns, bsName, backup.GetName())
-	}
-
-	if deleteCount == len(backupsList) && deleteCount > 0 {
-		// All backups have been deleted, so the last backup information in the backupSchedule should be reset
-		bm.resetLastBackup(bs)
-	}
 }
 
 func (bm *backupScheduleManager) compactGCByMaxBackups(bs *v1alpha1.BackupSchedule) {
