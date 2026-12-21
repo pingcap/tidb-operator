@@ -719,7 +719,8 @@ func (bm *backupScheduleManager) backupGC(bs *v1alpha1.BackupSchedule) {
 		}
 		klog.Infof("backup schedule %s/%s gc backup %s success", bs.Namespace, bs.Name, b.Name)
 	}
-	if len(expired) > 0 && len(expired) == len(backups) {
+	// The informer may not have observed the successor just created by Sync.
+	if len(expired) == len(backups) && slices.ContainsFunc(expired, func(b *v1alpha1.Backup) bool { return b.Name == bs.Status.LastBackup }) {
 		bm.resetLastBackup(bs)
 	}
 
@@ -828,23 +829,40 @@ func classifyBackups(bs *v1alpha1.BackupSchedule, backups []*v1alpha1.Backup) ba
 	return h
 }
 
-// A schedule can be edited in place. A narrower backup cannot replace a full
-// one. Treat changes in arbitrary tool options conservatively as well.
-func sameBackupScope(a, b *v1alpha1.BackupSpec) bool {
-	if a.Type != b.Type || a.Mode != b.Mode || !slices.Equal(a.TableFilter, b.TableFilter) {
+func sameBRCluster(a, b *v1alpha1.Backup) bool {
+	x, y := a.Spec.BR, b.Spec.BR
+	return x != nil && y != nil && x.Cluster != "" && x.Cluster == y.Cluster &&
+		cmp.Or(x.ClusterNamespace, a.Namespace) == cmp.Or(y.ClusterNamespace, b.Namespace)
+}
+
+func sameBackupScope(a, b *v1alpha1.Backup) bool {
+	x, y := &a.Spec, &b.Spec
+	if cmp.Or(x.Type, v1alpha1.BackupTypeFull) != cmp.Or(y.Type, v1alpha1.BackupTypeFull) ||
+		cmp.Or(x.Mode, v1alpha1.BackupModeSnapshot) != cmp.Or(y.Mode, v1alpha1.BackupModeSnapshot) ||
+		!slices.Equal(x.TableFilter, y.TableFilter) {
 		return false
 	}
-	if a.BR == nil || b.BR == nil {
-		return a.BR == b.BR && reflect.DeepEqual(a.From, b.From) && reflect.DeepEqual(a.Dumpling, b.Dumpling)
+	if x.BR == nil || y.BR == nil {
+		return x.BR == y.BR && reflect.DeepEqual(x.From, y.From) && reflect.DeepEqual(x.Dumpling, y.Dumpling)
 	}
-	return a.BR.Cluster == b.BR.Cluster && a.BR.ClusterNamespace == b.BR.ClusterNamespace &&
-		a.BR.DB == b.BR.DB && a.BR.Table == b.BR.Table && slices.Equal(a.BR.Options, b.BR.Options)
+	return sameBRCluster(a, b) && x.BR.DB == y.BR.DB && x.BR.Table == y.BR.Table && slices.Equal(x.BR.Options, y.BR.Options)
+}
+
+// Keep the last recovery point before each scope change. A template edit
+// must not prevent subsequent snapshots of the new scope from aging out.
+func expiredSnapshots(snaps []snapshot, keepFrom int) []*v1alpha1.Backup {
+	var expired []*v1alpha1.Backup
+	for i, s := range snaps[:keepFrom] {
+		if keepFrom == len(snaps) || sameBackupScope(s.backup, snaps[i+1].backup) {
+			expired = append(expired, s.backup)
+		}
+	}
+	return expired
 }
 
 func (h backupHistory) expired(bs *v1alpha1.BackupSchedule, now time.Time) ([]*v1alpha1.Backup, uint64, error) {
 	var expired []*v1alpha1.Backup
 	var keepFrom int
-	var truncate uint64
 	if bs.Spec.MaxReservedTime != nil {
 		period, err := time.ParseDuration(*bs.Spec.MaxReservedTime)
 		if err != nil {
@@ -857,11 +875,10 @@ func (h backupHistory) expired(bs *v1alpha1.BackupSchedule, now time.Time) ([]*v
 			}
 		}
 		if h.stream != nil {
-			keepFrom, truncate, err = calExpiredBackupsAndLogBackup(h.snapshots, h.stream, period)
-			if err != nil {
-				return nil, 0, err
-			}
-		} else if bs.Spec.LogBackupTemplate == nil && bs.Status.LogBackup == nil {
+			snapshots, truncate, err := calExpiredBackupsAndLogBackup(h.snapshots, h.stream, period)
+			return append(expired, snapshots...), truncate, err
+		}
+		if bs.Spec.LogBackupTemplate == nil && bs.Status.LogBackup == nil {
 			// A missing log backup must never turn PITR into snapshot-only GC.
 			limit := config.GoTimeToTS(cutoff)
 			keepFrom = sort.Search(len(h.snapshots), func(i int) bool { return h.snapshots[i].ts >= limit })
@@ -878,49 +895,52 @@ func (h backupHistory) expired(bs *v1alpha1.BackupSchedule, now time.Time) ([]*v
 			}
 		}
 	}
-	if keepFrom > 0 && keepFrom < len(h.snapshots) {
-		base := h.snapshots[keepFrom].backup
-		for _, s := range h.snapshots {
-			if !sameBackupScope(&s.backup.Spec, &base.Spec) {
-				klog.Warningf("backup schedule %s/%s has snapshots of different scope, retaining them", bs.Namespace, bs.Name)
-				return expired, 0, nil
-			}
-		}
-	}
-	for _, s := range h.snapshots[:keepFrom] {
-		expired = append(expired, s.backup)
-	}
-	return expired, truncate, nil
+	return append(expired, expiredSnapshots(h.snapshots, keepFrom)...), 0, nil
 }
 
-// Retain the last successful snapshot at or before the start of the PITR
-// window. The same snapshot bounds both deletion and log truncation.
-func calExpiredBackupsAndLogBackup(snapshots []snapshot, stream *v1alpha1.Backup, period time.Duration) (int, uint64, error) {
-	if len(snapshots) < 2 {
-		return 0, 0, nil
+// Keep the snapshot at or before the start of each recovery window.
+func windowBase(snaps []snapshot, end uint64, period time.Duration) int {
+	cutoff := config.GoTimeToTS(config.TSToGoTime(end).Add(-period))
+	return max(0, sort.Search(len(snaps), func(i int) bool { return snaps[i].ts > cutoff })-1)
+}
+
+func calExpiredBackupsAndLogBackup(snaps []snapshot, stream *v1alpha1.Backup, period time.Duration) ([]*v1alpha1.Backup, uint64, error) {
+	if len(snaps) < 2 {
+		return nil, 0, nil
 	}
 	checkpoint, err := config.ParseTSString(stream.Status.LogCheckpointTs)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
-	latest := checkpoint
-	if latest == 0 {
-		latest = snapshots[len(snapshots)-1].ts
+	if !sameBRCluster(snaps[len(snaps)-1].backup, stream) {
+		return nil, 0, fmt.Errorf("log backup %s and snapshots have different source clusters", stream.Name)
 	}
-	cutoff := config.GoTimeToTS(config.TSToGoTime(latest).Add(-period))
-	base := sort.Search(len(snapshots), func(i int) bool { return snapshots[i].ts > cutoff }) - 1
-	if base <= 0 {
-		return 0, 0, nil
+	// When a stream stalls, snapshots beyond its checkpoint can still age
+	// out. They cannot replace the base of the recoverable log window.
+	split := sort.Search(len(snaps), func(i int) bool { return snaps[i].ts > checkpoint })
+	var expired []*v1alpha1.Backup
+	if later := snaps[split:]; len(later) > 1 {
+		expired = expiredSnapshots(later, windowBase(later, later[len(later)-1].ts, period))
+	}
+	if split < 2 {
+		return expired, 0, nil
+	}
+	covered := snaps[:split]
+	base := windowBase(covered, checkpoint, period)
+	if base == 0 {
+		return expired, 0, nil
 	}
 	start, err := config.ParseTSString(stream.Status.CommitTs)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
-	ts := snapshots[base].ts
-	if start == 0 || ts <= start || ts > checkpoint {
-		return base, 0, nil
+	older := expiredSnapshots(covered, base)
+	expired = append(expired, older...)
+	ts := covered[base].ts
+	if start == 0 || ts <= start || len(older) != base || !sameBRCluster(covered[base].backup, stream) {
+		return expired, 0, nil
 	}
-	return base, ts, nil
+	return expired, ts, nil
 }
 
 // separateAllSnapshotBackupsAndLogBackup return all snapshot backups order by create time asc and log backup,
