@@ -154,15 +154,14 @@ func (bc *backupCleaner) StopLogBackup(backup *v1alpha1.Backup) error {
 		return err
 	}
 
-	if !started {
-		// Let any in-flight start Job exit before stop checks whether the BR task exists.
-		finished, err := bc.ensureBackupJobFinished(backup)
-		if err != nil {
-			return err
-		}
-		if !finished {
-			return controller.RequeueErrorf("backup %s/%s is waiting for log backup jobs to finish", ns, name)
-		}
+	// Deletion uses a separate stop Job. Finish foreground cancellation of
+	// this Backup's command Jobs before starting it, even after start succeeded.
+	finished, err := bc.ensureBackupJobFinished(backup)
+	if err != nil {
+		return err
+	}
+	if !finished {
+		return controller.RequeueErrorf("backup %s/%s is waiting for log backup jobs to finish", ns, name)
 	}
 
 	job, reason, err := bc.makeStopLogBackupJob(backup, tc)
@@ -791,6 +790,10 @@ func (bc *backupCleaner) getBackupJobNames(backup *v1alpha1.Backup) []string {
 }
 
 func (bc *backupCleaner) isJobDoneOrFailed(job *batchv1.Job) bool {
+	return isJobDoneOrFailed(job)
+}
+
+func isJobDoneOrFailed(job *batchv1.Job) bool {
 	for _, condition := range job.Status.Conditions {
 		if (condition.Type == batchv1.JobComplete || condition.Type == batchv1.JobFailed) && condition.Status == corev1.ConditionTrue {
 			return true
