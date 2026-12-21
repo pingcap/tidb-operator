@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -89,4 +91,43 @@ func TestState(t *testing.T) {
 			assert.Equal(tt, c.expected, s, c.desc)
 		})
 	}
+}
+
+func TestTiKVWorkerStateIsIndependentOfPeers(t *testing.T) {
+	// Model a TiKV controller that also lists its own peers.
+	s := &struct {
+		State
+		stateutil.WithInstanceSlice[*v1alpha1.TiKV]
+	}{State: NewState(types.NamespacedName{Name: "kv-0"})}
+	cluster := fake.FakeObj[v1alpha1.Cluster]("tc")
+	peer := fake.FakeObj[v1alpha1.TiKV]("kv-1")
+	peer.Spec.Cluster.Name = cluster.Name
+	peer.Labels = map[string]string{
+		v1alpha1.LabelKeyCluster:   cluster.Name,
+		v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
+		v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTiKV,
+	}
+	worker := fake.FakeObj[v1alpha1.TiKVWorker]("worker-0")
+	worker.Labels = map[string]string{
+		v1alpha1.LabelKeyCluster:   cluster.Name,
+		v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
+		v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTiKVWorker,
+	}
+	c := client.NewFakeClient(peer, worker)
+	workers := s.TiKVWorker()
+	load := task.Block(
+		common.TaskContextPeerSlice(s, c),
+		common.TaskContextClusterInstanceSlice[scope.TiKVWorker](workers, c),
+	)
+	s.SetCluster(cluster)
+	require.Same(t, cluster, workers.Cluster())
+	current := peer.DeepCopy()
+	current.Name = "kv-0"
+	s.SetObject(current)
+	res, _ := task.RunTask(t.Context(), load)
+	require.Equal(t, task.SComplete, res.Status(), res.Message())
+	require.Len(t, s.InstanceSlice(), 1)
+	require.Len(t, s.TiKVWorker().InstanceSlice(), 1)
+	assert.Equal(t, peer.Name, s.InstanceSlice()[0].Name)
+	assert.Equal(t, worker.Name, s.TiKVWorker().InstanceSlice()[0].Name)
 }

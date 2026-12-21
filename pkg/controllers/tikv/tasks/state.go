@@ -41,6 +41,7 @@ type state struct {
 
 	cluster *v1alpha1.Cluster
 	tikv    *v1alpha1.TiKV
+	workers stateutil.WithInstanceSlice[*v1alpha1.TiKVWorker]
 	pod     *corev1.Pod
 
 	// Pod cannot be updated when call DELETE API, so we have to set this field to indicate
@@ -68,6 +69,22 @@ type State interface {
 	stateutil.RWHealth
 	stateutil.RWStore
 	stateutil.RWFeatureGates
+
+	TiKVWorker() TiKVWorkerState
+}
+
+type TiKVWorkerState interface {
+	stateutil.Cluster
+	stateutil.RWInstanceSlice[*v1alpha1.TiKVWorker]
+}
+
+type tikvWorkerState struct {
+	parent stateutil.Cluster
+	stateutil.RWInstanceSlice[*v1alpha1.TiKVWorker]
+}
+
+func (s tikvWorkerState) Cluster() *v1alpha1.Cluster {
+	return s.parent.Cluster()
 }
 
 func NewState(key types.NamespacedName) State {
@@ -84,6 +101,11 @@ func (s *state) Object() *v1alpha1.TiKV {
 
 func (s *state) SetObject(tikv *v1alpha1.TiKV) {
 	s.tikv = tikv
+}
+
+func (s *state) TiKVWorker() TiKVWorkerState {
+	// Tasks are built before TaskContextCluster populates the parent state.
+	return tikvWorkerState{parent: s, RWInstanceSlice: &s.workers}
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {

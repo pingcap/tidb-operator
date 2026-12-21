@@ -20,6 +20,7 @@ import (
 	"encoding/hex"
 	stderrors "errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,7 @@ import (
 	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	tikvapi "github.com/pingcap/tidb-operator/v2/pkg/tikvapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
 	tikvm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tikv"
@@ -252,7 +254,7 @@ func renderedConfigSHA256(t *testing.T, cluster *v1alpha1.Cluster, tikv *v1alpha
 	cfg := tikvcfg.Config{}
 	decoder, encoder := toml.Codec[tikvcfg.Config]()
 	require.NoError(t, decoder.Decode([]byte(tikv.Spec.Config), &cfg))
-	require.NoError(t, cfg.Overlay(cluster, tikv, st.FeatureGates()))
+	require.NoError(t, cfg.Overlay(cluster, tikv, st.FeatureGates(), nil))
 	data, err := encoder.Encode(&cfg)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
@@ -929,4 +931,121 @@ func TestSetConfigReloadedCondTruncatesOversizedMessage(t *testing.T) {
 	assert.True(t, utf8.ValidString(cond.Message))
 	assert.Equal(t, maxConfigReloadConditionMessageLen, utf8.RuneCountInString(cond.Message))
 	assert.True(t, strings.HasSuffix(cond.Message, "..."))
+}
+
+func TestWorkerAvailabilityReload(t *testing.T) {
+	cluster := fake.FakeObj[v1alpha1.Cluster]("aaa")
+	cluster.Status.PD = fakePDAddr
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{
+		{Name: metav1alpha1.TiKVConfigHotReload},
+		{Name: metav1alpha1.TiKVWorkerScaleToZero},
+		{Name: metav1alpha1.IndependentKVEngineWorker},
+	}
+	kv := newHotReloadTiKV(`[kvengine]
+remote-worker-addr = "old"
+remote-coprocessor-addr = "old"
+other = 1
+[dfs]
+remote-compactor-addr = "old"
+prefix = "data"
+`, v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload, metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.IndependentKVEngineWorker)
+	kv.Spec.Cluster.Name = cluster.Name
+	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker:      v1alpha1.WorkerReference{Name: "default"},
+		Coprocessor: &v1alpha1.CoprocessorReference{Name: "copr"},
+		Compactor:   &v1alpha1.CompactorReference{Name: "compact"},
+	}
+	pod := readyPodForTiKV(cluster, kv)
+	st := &state{key: client.ObjectKeyFromObject(kv), cluster: cluster, tikv: kv, pod: pod}
+	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
+	cli := &fakeTiKVClient{onReload: func(_ context.Context, want string) (*tikvapi.ReloadConfigResult, error) {
+		return &tikvapi.ReloadConfigResult{AppliedSHA256: want}, nil
+	}}
+	cache := NewConfigReloadCache()
+	manager := newFakeTiKVClientManager(cli, nil)
+	worker := func(name, group string) *v1alpha1.TiKVWorker {
+		w := fake.FakeObj[v1alpha1.TiKVWorker](name)
+		w.Labels = map[string]string{
+			v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
+			v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTiKVWorker,
+			v1alpha1.LabelKeyCluster:   cluster.Name,
+			v1alpha1.LabelKeyGroup:     group,
+		}
+		w.Status.Conditions = []metav1.Condition{{Type: v1alpha1.CondReady, Status: metav1.ConditionTrue}}
+		return w
+	}
+	check := func(calls int, roles []string, workers ...client.Object) {
+		t.Helper()
+		fc := client.NewFakeClient(append([]client.Object{cluster, kv}, workers...)...)
+		rc := &ReconcileContext{State: st}
+		require.True(t, CondNeedsTiKVWorkers(rc).Satisfy())
+		res, _ := task.RunTask(t.Context(), common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc.TiKVWorker(), fc))
+		require.Equal(t, task.SComplete, res.Status(), res.Message())
+
+		// Rendering must use the snapshot from the context task.
+		fc.WithError("list", "tikvworkers", stderrors.New("unexpected second list"))
+		res, _ = task.RunTask(t.Context(), TaskConfigMap(rc, fc, manager, cache))
+		require.Equal(t, task.SComplete, res.Status(), res.Message())
+		require.Equal(t, calls, cli.called)
+		var cm corev1.ConfigMap
+		require.NoError(t, fc.Get(t.Context(), client.ObjectKeyFromObject(pod), &cm))
+		config := cm.Data[v1alpha1.FileNameConfig]
+		require.Contains(t, config, "other = 1")
+		require.Contains(t, config, "prefix = 'data'")
+		require.NotContains(t, config, "old")
+		for _, role := range []string{"worker", "coprocessor", "compactor"} {
+			require.Equal(t, slices.Contains(roles, role), strings.Contains(config, "remote-"+role+"-addr"), config)
+		}
+	}
+	a, b := worker("a", "default"), worker("b", "default")
+	copr, compact := worker("c", "copr"), worker("d", "compact")
+	check(1, nil)
+	check(2, []string{"worker"}, a)
+	check(2, []string{"worker"}, a, b)
+	now := metav1.Now()
+	a.DeletionTimestamp = &now
+	check(2, []string{"worker"}, a, b)
+	b.Status.Conditions[0].Status = metav1.ConditionFalse
+	check(3, nil, a, b)
+	b.Status.Conditions[0].Status = metav1.ConditionUnknown
+	check(3, nil, b)
+	check(3, nil)
+	check(4, []string{"coprocessor", "compactor"}, copr, compact)
+	b.Status.Conditions[0].Status = metav1.ConditionTrue
+	check(5, []string{"worker", "coprocessor", "compactor"}, b, copr, compact)
+	compact.DeletionTimestamp = &now
+	check(6, []string{"worker", "coprocessor"}, b, copr, compact)
+	check(6, []string{"worker", "coprocessor"}, b, copr)
+
+	fc := client.NewFakeClient(cluster, kv)
+	fc.WithError("list", "tikvworkers", stderrors.New("list failed"))
+	run := func() task.Result {
+		rc := &ReconcileContext{State: st}
+		res, _ := task.RunTask(t.Context(), task.Block(
+			task.If(CondNeedsTiKVWorkers(rc), common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc.TiKVWorker(), fc)),
+			TaskConfigMap(rc, fc, manager, cache),
+		))
+		return res
+	}
+	res := run()
+	require.Equal(t, task.SFail, res.Status())
+	require.Contains(t, res.Message(), "list failed")
+	require.Equal(t, 6, cli.called)
+
+	// TiKV instances without worker references do not need a worker list.
+	refs := kv.Spec.RemoteWorkers
+	kv.Spec.RemoteWorkers = nil
+	require.False(t, CondNeedsTiKVWorkers(st).Satisfy())
+	kv.Spec.RemoteWorkers = refs
+
+	// A disabled gate must preserve static addresses without listing workers.
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVConfigHotReload}}
+	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
+	res = run()
+	require.Equal(t, task.SComplete, res.Status(), res.Message())
+	var cm corev1.ConfigMap
+	require.NoError(t, fc.Get(t.Context(), client.ObjectKeyFromObject(pod), &cm))
+	for _, role := range []string{"worker", "coprocessor", "compactor"} {
+		require.Contains(t, cm.Data[v1alpha1.FileNameConfig], "remote-"+role+"-addr")
+	}
 }

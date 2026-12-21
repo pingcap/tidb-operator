@@ -129,6 +129,30 @@ func TaskContextPeerSlice[
 	})
 }
 
+type taskContextClusterInstanceSliceState[F client.Object] interface {
+	stateutil.Cluster
+	stateutil.WInstanceSlice[F]
+}
+
+// TaskContextClusterInstanceSlice lists instances of the requested component
+// across all groups in the cluster, regardless of the reconciled object's type.
+func TaskContextClusterInstanceSlice[
+	S scope.InstanceList[F, T, L],
+	F client.Object,
+	T runtime.Instance,
+	L client.ObjectList,
+](state taskContextClusterInstanceSliceState[F], c client.Client) task.Task {
+	return task.NameTaskFunc("ContextClusterInstanceSlice", func(ctx context.Context) task.Result {
+		cluster := state.Cluster()
+		instances, err := apicall.ListClusterInstances[S](ctx, c, cluster.Namespace, cluster.Name)
+		if err != nil {
+			return task.Fail().With("cannot list %s instances: %v", scope.Component[S](), err)
+		}
+		state.SetInstanceSlice(instances)
+		return task.Complete().With("found %d %s instances", len(instances), scope.Component[S]())
+	})
+}
+
 type taskContextClusterState[S scope.Scheme, F client.Object] interface {
 	stateutil.ScopedObject[S, F]
 	stateutil.WCluster

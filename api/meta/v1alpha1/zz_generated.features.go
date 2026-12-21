@@ -18,7 +18,7 @@ package v1alpha1
 
 // Feature defines a supported feature of a TiDB cluster.
 //
-// +kubebuilder:validation:Enum=FeatureModification;VolumeAttributesClass;DisablePDDefaultReadinessProbe;UsePDReadyAPI;SessionTokenSigning;ClusterSubdomain;TerminableLogTailer;UseTSOReadyAPI;UseSchedulingReadyAPI;UseTiKVReadyAPI;UsePDReadyAPIV2;UseTiFlashReadyAPI;MultiPDGroup;TiCDCDynamicSecretSyncer;IndependentKVEngineWorker;TiKVSequentialScaleIn;TiKVConfigHotReload
+// +kubebuilder:validation:Enum=FeatureModification;VolumeAttributesClass;DisablePDDefaultReadinessProbe;UsePDReadyAPI;SessionTokenSigning;ClusterSubdomain;TerminableLogTailer;UseTSOReadyAPI;UseSchedulingReadyAPI;UseTiKVReadyAPI;UsePDReadyAPIV2;UseTiFlashReadyAPI;MultiPDGroup;TiCDCDynamicSecretSyncer;IndependentKVEngineWorker;TiKVSequentialScaleIn;TiKVConfigHotReload;TiKVWorkerScaleToZero
 // +enum
 type Feature string
 
@@ -127,7 +127,19 @@ const (
 	// this endpoint to confirm the configuration of ready Pods that do not need
 	// recreation, even when updateStrategy.config is Restart. An unsupported
 	// endpoint keeps the instance unsynced and can stall a rolling update.
+	//
+	// Before disabling this gate, wait for all TiKV instances to confirm the
+	// latest ConfigMap. Disabling it during a pending reload can leave TiKV
+	// running stale configuration while reporting Synced=True.
+	// See https://github.com/pingcap/tidb-operator/issues/7221.
 	TiKVConfigHotReload      Feature      = "TiKVConfigHotReload"
 	TiKVConfigHotReloadStage FeatureStage = "ALPHA"
 	_                                     = _TiKVConfigHotReload
+
+	// TiKVWorkerScaleToZero removes remote addresses for worker groups without
+	// ready, non-terminating instances. Requires TiKVConfigHotReload and a TiKV
+	// version that supports hot reloading all three remote addresses.
+	TiKVWorkerScaleToZero      Feature      = "TiKVWorkerScaleToZero"
+	TiKVWorkerScaleToZeroStage FeatureStage = "ALPHA"
+	_                                       = _TiKVWorkerScaleToZero
 )

@@ -313,6 +313,30 @@ func (f *Framework) PortForwardPod(ctx context.Context, pod *corev1.Pod, ports [
 	return ps
 }
 
+// TryPortForwardPod returns setup errors to callers that retry transient failures.
+func (f *Framework) TryPortForwardPod(ctx context.Context, pod *corev1.Pod, ports []string) ([]portforward.ForwardedPort, error) {
+	readyCh := make(chan struct{})
+	pf, err := newPodPortForwarder(ctx, f.restConfig, f.podClient, pod, ports, readyCh, ginkgo.GinkgoWriter)
+	if err != nil {
+		return nil, err
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- pf.ForwardPorts()
+	}()
+	select {
+	case <-readyCh:
+		return pf.GetPorts()
+	case err := <-done:
+		if err == nil {
+			err = fmt.Errorf("port forwarding to %s stopped before becoming ready", pod.Name)
+		}
+		return nil, err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func PortForwardGroup[
 	S scope.Group[G, T],
 	G client.Object,

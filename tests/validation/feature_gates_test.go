@@ -89,3 +89,19 @@ func TestClusterCRDRegistration(t *testing.T) {
 	internal.Status.StoredVersions = []string{"v1alpha1"}
 	assert.Empty(t, crdvalidation.ValidateCustomResourceDefinition(t.Context(), &internal))
 }
+
+func TestTiKVWorkerScaleToZeroDependency(t *testing.T) {
+	scale := map[string]any{"name": "TiKVWorkerScaleToZero"}
+	reload := map[string]any{"name": "TiKVConfigHotReload"}
+	disabled := map[string]any{"name": "TiKVConfigHotReload", "enabled": false}
+	modify := map[string]any{"name": "FeatureModification"}
+	missing := []string{`spec.featureGates: Invalid value: "array": TiKVWorkerScaleToZero requires TiKVConfigHotReload to be enabled`}
+	cases := []Case{
+		{desc: "both enabled", isCreate: true, current: []any{scale, reload}},
+		{desc: "scale to zero disabled", isCreate: true, current: []any{map[string]any{"name": "TiKVWorkerScaleToZero", "enabled": false}}},
+		{desc: "reload missing", isCreate: true, current: []any{scale}, wantErrs: missing},
+		{desc: "reload disabled", isCreate: true, current: []any{scale, disabled}, wantErrs: missing},
+		{desc: "cannot disable reload alone", old: []any{modify, scale, reload}, current: []any{modify, scale, disabled}, wantErrs: missing},
+	}
+	Validate(t, "crd/core.pingcap.com_clusters.yaml", transferClusterCases(t, cases, "spec", "featureGates"))
+}

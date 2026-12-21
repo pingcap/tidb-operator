@@ -94,6 +94,9 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		// normal process
 		tasks.TaskStoreLimitAdjust(state, r.Client, r.PDClientManager),
 		tasks.TaskOfflineStore(state, r.PDClientManager, r.Client),
+		task.If(tasks.CondNeedsTiKVWorkers(state),
+			common.TaskContextClusterInstanceSlice[scope.TiKVWorker](state.TiKVWorker(), r.Client),
+		),
 		tasks.TaskConfigMap(state, r.Client, r.TiKVClientManager, r.ConfigReloadCache, r.EventRecorder),
 		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, tasks.PVCBuilder()),
 		tasks.TaskPod(state, r.Client, r.PDClientManager, r.EventRecorder),

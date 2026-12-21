@@ -21,8 +21,13 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/workqueue"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
@@ -64,4 +69,69 @@ func TestStoreEventHandlesMalformedInstanceName(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTiKVWorkerEventHandler(t *testing.T) {
+	cluster := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "tc", Namespace: "ns"}}
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{
+		{Name: metav1alpha1.TiKVConfigHotReload},
+		{Name: metav1alpha1.TiKVWorkerScaleToZero},
+	}
+	kv := &v1alpha1.TiKV{ObjectMeta: metav1.ObjectMeta{Name: "consumer", Namespace: "ns", Labels: map[string]string{
+		v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
+		v1alpha1.LabelKeyCluster:   cluster.Name,
+		v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTiKV,
+	}}}
+	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker:    v1alpha1.WorkerReference{Name: "default"},
+		Compactor: &v1alpha1.CompactorReference{Name: "target"},
+	}
+	unrelated := kv.DeepCopy()
+	unrelated.Name = "unrelated"
+	unrelated.Spec.RemoteWorkers.Compactor = nil
+	unrelated.Spec.RemoteWorkers.Coprocessor = &v1alpha1.CoprocessorReference{Name: "target", Enabled: ptr.To(false)}
+	unrelated.Spec.Features = []metav1alpha1.Feature{
+		metav1alpha1.FeatureModification, metav1alpha1.TiKVConfigHotReload,
+		metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.IndependentKVEngineWorker,
+	}
+	disabled := kv.DeepCopy()
+	disabled.Name = "disabled"
+	disabled.Spec.Features = []metav1alpha1.Feature{metav1alpha1.FeatureModification}
+	r := &Reconciler{Client: client.NewFakeClient(cluster, kv, unrelated, disabled), Logger: logr.Discard()}
+	h := r.TiKVWorkerEventHandler()
+	worker := &v1alpha1.TiKVWorker{ObjectMeta: metav1.ObjectMeta{
+		Name: "worker", Namespace: "ns", Labels: map[string]string{v1alpha1.LabelKeyGroup: "target"},
+	}}
+	worker.Spec.Cluster.Name = cluster.Name
+	ready := worker.DeepCopy()
+	ready.Status.Conditions = []metav1.Condition{{Type: v1alpha1.CondReady, Status: metav1.ConditionTrue}}
+	deleting := ready.DeepCopy()
+	now := metav1.Now()
+	deleting.DeletionTimestamp = &now
+	q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[reconcile.Request]())
+	defer q.ShutDown()
+	check := func() {
+		t.Helper()
+		require.Equal(t, 1, q.Len())
+		req, _ := q.Get()
+		require.Equal(t, client.ObjectKeyFromObject(kv), req.NamespacedName)
+		q.Done(req)
+	}
+	ctx := t.Context()
+	unlabeled := ready.DeepCopy()
+	delete(unlabeled.Labels, v1alpha1.LabelKeyGroup)
+	h.Create(ctx, event.CreateEvent{Object: unlabeled}, q)
+	h.Create(ctx, event.CreateEvent{Object: worker}, q)
+	h.Update(ctx, event.UpdateEvent{ObjectOld: ready, ObjectNew: ready.DeepCopy()}, q)
+	require.Zero(t, q.Len())
+	h.Create(ctx, event.CreateEvent{Object: ready}, q)
+	check()
+	h.Update(ctx, event.UpdateEvent{ObjectOld: worker, ObjectNew: ready}, q)
+	check()
+	h.Update(ctx, event.UpdateEvent{ObjectOld: ready, ObjectNew: worker}, q)
+	check()
+	h.Update(ctx, event.UpdateEvent{ObjectOld: ready, ObjectNew: deleting}, q)
+	check()
+	h.Delete(ctx, event.DeleteEvent{Object: deleting}, q)
+	check()
 }

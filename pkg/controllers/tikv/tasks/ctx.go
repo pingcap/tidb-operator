@@ -120,3 +120,9 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager) task
 		)
 	})
 }
+
+func CondNeedsTiKVWorkers(state State) task.Condition {
+	return task.CondFunc(func() bool {
+		return state.Object().Spec.RemoteWorkers != nil && state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero)
+	})
+}

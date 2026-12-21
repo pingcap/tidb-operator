@@ -42,4 +42,5 @@ var unreloadable = map[meta.Feature][]meta.Component{
 	meta.IndependentKVEngineWorker:      {meta.ComponentTiKV},
 	meta.TiKVSequentialScaleIn:          {},
 	meta.TiKVConfigHotReload:            {},
+	meta.TiKVWorkerScaleToZero:          {},
 }

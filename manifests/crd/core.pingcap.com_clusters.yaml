@@ -135,6 +135,7 @@ spec:
                       - IndependentKVEngineWorker
                       - TiKVSequentialScaleIn
                       - TiKVConfigHotReload
+                      - TiKVWorkerScaleToZero
                       type: string
                   required:
                   - name
@@ -153,6 +154,11 @@ spec:
                   rule: self.exists(fg, fg.name == 'FeatureModification' && (!has(fg.enabled)
                     || fg.enabled)) || !oldSelf.exists(fg, fg.name == 'FeatureModification'
                     && (!has(fg.enabled) || fg.enabled))
+                - message: TiKVWorkerScaleToZero requires TiKVConfigHotReload to be
+                    enabled
+                  rule: '!self.exists(fg, fg.name == ''TiKVWorkerScaleToZero'' &&
+                    (!has(fg.enabled) || fg.enabled)) || self.exists(fg, fg.name ==
+                    ''TiKVConfigHotReload'' && (!has(fg.enabled) || fg.enabled))'
               paused:
                 description: Paused specifies whether to pause the reconciliation
                   loop for all components of the cluster.
