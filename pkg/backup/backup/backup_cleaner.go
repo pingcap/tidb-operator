@@ -317,18 +317,7 @@ func (bc *backupCleaner) markLogBackupStopped(backup *v1alpha1.Backup) error {
 
 // IsLogBackupStoppedForCleanup checks stop completion before cleaning or finalizing a log backup.
 func IsLogBackupStoppedForCleanup(backup *v1alpha1.Backup) bool {
-	if v1alpha1.IsLogBackupAlreadyStop(backup) {
-		return true
-	}
-	if _, stopped := v1alpha1.GetBackupCondition(&backup.Status, v1alpha1.BackupStopped); stopped != nil && stopped.Status == corev1.ConditionTrue {
-		return true
-	}
-	if backup.Status.LogSubCommandStatuses[v1alpha1.LogStopCommand].Phase == v1alpha1.BackupComplete {
-		return true
-	}
-	// Older backups can record stop completion only in the top-level conditions.
-	_, completed := v1alpha1.GetBackupCondition(&backup.Status, v1alpha1.BackupComplete)
-	return completed != nil && completed.Command == v1alpha1.LogStopCommand && completed.Status == corev1.ConditionTrue
+	return v1alpha1.IsLogBackupAlreadyStop(backup)
 }
 
 func (bc *backupCleaner) CleanData(backup *v1alpha1.Backup) error {

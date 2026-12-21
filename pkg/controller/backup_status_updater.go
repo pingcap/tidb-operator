@@ -112,6 +112,7 @@ func NewRealBackupConditionUpdater(
 func (u *realBackupConditionUpdater) Update(backup *v1alpha1.Backup, condition *v1alpha1.BackupCondition, newStatus *BackupUpdateStatus) error {
 	ns := backup.GetNamespace()
 	backupName := backup.GetName()
+	uid, logBackup := backup.UID, backup.Spec.Mode == v1alpha1.BackupModeLog
 	// Each attempt overwrites backup. Preserve the tracker's original observation
 	// so an unsuccessful write cannot change the stale-report check on retry.
 	var observed *v1alpha1.Backup
@@ -124,6 +125,19 @@ func (u *realBackupConditionUpdater) Update(backup *v1alpha1.Backup, condition *
 		if updated, err := u.backupLister.Backups(ns).Get(backupName); err == nil {
 			if observed != nil && staleLogBackupQueryFailure(observed, updated, condition.Command) {
 				return IgnoreErrorf("obsolete log backup query failure for %s/%s", ns, backupName)
+			}
+			// Check even checkpoint-only reports, which have no condition.
+			if logBackup && (updated.UID != uid || updated.Spec.Mode != v1alpha1.BackupModeLog) {
+				return IgnoreErrorf("log backup %s/%s was replaced", ns, backupName)
+			}
+			// Do not start BR or overwrite a completed stop with a late report.
+			// Retained logs may still be truncated until deletion starts.
+			if condition != nil && condition.Command != "" && v1alpha1.IsLogBackupAlreadyStop(updated) &&
+				(condition.Command != v1alpha1.LogTruncateCommand || updated.DeletionTimestamp != nil) {
+				if condition.Type == v1alpha1.BackupPrepare || condition.Type == v1alpha1.BackupRunning {
+					return IgnoreErrorf("log backup %s/%s has stopped", ns, backupName)
+				}
+				return nil
 			}
 			// make a copy so we don't mutate the shared cache
 			*backup = *(updated.DeepCopy())
@@ -158,8 +172,7 @@ func staleLogBackupQueryFailure(observed, latest *v1alpha1.Backup, command v1alp
 		v1alpha1.ParseLogBackupSubcommand(latest) != command {
 		return true
 	}
-	if latest.Status.Phase == v1alpha1.BackupStopped || latest.Status.Phase == v1alpha1.BackupComplete ||
-		latest.Status.LogSubCommandStatuses[v1alpha1.LogStopCommand].Phase == v1alpha1.BackupComplete {
+	if v1alpha1.IsLogBackupAlreadyStop(latest) || latest.Status.Phase == v1alpha1.BackupComplete {
 		return true
 	}
 	// Keep BR's terminal reason, which cleanup can use to identify a task conflict.
