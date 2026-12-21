@@ -66,6 +66,8 @@ func (bk *Backup) GetAllLogBackupJobName() []string {
 		fmt.Sprintf("backup-%s-%s", bk.GetName(), LogStartCommand),
 		fmt.Sprintf("backup-%s-%s", bk.GetName(), LogStopCommand),
 		fmt.Sprintf("backup-%s-%s", bk.GetName(), LogTruncateCommand),
+		fmt.Sprintf("backup-%s-%s", bk.GetName(), LogPauseCommand),
+		fmt.Sprintf("backup-%s-%s", bk.GetName(), LogResumeCommand),
 	}
 }
 
@@ -437,14 +439,29 @@ func IsLogBackupAlreadyTruncate(backup *Backup) bool {
 	return specTS <= startCommitTS || specTS <= successedTS
 }
 
-// IsLogBackupAlreadyStop return whether log backup has already stopped.
+// IsLogBackupAlreadyStop also recognizes stop evidence persisted by older managers.
+// A late pause or resume could overwrite the top-level phase after a successful stop.
 func IsLogBackupAlreadyStop(backup *Backup) bool {
-	return backup.Spec.Mode == BackupModeLog && backup.Status.Phase == BackupStopped
+	if backup.Spec.Mode != BackupModeLog {
+		return false
+	}
+	if backup.Status.Phase == BackupStopped {
+		return true
+	}
+	if _, stopped := GetBackupCondition(&backup.Status, BackupStopped); stopped != nil && stopped.Status == corev1.ConditionTrue {
+		return true
+	}
+	if backup.Status.LogSubCommandStatuses[LogStopCommand].Phase == BackupComplete {
+		return true
+	}
+	// Older backups can record stop completion only in the top-level conditions.
+	_, completed := GetBackupCondition(&backup.Status, BackupComplete)
+	return completed != nil && completed.Command == LogStopCommand && completed.Status == corev1.ConditionTrue
 }
 
 // IsLogBackupOnTrack returns whether log backup is on track.
 func IsLogBackupOnTrack(backup *Backup) bool {
-	if backup.Spec.Mode != BackupModeLog {
+	if backup.Spec.Mode != BackupModeLog || IsLogBackupAlreadyStop(backup) {
 		return false
 	}
 

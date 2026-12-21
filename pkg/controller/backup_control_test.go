@@ -66,9 +66,13 @@ func TestBackupControlDeleteBackupSuccess(t *testing.T) {
 	g := NewGomegaWithT(t)
 	recorder := record.NewFakeRecorder(10)
 	backup := newBackup()
+	backup.UID = "old-uid"
 	fakeClient := &fake.Clientset{}
 	control := NewRealBackupControl(fakeClient, recorder)
 	fakeClient.AddReactor("delete", "backups", func(action core.Action) (bool, runtime.Object, error) {
+		opts := action.(core.DeleteAction).GetDeleteOptions()
+		g.Expect(opts.Preconditions).NotTo(BeNil())
+		g.Expect(opts.Preconditions.UID).To(HaveValue(Equal(backup.UID)))
 		return true, nil, nil
 	})
 	err := control.DeleteBackup(backup)
