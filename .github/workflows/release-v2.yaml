@@ -13,12 +13,26 @@ jobs:
       contents: write
       packages: write
     runs-on: ubuntu-latest
+    env:
+      V_RELEASE: ${{ github.ref_name }}
     steps:
+      - name: Validate v2 release tag
+        shell: bash
+        run: |
+          export LC_ALL=C
+          # The chart also uses this version as an image tag, so exclude +metadata.
+          number='(0|[1-9][0-9]*)'
+          identifier="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          pattern="^v2\.$number\.$number(-$identifier(\.$identifier)*)?$"
+          if [[ ${#V_RELEASE} -gt 128 || ! "$V_RELEASE" =~ $pattern ]]; then
+            echo "::error::Expected v2.MINOR.PATCH with an optional SemVer prerelease, at most 128 characters."
+            exit 1
+          fi
       - uses: actions/checkout@v4.4.0
         with:
           persist-credentials: false
-      - name: make release ${{ github.ref_name }}
-        run: V_RELEASE=${{ github.ref_name }} make release
+      - name: make release
+        run: make release
       - name: release
         uses: softprops/action-gh-release@v2.6.2
         with:
@@ -26,8 +40,8 @@ jobs:
             _output/manifests/tidb-operator.crds.yaml
             _output/manifests/tidb-operator.yaml
       - name: push charts
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "${{ github.token }}" | ./_output/bin/helm registry login -u pingcap ghcr.io --password-stdin
-          ./_output/bin/helm push ./_output/manifests/tidb-operator-${{ github.ref_name }}.tgz oci://ghcr.io/pingcap/charts
-
-
+          printf '%s\n' "$GH_TOKEN" | ./_output/bin/helm registry login -u pingcap ghcr.io --password-stdin
+          ./_output/bin/helm push "./_output/manifests/tidb-operator-${V_RELEASE}.tgz" oci://ghcr.io/pingcap/charts
