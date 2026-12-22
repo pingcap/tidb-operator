@@ -258,7 +258,7 @@ func (bt *backupTracker) refreshLogBackupProgress(ns, name string) {
 		// Check if should stop tracking
 		if backup.DeletionTimestamp != nil ||
 			backup.Status.Phase == v1alpha1.BackupComplete ||
-			backup.Status.Phase == v1alpha1.BackupStopped {
+			v1alpha1.IsLogBackupAlreadyStop(backup) {
 			klog.Infof("log backup %s/%s is being deleted/complete/stopped, will remove %s from tracker", ns, name, logkey)
 			bt.removeLogBackup(ns, name)
 			return
@@ -328,7 +328,7 @@ func (bt *backupTracker) doRefreshLogBackupState(backup *v1alpha1.Backup, dep *t
 			LogCheckpointTs: &ckTS,
 			TimeSynced:      &metav1.Time{Time: time.Now()},
 		}
-		err = bt.statusUpdater.Update(backup, nil, updateStatus)
+		err = bt.statusUpdater.Update(backup.DeepCopy(), nil, updateStatus)
 		if err != nil {
 			klog.Errorf("update log backup %s/%s checkpointTS %s failed %v", ns, name, ckTS, err)
 			return
@@ -588,16 +588,18 @@ func (bt *backupTracker) recordLogBackupStateQueryFailure(backup *v1alpha1.Backu
 	command := v1alpha1.ParseLogBackupSubcommand(backup)
 	klog.Errorf("log backup %s/%s state query has not succeeded for %s, marking as failed: %v",
 		ns, name, now.Sub(failureStart).Round(time.Second), err)
-	err = bt.statusUpdater.Update(backup, &v1alpha1.BackupCondition{
+	err = bt.statusUpdater.Update(backup.DeepCopy(), &v1alpha1.BackupCondition{
 		Command: command,
 		Type:    v1alpha1.BackupFailed,
 		Status:  corev1.ConditionTrue,
-		Reason:  "LogBackupStateQueryFailed",
+		Reason:  controller.LogBackupStateQueryFailed,
 		Message: fmt.Sprintf("Failed to query log backup task state from PD etcd for the last %s; task existence is unknown: %v",
 			now.Sub(failureStart).Round(time.Second), err),
 	}, nil)
 	if err != nil {
-		klog.Errorf("update log backup %s/%s state query failure status failed: %v", ns, name, err)
+		if !controller.IsIgnoreError(err) {
+			klog.Errorf("update log backup %s/%s state query failure status failed: %v", ns, name, err)
+		}
 		dep.mutex.Lock()
 		dep.stateQueryFailureReported = false
 		dep.mutex.Unlock()
