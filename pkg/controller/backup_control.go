@@ -101,7 +101,7 @@ func (c *realBackupControl) DeleteBackup(backup *v1alpha1.Backup) error {
 	backupName := backup.GetName()
 
 	bsName := backup.GetLabels()[label.BackupScheduleLabelKey]
-	err := c.cli.PingcapV1alpha1().Backups(ns).Delete(context.TODO(), backupName, metav1.DeleteOptions{})
+	err := c.cli.PingcapV1alpha1().Backups(ns).Delete(context.TODO(), backupName, *metav1.NewPreconditionDeleteOptions(string(backup.UID)))
 	if err != nil {
 		klog.Errorf("failed to delete Backup: [%s/%s] for backupSchedule/%s, err: %v", ns, backupName, bsName, err)
 	} else {

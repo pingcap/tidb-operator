@@ -172,6 +172,17 @@ func TestRetainedLogBackupFinalizerWaitsForStop(t *testing.T) {
 		Status:  corev1.ConditionTrue,
 	}}
 	g.Expect(needToRemoveFinalizer(backup)).To(BeTrue())
+	// An older pause may have overwritten the phase after stop completed.
+	backup.Status.Conditions = nil
+	backup.Status.CommitTs = "100"
+	backup.Status.Phase = v1alpha1.BackupPaused
+	backup.Spec.LogSubcommand = v1alpha1.LogStopCommand
+	backup.Spec.LogTruncateUntil = "200"
+	g.Expect(needToRemoveFinalizer(backup)).To(BeFalse())
+	backup.Status.LogSubCommandStatuses[v1alpha1.LogStopCommand] = v1alpha1.LogSubCommandStatus{Command: v1alpha1.LogStopCommand, Phase: v1alpha1.BackupComplete}
+	g.Expect(needToRemoveFinalizer(backup)).To(BeTrue())
+	backup.DeletionTimestamp = nil
+	g.Expect(v1alpha1.ParseLogBackupSubcommand(backup)).To(Equal(v1alpha1.LogTruncateCommand))
 }
 
 func newFakeBackupControl() (ControlInterface, cache.Indexer, *backup.FakeBackupManager, *fake.Clientset) {
