@@ -202,10 +202,11 @@ type TiDBTemplateSpec struct {
 	// +kubebuilder:validation:MaxItems=256
 	Volumes []Volume `json:"volumes,omitempty"`
 
-	// Keyspace defines the keyspace name of a TiDB instance
-	// Keyspace can only be set when mode is changed from StandBy to Normal
-	// If mode is Normal, it cannot be changed again
-	// For classic tidb, keyspace name is not supported and should not be set
+	// Keyspace is the keyspace name of a TiDB instance. A StandBy instance must
+	// remain unassigned until activation. The keyspace can be set when creating
+	// a Normal instance or activating a StandBy instance. Once Normal, the
+	// assignment is immutable, including when unassigned (omitted or empty).
+	// Classic TiDB does not support keyspaces and should leave this field unset.
 	Keyspace string `json:"keyspace,omitempty"`
 
 	// Mode defines the mode of a TiDB instance
@@ -360,6 +361,7 @@ type TiDBSpec struct {
 
 	// TiDBTemplateSpec embedded some fields managed by TiDBGroup.
 	// +kubebuilder:validation:XValidation:rule="!has(self.mode) || self.mode == 'Normal' || !has(self.keyspace) || self.keyspace.size() == 0",message="keyspace cannot be set if mode is StandBy"
+	// +kubebuilder:validation:XValidation:rule="(has(oldSelf.mode) && oldSelf.mode == 'StandBy') || (has(self.keyspace) ? self.keyspace : '') == (has(oldSelf.keyspace) ? oldSelf.keyspace : '')",fieldPath=".keyspace",message="keyspace is immutable once mode is Normal"
 	TiDBTemplateSpec `json:",inline"`
 }
 

@@ -105,10 +105,11 @@ spec:
                 type: string
               keyspace:
                 description: |-
-                  Keyspace defines the keyspace name of a TiDB instance
-                  Keyspace can only be set when mode is changed from StandBy to Normal
-                  If mode is Normal, it cannot be changed again
-                  For classic tidb, keyspace name is not supported and should not be set
+                  Keyspace is the keyspace name of a TiDB instance. A StandBy instance must
+                  remain unassigned until activation. The keyspace can be set when creating
+                  a Normal instance or activating a StandBy instance. Once Normal, the
+                  assignment is immutable, including when unassigned (omitted or empty).
+                  Classic TiDB does not support keyspaces and should leave this field unset.
                 type: string
               mode:
                 default: Normal
@@ -8705,6 +8706,11 @@ spec:
             - message: keyspace cannot be set if mode is StandBy
               rule: '!has(self.mode) || self.mode == ''Normal'' || !has(self.keyspace)
                 || self.keyspace.size() == 0'
+            - fieldPath: .keyspace
+              message: keyspace is immutable once mode is Normal
+              rule: '(has(oldSelf.mode) && oldSelf.mode == ''StandBy'') || (has(self.keyspace)
+                ? self.keyspace : '''') == (has(oldSelf.keyspace) ? oldSelf.keyspace
+                : '''')'
             - message: overlay volumeClaims names must exist in volumes
               rule: '!has(self.overlay) || !has(self.overlay.volumeClaims) || (has(self.volumes)
                 && self.overlay.volumeClaims.all(vc, vc.name in self.volumes.map(v,

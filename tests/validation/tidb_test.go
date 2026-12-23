@@ -117,6 +117,7 @@ func mysqlTLS() []Case {
 
 func keyspace() []Case {
 	err1 := `spec: Invalid value: "object": keyspace cannot be set if mode is StandBy`
+	immutable := `spec.keyspace: Invalid value: "object": keyspace is immutable once mode is Normal`
 	return []Case{
 		{
 			desc:     "no keyspace and no mode",
@@ -158,9 +159,70 @@ func keyspace() []Case {
 			mode:     PatchModeMerge,
 		},
 		{
-			desc:    "update: mode is Normal and keyspace is set",
+			desc:    "update: Normal instance can change version without changing keyspace",
 			old:     map[string]any{"mode": "Normal", "keyspace": "xxx"},
-			current: map[string]any{"mode": "Normal", "keyspace": "xxx"},
+			current: map[string]any{"mode": "Normal", "keyspace": "xxx", "version": "v8.1.1"},
+			mode:    PatchModeMerge,
+		},
+		{
+			desc:     "update: cannot change a Normal instance's keyspace",
+			old:      map[string]any{"mode": "Normal", "keyspace": "xxx"},
+			current:  map[string]any{"mode": "Normal", "keyspace": "yyy"},
+			mode:     PatchModeMerge,
+			wantErrs: []string{immutable},
+		},
+		{
+			desc:     "update: cannot clear a Normal instance's keyspace",
+			old:      map[string]any{"mode": "Normal", "keyspace": "xxx"},
+			current:  map[string]any{"mode": "Normal", "keyspace": ""},
+			mode:     PatchModeMerge,
+			wantErrs: []string{immutable},
+		},
+		{
+			desc:     "update: cannot omit a Normal instance's assigned keyspace",
+			old:      map[string]any{"mode": "Normal", "keyspace": "xxx"},
+			current:  map[string]any{"mode": "Normal"},
+			mode:     PatchModeMerge,
+			wantErrs: []string{immutable},
+		},
+		{
+			desc:     "update: cannot clear an assigned keyspace by switching to StandBy",
+			old:      map[string]any{"mode": "Normal", "keyspace": "xxx"},
+			current:  map[string]any{"mode": "StandBy"},
+			mode:     PatchModeMerge,
+			wantErrs: []string{immutable},
+		},
+		{
+			desc:     "update: cannot change keyspace when mode defaults to Normal",
+			old:      map[string]any{"keyspace": "xxx"},
+			current:  map[string]any{"keyspace": "yyy"},
+			mode:     PatchModeMerge,
+			wantErrs: []string{immutable},
+		},
+		{
+			desc:     "update: cannot assign a missing keyspace in Normal mode",
+			old:      map[string]any{"mode": "Normal"},
+			current:  map[string]any{"mode": "Normal", "keyspace": "xxx"},
+			mode:     PatchModeMerge,
+			wantErrs: []string{immutable},
+		},
+		{
+			desc:     "update: cannot replace an empty keyspace in Normal mode",
+			old:      map[string]any{"mode": "Normal", "keyspace": ""},
+			current:  map[string]any{"mode": "Normal", "keyspace": "xxx"},
+			mode:     PatchModeMerge,
+			wantErrs: []string{immutable},
+		},
+		{
+			desc:    "update: unassigned Normal instance can omit an empty keyspace",
+			old:     map[string]any{"mode": "Normal", "keyspace": ""},
+			current: map[string]any{"mode": "Normal", "version": "v8.1.1"},
+			mode:    PatchModeMerge,
+		},
+		{
+			desc:    "update: unassigned Normal instance can serialize a missing keyspace as empty",
+			old:     map[string]any{"mode": "Normal"},
+			current: map[string]any{"mode": "Normal", "keyspace": ""},
 			mode:    PatchModeMerge,
 		},
 		{
@@ -204,6 +266,12 @@ func keyspace() []Case {
 			wantErrs: []string{
 				err1,
 			},
+		},
+		{
+			desc:    "update: activation can assign a keyspace when mode defaults to Normal",
+			old:     map[string]any{"mode": "StandBy"},
+			current: map[string]any{"keyspace": "yyy"},
+			mode:    PatchModeMerge,
 		},
 		{
 			desc:    "update: mode is Standby and try to activate keyspace",
