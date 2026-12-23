@@ -384,7 +384,7 @@ func getBRMetaData(
 ) (*kvbackup.BackupMeta, error) {
 	s, err := util.NewStorageBackend(provider, credential)
 	if err != nil {
-		return nil, err
+		return nil, RedactStorageError(err)
 	}
 	defer s.Close() //nolint:errcheck
 
@@ -415,7 +415,7 @@ func getBRMetaData(
 	}
 	err = retry.OnError(backoff, isRetry, readBackupMeta)
 	if err != nil {
-		return nil, errors.Annotatef(err, "read backup meta from bucket %s and prefix %s", s.GetBucket(), s.GetPrefix())
+		return nil, errors.Annotatef(RedactStorageError(err), "read backup meta from bucket %s and prefix %s", s.GetBucket(), s.GetPrefix())
 	}
 
 	backupMeta := &kvbackup.BackupMeta{}

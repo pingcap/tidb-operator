@@ -322,6 +322,9 @@ func GenerateStorageCertEnv(
 			return certEnv, reason, err
 		}
 	case brv1alpha1.BackupStorageTypeAzblob:
+		if err := validateSASReference(provider.Azblob); err != nil {
+			return nil, constants.InvalidAzureSASReference, err
+		}
 		azblobSecretName := provider.Azblob.SecretName
 		var secret *corev1.Secret
 		if azblobSecretName != "" {
@@ -338,7 +341,7 @@ func GenerateStorageCertEnv(
 			}
 			provider.Azblob.StorageAccount = string(secret.Data[constants.AzblobAccountName])
 		}
-		useSasToken := provider.Azblob.SasToken != ""
+		useSasToken := provider.Azblob.SasToken != "" || provider.Azblob.SASTokenSecretName != ""
 		certEnv, reason, err = generateAzblobCertEnvVar(provider.Azblob, secret, useSasToken)
 		if err != nil {
 			return certEnv, reason, err
@@ -793,4 +796,38 @@ func UpdateBRProgress(
 	}
 
 	return progresses, isUpdate
+}
+
+func validateSASReference(az *brv1alpha1.AzblobStorageProvider) error {
+	if az.SASTokenSecretName != "" && (az.SasToken != "" || az.SecretName != "" || az.StorageAccount == "") {
+		return fmt.Errorf("sasTokenSecretName requires storageAccount and cannot be combined with sasToken or secretName")
+	}
+	return nil
+}
+
+// AppendAzureSASRefs runs after custom environment overrides. Only kubelet reads
+// the token, and a missing Secret or key prevents the container from starting.
+func AppendAzureSASRefs(env []corev1.EnvVar, primary, full *brv1alpha1.AzblobStorageProvider) ([]corev1.EnvVar, error) {
+	for _, src := range []struct {
+		name string
+		az   *brv1alpha1.AzblobStorageProvider
+	}{
+		{constants.AzureSASEnv, primary}, {constants.AzureFullBackupSASEnv, full},
+	} {
+		if src.az == nil || src.az.SASTokenSecretName == "" {
+			continue
+		}
+		if err := validateSASReference(src.az); err != nil {
+			return nil, err
+		}
+		for _, existing := range env {
+			if existing.Name == src.name {
+				return nil, fmt.Errorf("environment variable %s is reserved for Azure SAS authentication", src.name)
+			}
+		}
+		env = append(env, corev1.EnvVar{Name: src.name, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+			LocalObjectReference: corev1.LocalObjectReference{Name: src.az.SASTokenSecretName}, Key: constants.AzureSASKey,
+		}}})
+	}
+	return env, nil
 }
