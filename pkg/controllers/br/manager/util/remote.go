@@ -108,6 +108,7 @@ type gcsConfig struct {
 type azblobConfig struct {
 	storageAccount string
 	sasToken       string
+	sasSecret      bool
 	container      string
 	accessTier     string
 	secretName     string
@@ -146,6 +147,9 @@ func NewStorageBackend(provider v1alpha1.StorageProvider, cred *StorageCredentia
 		b.gcs = makeGcsConfig(provider.Gcs, true)
 		bucket, err = newGcsStorage(b.gcs)
 	case v1alpha1.BackupStorageTypeAzblob:
+		if err := validateSASReference(provider.Azblob); err != nil {
+			return nil, err
+		}
 		b.azblob = makeAzblobConfig(provider.Azblob)
 		bucket, err = newAzblobStorage(b.azblob)
 	case v1alpha1.BackupStorageTypeLocal:
@@ -421,6 +425,9 @@ func GenStorageArgsForFlag(provider v1alpha1.StorageProvider, flag string) ([]st
 		s := newGcsStorageOptionForFlag(qs, flag)
 		return s, nil
 	case v1alpha1.BackupStorageTypeAzblob:
+		if err := validateSASReference(provider.Azblob); err != nil {
+			return nil, err
+		}
 		conf := makeAzblobConfig(provider.Azblob)
 		strs := newAzblobStorageOptionForFlag(conf, flag)
 		return strs, nil
@@ -567,6 +574,12 @@ func newAzblobStorage(conf *azblobConfig) (*blob.Bucket, error) {
 
 	// Azure Storage Account Shared Access Signature Token
 	sasToken := conf.sasToken
+	if conf.sasSecret {
+		sasToken = os.Getenv(constants.AzureSASEnv)
+		if sasToken == "" {
+			return nil, errors.New("missing or empty Azure SAS credential")
+		}
+	}
 
 	var bucket *blob.Bucket
 	var err error
@@ -686,7 +699,15 @@ func newAzblobStorageOptionForFlag(conf *azblobConfig, flag string) []string {
 	if conf.storageAccount != "" {
 		values.Add("account-name", conf.storageAccount)
 	}
-	if conf.sasToken != "" {
+	if conf.sasSecret {
+		env := constants.AzureSASEnv
+		if flag == "full-backup-storage" {
+			env = constants.AzureFullBackupSASEnv
+		}
+		values.Add("sas-token-env", env)
+		// An older BR must reject the command instead of ignoring the URL option.
+		azblobOptions = append(azblobOptions, "--azblob.enable-sas-env")
+	} else if conf.sasToken != "" {
 		values.Add("sas-token", conf.sasToken)
 	}
 	if v := values.Encode(); v != "" {
@@ -758,6 +779,7 @@ func makeAzblobConfig(azblobProvider *v1alpha1.AzblobStorageProvider) *azblobCon
 	conf := azblobConfig{
 		storageAccount: azblobProvider.StorageAccount,
 		sasToken:       azblobProvider.SasToken,
+		sasSecret:      azblobProvider.SASTokenSecretName != "",
 	}
 
 	p := strings.Trim(azblobProvider.Container, "/") + "/" + strings.Trim(azblobProvider.Prefix, "/")

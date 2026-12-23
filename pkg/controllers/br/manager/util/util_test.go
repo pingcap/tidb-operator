@@ -133,3 +133,40 @@ func TestGenerateStorageCertEnvCephEndpoint(t *testing.T) {
 		})
 	}
 }
+
+func TestAzureSASReferences(t *testing.T) {
+	g := NewGomegaWithT(t)
+	primary := &v1alpha1.AzblobStorageProvider{StorageAccount: "logs", Container: "logs", SASTokenSecretName: "log-auth"}
+	full := &v1alpha1.AzblobStorageProvider{StorageAccount: "snap", Container: "snap", SASTokenSecretName: "full-auth"}
+	provider := v1alpha1.StorageProvider{Azblob: primary}
+	env, _, err := GenerateStorageCertEnv(t.Context(), "ns", false, provider, fake.NewClientBuilder().Build())
+	g.Expect(err).NotTo(HaveOccurred())
+	env, err = AppendAzureSASRefs(env, primary, full)
+	g.Expect(err).NotTo(HaveOccurred())
+	for _, tc := range []struct {
+		name string
+		az   *v1alpha1.AzblobStorageProvider
+		flag string
+	}{
+		{constants.AzureSASEnv, primary, "storage"}, {constants.AzureFullBackupSASEnv, full, "full-backup-storage"},
+	} {
+		g.Expect(env).To(ContainElement(corev1.EnvVar{Name: tc.name, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: tc.az.SASTokenSecretName}, Key: constants.AzureSASKey}}}))
+		t.Setenv(tc.name, "synthetic-private")
+		args, err := GenStorageArgsForFlag(v1alpha1.StorageProvider{Azblob: tc.az}, tc.flag)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(args).To(ContainElement("--azblob.enable-sas-env"))
+		g.Expect(args).To(ContainElement("--" + tc.flag + "=azure://" + tc.az.Container + "/?account-name=" + tc.az.StorageAccount + "&sas-token-env=" + tc.name))
+		g.Expect(fmt.Sprint(args, env)).NotTo(ContainSubstring("synthetic-private"))
+	}
+	_, err = AppendAzureSASRefs(env, primary, nil)
+	g.Expect(err).To(HaveOccurred())
+	primary.SasToken = "inline-private"
+	_, err = GenStorageArgsForFlag(provider, "")
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(err.Error()).NotTo(ContainSubstring(primary.SasToken))
+	primary.SasToken = ""
+	t.Setenv(constants.AzureSASEnv, "")
+	t.Setenv(constants.AzblobAccountName, "logs")
+	_, err = NewStorageBackend(provider, nil)
+	g.Expect(err).To(MatchError("missing or empty Azure SAS credential"))
+}

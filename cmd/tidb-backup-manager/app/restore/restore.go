@@ -160,9 +160,9 @@ func (ro *Options) restoreData(
 			errMsg += redactor.Replace(line)
 		} else {
 			if !useProgressFile {
-				ro.updateProgressAccordingToBrLog(ctx, line, restore, statusUpdater)
+				ro.updateProgressAccordingToBrLog(ctx, redactor.Replace(line), restore, statusUpdater)
 			}
-			ro.updateResolvedTSForCSB(ctx, line, restore, progressStep, statusUpdater)
+			ro.updateResolvedTSForCSB(ctx, redactor.Replace(line), restore, progressStep, statusUpdater)
 		}
 		klog.Info(redactor.Replace(strings.ReplaceAll(line, "\n", "")))
 		if err != nil {
@@ -226,12 +226,12 @@ func (ro *Options) processCloudSnapBackup(
 	klog.Infof("save the restore meta to external storage")
 	externalStorage, err := pkgutil.NewStorageBackend(restore.Spec.StorageProvider, &pkgutil.StorageCredential{})
 	if err != nil {
-		return err
+		return backupUtil.RedactStorageError(err)
 	}
 
 	err = externalStorage.WriteAll(ctx, constants.ClusterRestoreMeta, contents, nil)
 	if err != nil {
-		return err
+		return backupUtil.RedactStorageError(err)
 	}
 	return nil
 }
