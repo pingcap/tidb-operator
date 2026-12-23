@@ -259,6 +259,7 @@ func (rm *restoreManager) makeRestoreJob(ctx context.Context, restore *v1alpha1.
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: coreutil.LegacyTLSClusterClientSecretName(restore.Spec.BR.Cluster),
+					Items:      coreutil.MutualTLSSecretItems(),
 				},
 			},
 		})

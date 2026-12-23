@@ -133,6 +133,7 @@ func TiProxyMySQLTLSVolume(tiproxy *v1alpha1.TiProxy) *corev1.Volume {
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: certKeyPair,
+					Items:      SecretItems(corev1.TLSCertKey, corev1.TLSPrivateKeyKey),
 				},
 			},
 		}
@@ -146,6 +147,7 @@ func TiProxyMySQLTLSVolume(tiproxy *v1alpha1.TiProxy) *corev1.Volume {
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: ca,
+					Items:      MutualTLSSecretItems(),
 				},
 			},
 		}
@@ -241,6 +243,7 @@ func TiProxyHTTPServerTLSVolume(tiproxy *v1alpha1.TiProxy) *corev1.Volume {
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: certKeyPair,
+					Items:      SecretItems(corev1.TLSCertKey, corev1.TLSPrivateKeyKey),
 				},
 			},
 		}
@@ -254,6 +257,7 @@ func TiProxyHTTPServerTLSVolume(tiproxy *v1alpha1.TiProxy) *corev1.Volume {
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: ca,
+					Items:      MutualTLSSecretItems(),
 				},
 			},
 		}
@@ -363,6 +367,7 @@ func TiProxyBackendTLSVolume(tiproxy *v1alpha1.TiProxy) *corev1.Volume {
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: ca,
+					Items:      SecretItems(corev1.ServiceAccountRootCAKey),
 				},
 			},
 		}
@@ -375,6 +380,7 @@ func TiProxyBackendTLSVolume(tiproxy *v1alpha1.TiProxy) *corev1.Volume {
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: certKeyPair,
+					Items:      SecretItems(corev1.TLSCertKey, corev1.TLSPrivateKeyKey),
 				},
 			},
 		}
@@ -387,6 +393,7 @@ func TiProxyBackendTLSVolume(tiproxy *v1alpha1.TiProxy) *corev1.Volume {
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: ca,
+					Items:      MutualTLSSecretItems(),
 				},
 			},
 		}

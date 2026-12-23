@@ -379,3 +379,52 @@ func TestTaskPodRecordsFailedCreateEvent(t *testing.T) {
 func fakePod(c *v1alpha1.Cluster, tidb *v1alpha1.TiDB, g features.Gates) *corev1.Pod {
 	return newPod(c, tidb, g)
 }
+
+func TestTiDBSecretProjections(t *testing.T) {
+	db := fake.FakeObj[v1alpha1.TiDB]("db-0")
+	db.Spec.Version = fakeVersion
+	db.Spec.Security = &v1alpha1.TiDBSecurity{
+		AuthToken: &v1alpha1.TiDBAuthToken{JWKs: corev1.LocalObjectReference{Name: "auth"}},
+		TLS:       &v1alpha1.TiDBTLSConfig{MySQL: &v1alpha1.TLS{Enabled: true, ClientAuth: v1alpha1.ClientAuthTypeNoClientCert}},
+	}
+	cluster := fake.FakeObj[v1alpha1.Cluster]("db")
+	cluster.Spec.TLSCluster = &v1alpha1.TLSCluster{Enabled: true}
+	pod := newPod(cluster, db, features.NewFromFeatures(nil))
+	expected := map[string][]string{
+		v1alpha1.VolumeNameTiDBAuthToken: {"tidb_auth_token_jwks.json"},
+		v1alpha1.VolumeNameMySQLTLS:      {"tls.crt", "tls.key"},
+		v1alpha1.VolumeNameClusterTLS:    {"ca.crt", "tls.crt", "tls.key"},
+	}
+	for _, v := range pod.Spec.Volumes {
+		keys, ok := expected[v.Name]
+		if !ok {
+			continue
+		}
+		require.NotNil(t, v.Secret)
+		require.Nil(t, v.Secret.Optional)
+		secret := &corev1.Secret{Data: map[string][]byte{"unrelated": []byte("private")}}
+		for _, version := range []string{"original", "rotated"} {
+			for _, key := range keys {
+				secret.Data[key] = []byte(version)
+			}
+			files := map[string]string{}
+			for _, item := range v.Secret.Items {
+				require.Equal(t, item.Key, item.Path)
+				files[item.Path] = string(secret.Data[item.Key])
+			}
+			require.Len(t, files, len(keys))
+			require.NotContains(t, files, "unrelated")
+			for _, key := range keys {
+				require.Equal(t, version, files[key])
+			}
+		}
+		for _, mount := range pod.Spec.Containers[0].VolumeMounts {
+			if mount.Name == v.Name {
+				require.Empty(t, mount.SubPath)
+				require.True(t, mount.ReadOnly)
+				delete(expected, v.Name)
+			}
+		}
+	}
+	require.Empty(t, expected)
+}
