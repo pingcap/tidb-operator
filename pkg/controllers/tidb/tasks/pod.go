@@ -189,6 +189,7 @@ func newPod(cluster *v1alpha1.Cluster, tidb *v1alpha1.TiDB, g features.Gates) *c
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: coreutil.AuthTokenJWKSSecretName(tidb),
+					Items:      coreutil.SecretItems(v1alpha1.FileNameTiDBAuthTokenJWKS),
 				},
 			},
 		})
@@ -223,6 +224,7 @@ func newPod(cluster *v1alpha1.Cluster, tidb *v1alpha1.TiDB, g features.Gates) *c
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: coreutil.SessionTokenSigningCertSecretName(cluster, tidb),
+					Items:      coreutil.SecretItems(corev1.TLSCertKey, corev1.TLSPrivateKeyKey),
 				},
 			},
 		})

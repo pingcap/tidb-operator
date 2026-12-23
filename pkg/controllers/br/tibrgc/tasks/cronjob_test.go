@@ -204,6 +204,13 @@ spec:
           - name: tibrgc-tls
             secret:
               secretName: test-tibrgc-tibrgc-cluster-secret
+              items:
+              - key: ca.crt
+                path: ca.crt
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
               defaultMode: 420
 status: {}`
 	fmt.Println(string(actualYAML))
@@ -392,6 +399,13 @@ spec:
           - name: tibrgc-tls
             secret:
               secretName: test-tibrgc-tibrgc-cluster-secret
+              items:
+              - key: ca.crt
+                path: ca.crt
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
               defaultMode: 420
           - name: data
             ephemeral:

@@ -125,6 +125,7 @@ func TiDBMySQLTLSVolume(db *v1alpha1.TiDB) *corev1.Volume {
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: certKeyPair,
+					Items:      SecretItems(corev1.TLSCertKey, corev1.TLSPrivateKeyKey),
 				},
 			},
 		}
@@ -138,6 +139,7 @@ func TiDBMySQLTLSVolume(db *v1alpha1.TiDB) *corev1.Volume {
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: ca,
+					Items:      MutualTLSSecretItems(),
 				},
 			},
 		}
