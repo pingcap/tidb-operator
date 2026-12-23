@@ -57,7 +57,8 @@ func GetClientTLSConfig(ctx context.Context, c client.Client, cluster *v1alpha1.
 			return nil, fmt.Errorf("failed to append ca certs")
 		}
 	}
-	certKeyPair, err := getCertKeyPair(ctx, c, cluster.GetNamespace(), certKeyPairName)
+	namespace := cluster.GetNamespace()
+	_, err := getCertKeyPair(ctx, c, namespace, certKeyPairName)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +68,11 @@ func GetClientTLSConfig(ctx context.Context, c client.Client, cluster *v1alpha1.
 		ClientCAs: rootCAs,
 		// nolint: gosec // user specified
 		InsecureSkipVerify: skipVerify,
-		Certificates:       []tls.Certificate{*certKeyPair},
+		// Cached clients can outlive the registration context and the identity.
+		// Read both keys from one Secret snapshot for each new handshake.
+		GetClientCertificate: func(req *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			return getCertKeyPair(req.Context(), c, namespace, certKeyPairName)
+		},
 	}, nil
 }
 
@@ -97,7 +102,7 @@ func getCertKeyPair(ctx context.Context, c client.Client, ns, name string) (*tls
 	}
 	certKeyPair, err := tls.X509KeyPair(cert, key)
 	if err != nil {
-		return nil, fmt.Errorf("unable to load certificates from the secret %s/%s: %w", secret.Namespace, secret.Name, err)
+		return nil, fmt.Errorf("invalid client certificate or private key in secret %s/%s", ns, name)
 	}
 	return &certKeyPair, nil
 }

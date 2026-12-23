@@ -163,7 +163,7 @@ func CacheKeysFunc(c client.Client) func(cluster *v1alpha1.Cluster) ([]string, e
 			// if mode is changed, renew client
 			string(mode),
 		)
-		// TODO: support reload tls config
+		// Client identities reload at handshake time without replacing informers.
 
 		return keys, nil
 	}
