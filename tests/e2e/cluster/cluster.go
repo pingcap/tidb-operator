@@ -980,8 +980,8 @@ var _ = Describe("TiDB Cluster", func() {
 			if kvgGet.Spec.Template.Annotations == nil {
 				kvgGet.Spec.Template.Annotations = map[string]string{}
 			}
-			kvgGet.Spec.Template.Annotations["e2e"] = "test"
 			updateTime = time.Now()
+			kvgGet.Spec.Template.Annotations[v1alpha1.AnnoKeyRestartedAt] = updateTime.UTC().Format(time.RFC3339Nano)
 			Expect(k8sClient.Update(ctx, &kvgGet)).To(Succeed())
 
 			Eventually(func(g Gomega) {
@@ -1009,8 +1009,8 @@ var _ = Describe("TiDB Cluster", func() {
 			if kvgGet.Spec.Template.Annotations == nil {
 				kvgGet.Spec.Template.Annotations = map[string]string{}
 			}
-			kvgGet.Spec.Template.Annotations["e2e"] = "test-again"
 			updateTime = time.Now()
+			kvgGet.Spec.Template.Annotations[v1alpha1.AnnoKeyRestartedAt] = updateTime.UTC().Format(time.RFC3339Nano)
 			Expect(k8sClient.Update(ctx, &kvgGet)).To(Succeed())
 			Eventually(func(g Gomega) {
 				_, ready := utiltidb.IsClusterReady(k8sClient, tc.Name, tc.Namespace)

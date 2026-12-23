@@ -21,6 +21,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -29,6 +30,7 @@ import (
 	yamlutil "k8s.io/apimachinery/pkg/util/yaml"
 	kyaml "sigs.k8s.io/yaml"
 
+	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	crdpkg "github.com/pingcap/tidb-operator/v2/pkg/crd"
 )
 
@@ -76,10 +78,18 @@ func main() {
 			// It's a group CRD, which has an overlay in spec.template.spec.overlay
 			fmt.Printf("  Detected as group CRD, processing overlay at spec.template.spec.overlay.pod\n")
 			removeUselessRequired(crd, "spec", "template", "spec", "overlay", "pod")
+			exceptions := []string{v1alpha1.AnnoKeyRestartedAt}
+			if crd.Spec.Names.Kind == "TiProxyGroup" {
+				exceptions = append(exceptions, v1alpha1.AnnoKeyTiProxyGracefulShutdownDeleteDelaySeconds)
+			}
+			template := schema.Properties["spec"].Properties["template"]
+			validateMetadata(template.Properties, exceptions...)
+			validateOverlay(template.Properties["spec"].Properties["overlay"].Properties)
 		} else if checkPathExists(schema, "spec", "overlay", "pod") {
 			// It's an instance CRD, which has an overlay in spec.overlay
 			fmt.Printf("  Detected as instance CRD, processing overlay at spec.overlay.pod\n")
 			removeUselessRequired(crd, "spec", "overlay", "pod")
+			validateOverlay(schema.Properties["spec"].Properties["overlay"].Properties)
 		} else if checkPathExists(schema, "spec", "overlay", "pods") {
 			// It's a special CRD like TiBRGC, which has overlays in spec.overlay.pods[].overlay
 			fmt.Printf("  Detected as special CRD (e.g., TiBRGC), processing overlay at spec.overlay.pods[].overlay.pod\n")
@@ -137,6 +147,7 @@ func removeUselessRequiredForTiBRGC(crd *apiextensionsv1.CustomResourceDefinitio
 				if overlayProp, ok := itemSchema.Properties["overlay"]; ok {
 					// Process the overlay.pod path
 					handleJSONSchemaProps(&overlayProp, nil)
+					validateOverlay(overlayProp.Properties)
 					itemSchema.Properties["overlay"] = overlayProp
 				}
 			}
@@ -331,4 +342,56 @@ func modifyValues(chartPath string, crds []string) error {
 	}
 
 	return nil
+}
+
+func validateOverlay(properties map[string]apiextensionsv1.JSONSchemaProps) {
+	if pod, ok := properties["pod"]; ok {
+		validateMetadata(pod.Properties, v1alpha1.AnnoKeyIgnoreDiff)
+	}
+	if claims, ok := properties["volumeClaims"]; ok {
+		claim := claims.Items.Schema.Properties["volumeClaim"]
+		// Bound the CEL cost across up to 256 claims per overlay using the label limit.
+		fields := claim.Properties["metadata"].Properties
+		annotations := fields["annotations"]
+		annotations.MaxProperties = fields["labels"].MaxProperties
+		fields["annotations"] = annotations
+		validateMetadata(claim.Properties)
+	}
+}
+
+// Scope validation to each map so unrelated updates to legacy
+// objects can use Kubernetes validation ratcheting.
+func validateMetadata(properties map[string]apiextensionsv1.JSONSchemaProps, exceptions ...string) {
+	meta := properties["metadata"]
+	validateKeys(meta.Properties, "labels", "label")
+	validateKeys(meta.Properties, "annotations", "annotation", exceptions...)
+}
+
+func validateKeys(properties map[string]apiextensionsv1.JSONSchemaProps, name, kind string, exceptions ...string) {
+	field := properties[name]
+	// Split the checks to stay within the per-rule CEL cost budget for TiBRGC's nested overlays.
+	root := "!k.startsWith('pingcap.com/')"
+	// Keep both exact prefixes available for backward compatibility with existing labels and annotations.
+	subdomain := "k.startsWith('infra.pingcap.com/') || k.startsWith('tidb.pingcap.com/') || !k.contains('.pingcap.com/')"
+	message := kind + " keys under pingcap.com and its subdomains are reserved except infra.pingcap.com/, tidb.pingcap.com/"
+	for _, key := range exceptions {
+		allowed := fmt.Sprintf("k == '%s' || ", key)
+		if strings.HasPrefix(key, "pingcap.com/") {
+			root = allowed + root
+		} else {
+			subdomain = allowed + subdomain
+		}
+		message += ", " + key
+	}
+	for _, predicate := range []string{root, subdomain} {
+		rule := "self.all(k, " + predicate + ")"
+		if slices.ContainsFunc(field.XValidations, func(v apiextensionsv1.ValidationRule) bool { return v.Rule == rule }) {
+			continue
+		}
+		field.XValidations = append(field.XValidations, apiextensionsv1.ValidationRule{
+			Rule:    rule,
+			Message: message,
+		})
+	}
+	properties[name] = field
 }

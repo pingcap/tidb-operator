@@ -150,6 +150,12 @@ func validateCELStaticCosts(t *testing.T, crdPath string, fields ...string) {
 		s = &property
 	}
 
+	validateRuleCosts(t, crdPath, s, 1)
+}
+
+func validateRuleCosts(t *testing.T, crdPath string, s *schema.Structural, cardinality uint64) {
+	t.Helper()
+
 	results, err := cel.Compile(
 		s,
 		model.SchemaDeclType(s, false),
@@ -163,7 +169,7 @@ func validateCELStaticCosts(t *testing.T, crdPath string, fields ...string) {
 		require.Nil(t, result.Error, "%s validation rule %d", crdPath, i)
 		require.LessOrEqual(
 			t,
-			result.MaxCost,
+			result.MaxCost*cardinality,
 			uint64(celconfig.RuntimeCELCostBudget),
 			"%s validation rule %d exceeds the static CEL cost budget",
 			crdPath,

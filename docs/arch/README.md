@@ -43,6 +43,8 @@ Cluster is a CRD that abstracts a TiDB Cluster. It contains some common configur
 
 ### Component Group
 
+See [Label and annotation ownership](annotations.md) for supported template settings and upgrade guidance.
+
 Component Group means a set of instances for a specified component of TiDB Clusters. For example, PDGroup, TiKVGroup. In a cluster, one component can have more than one Group CR with a different name. A use case is one TiDBGroup for TP workloads and another TiDBGroup for AP workloads.
 
 Normally, the controller of component groups is resposible for:

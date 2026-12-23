@@ -6,6 +6,8 @@
 
 ## How it Works
 
+The tool generates CEL rules for Group template, Pod overlay and PVC overlay labels and annotations. Run `make crd` after changing the [label and annotation ownership rules](../../docs/arch/annotations.md).
+
 The tool scans a specified directory (defaulting to `manifests/crd`) for all CRD files with `.yaml` extension. For each CRD file, it inspects its OpenAPI v3 schema to determine the CRD type and applies modifications accordingly:
 
 - **Group-type CRDs**: If an `overlay` field is detected at the path `spec.template.spec.overlay`, the tool identifies it as a group-type CRD (e.g., `PDGroup`, `TiKVGroup`). It then proceeds to remove the `required` constraint from the `pod` sub-field within that `overlay`.

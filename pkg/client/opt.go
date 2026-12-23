@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/scheme"
 )
 
@@ -74,7 +75,7 @@ func FromRawOptions(opt *client.Options) Option {
 // It may be deprecated after mutating admission policy is enabled by default. We can easily create a mutating admission policy to
 // fix mutating webhooks which don't handle the "server-side apply" properly.
 // See https://kubernetes.io/docs/reference/access-authn-authz/mutating-admission-policy/
-const AnnoKeyIgnoreDiff = "pingcap.com/ignore-diff"
+const AnnoKeyIgnoreDiff = v1alpha1.AnnoKeyIgnoreDiff
 
 type ApplyOptions struct {
 	// Transformers run in registration order after Get and before serialization.
