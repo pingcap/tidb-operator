@@ -16,10 +16,13 @@ package tasks
 
 import (
 	"context"
+	"fmt"
 
 	"k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
@@ -36,6 +39,8 @@ type ReconcileContext struct {
 	LeaderEvicting    bool
 
 	PDSynced bool
+	// RemovalConfirmed is valid only for this reconcile and a live PD observation.
+	RemovalConfirmed bool
 
 	Store *pdv1.Store
 
@@ -74,14 +79,14 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager) task
 
 		tikv := state.Object()
 		addr := coreutil.InstanceAdvertiseAddress[scope.TiKV](ck, tikv, coreutil.TiKVClientPort(tikv))
-		s, err := c.Stores().Get(addr)
+		s, err := lookupStore(ctx, state, c, addr)
 		if err != nil {
-			if !errors.IsNotFound(err) {
-				return task.Fail().With("failed to get store info: %v", err)
-			}
-			return task.Complete().With("store does not exist")
+			return task.Fail().With("failed to get store info: %v", err)
 		}
 
+		if s == nil {
+			return task.Complete().With("no registered store")
+		}
 		state.Store = s
 		state.SetStoreState(s.NodeState)
 		state.SetLeaderCount(s.LeaderCount)
@@ -99,6 +104,9 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager) task
 		}
 
 		// TODO: cache evict leader scheduler info, then we don't need to check suspend here
+		if state.RemovalConfirmed {
+			return task.Complete().With("PD confirms removal of store %s", s.ID)
+		}
 		if coreutil.ShouldSuspendCompute(state.Cluster()) {
 			return task.Complete().With("cluster is suspending")
 		}
@@ -111,6 +119,9 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager) task
 			state.LeaderEvicting = true
 		}
 
+		if coreutil.IsOffline[scope.TiKV](tikv) {
+			return task.Retry(defaultTaskWaitDuration).With("waiting for PD store %s removal, current state %s", s.ID, s.NodeState)
+		}
 		return task.Complete().With("get store info, state: %s, leader count: %v, region count: %v, busy: %v, leader evicting: %v",
 			state.GetStoreState(),
 			state.GetLeaderCount(),
@@ -125,4 +136,57 @@ func CondNeedsTiKVWorkers(state State) task.Condition {
 	return task.CondFunc(func() bool {
 		return state.Object().Spec.RemoteWorkers != nil && state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero)
 	})
+}
+
+// The informer can be stale across restarts or cancellation. Use a fresh list
+// including tombstones for lifecycle decisions, checking both address and ID.
+func lookupStore(ctx context.Context, state *ReconcileContext, c pdm.PDClient, addr string) (*pdv1.Store, error) {
+	kv := state.Object()
+	offline := coreutil.IsOffline[scope.TiKV](kv)
+	if !offline && !meta.IsStatusConditionTrue(kv.Status.Conditions, v1alpha1.StoreOfflinedConditionType) {
+		s, err := c.Stores().Get(addr)
+		if errors.IsNotFound(err) {
+			return nil, nil
+		}
+		return s, err
+	}
+	stores, err := pdm.NewStoreLister(kv.Spec.Cluster.Name, c.Underlay()).List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("waiting for PD to confirm TiKV removal: %w", err)
+	}
+	store, err := matchStore(stores, addr, kv.Status.ID)
+	if err != nil {
+		return nil, err
+	}
+	if store == nil {
+		if kv.Status.State != "" || (state.Pod() != nil && state.Pod().Status.StartTime != nil) {
+			return nil, fmt.Errorf("cannot confirm that TiKV %s never registered a store", kv.Name)
+		}
+		state.RemovalConfirmed = offline
+		return nil, nil
+	}
+	state.RemovalConfirmed = offline && store.NodeState == pdv1.NodeStateRemoved && store.State == pdv1.StoreStateTombstone
+	return store, nil
+}
+
+func matchStore(stores *pdv1.StoreList, addr, id string) (*pdv1.Store, error) {
+	var match *pdv1.Store
+	for i := range stores.Items {
+		s := &stores.Items[i]
+		if s.Name != addr && (id == "" || s.ID != id) {
+			continue
+		}
+		if match != nil || s.Name != addr || s.ID == "" || s.ID == "0" || (id != "" && s.ID != id) {
+			return nil, fmt.Errorf("ambiguous PD store identity for %s (expected ID %s)", addr, id)
+		}
+		if (s.NodeState == pdv1.NodeStateRemoved) != (s.State == pdv1.StoreStateTombstone) ||
+			(id == "" && s.NodeState == pdv1.NodeStateRemoved) {
+			return nil, fmt.Errorf("cannot confirm tombstone for store %s at %s", id, addr)
+		}
+		match = s
+	}
+	if match == nil && id != "" {
+		return nil, fmt.Errorf("waiting for PD confirmation of store %s at %s", id, addr)
+	}
+	return match, nil
 }

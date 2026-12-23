@@ -39,6 +39,9 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		common.TaskContextSlice(state, r.Client),
 
 		task.IfBreak(common.CondObjectIsDeleting(state),
+			task.IfBreak(task.CondFunc(func() bool {
+				return state.Cluster().DeletionTimestamp.IsZero() && len(state.InstanceSlice()) > 0
+			}), tasks.TaskOfflineGroup(state, r.Client)),
 			common.TaskGroupFinalizerDel(state, r.Client),
 			common.TaskGroupConditionReady(state),
 			common.TaskGroupConditionSynced(state),
