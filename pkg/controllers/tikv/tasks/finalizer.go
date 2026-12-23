@@ -19,11 +19,17 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
+	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	tikvm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -61,5 +67,51 @@ func TaskDeregisterTiKVClient(state State, kvcm tikvm.TiKVClientManager, cache *
 		}
 		kvcm.Deregister(timanager.PrimaryKey(key.Namespace, key.Name))
 		return task.Complete().With("deregister tikv client")
+	})
+}
+
+func RemovalStatusChanged(state *ReconcileContext) task.Condition {
+	return task.CondFunc(func() bool {
+		recorded := meta.IsStatusConditionTrue(state.Object().Status.Conditions, v1alpha1.StoreOfflinedConditionType)
+		return state.PDSynced && state.RemovalConfirmed != recorded
+	})
+}
+
+func TaskOfflineCondition(state *ReconcileContext) task.Task {
+	// A canceled scale-in must not reassert completion from a cached tombstone.
+	return task.IfNot(task.CondFunc(func() bool {
+		return !state.RemovalConfirmed && state.GetStoreState() == pdv1.NodeStateRemoved
+	}), common.TaskInstanceConditionOffline(state))
+}
+
+func TaskRecordRemoval(state *ReconcileContext) task.Task {
+	return task.NameTaskFunc("RecordRemoval", func(context.Context) task.Result {
+		kv := state.Object()
+		if state.Store != nil {
+			kv.Status.ID = state.Store.ID
+			kv.Status.State = string(state.GetStoreState())
+		}
+		if state.RemovalConfirmed {
+			coreutil.SetStatusCondition[scope.TiKV](kv, *coreutil.Offlined())
+		} else {
+			coreutil.RemoveStatusCondition[scope.TiKV](kv, v1alpha1.StoreOfflinedConditionType)
+		}
+		state.SetStatusChanged()
+		return task.Retry(defaultTaskWaitDuration).With("recheck PD after updating removal status")
+	})
+}
+
+func TaskDeleteConfirmedInstance(state *ReconcileContext, c client.Client) task.Task {
+	return task.NameTaskFunc("DeleteConfirmedInstance", func(ctx context.Context) task.Result {
+		kv := state.Object()
+		if !state.RemovalConfirmed || !coreutil.IsOffline[scope.TiKV](kv) {
+			return task.Retry(defaultTaskWaitDuration).With("waiting for TiKV removal confirmation")
+		}
+		// Do not race a cancellation or a replacement with the same name.
+		err := c.Delete(ctx, kv, client.Preconditions{UID: ptr.To(kv.UID), ResourceVersion: ptr.To(kv.ResourceVersion)})
+		if err != nil && !errors.IsNotFound(err) {
+			return task.Fail().With("cannot delete TiKV: %v", err)
+		}
+		return task.Wait().With("waiting for TiKV deletion")
 	})
 }

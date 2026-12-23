@@ -87,7 +87,8 @@ func TestObjectIsDeletingAndStoreIsOfflined(t *testing.T) {
 		{name: "not deleting", condition: metav1.ConditionTrue},
 		{name: "removed without condition", deleting: true, removed: true},
 		{name: "removed with false condition", deleting: true, removed: true, condition: metav1.ConditionFalse},
-		{name: "persisted offlined", deleting: true, condition: metav1.ConditionTrue, expected: true},
+		{name: "persisted offlined", deleting: true, condition: metav1.ConditionTrue},
+		{name: "confirmed removal", deleting: true, condition: metav1.ConditionTrue, removed: true, expected: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			kv := &v1alpha1.TiKV{}
@@ -103,6 +104,7 @@ func TestObjectIsDeletingAndStoreIsOfflined(t *testing.T) {
 			if tt.removed {
 				st.SetStoreState(pdv1.NodeStateRemoved)
 				ctx.PDSynced = true
+				ctx.RemovalConfirmed = true
 			}
 			assert.Equal(t, tt.expected, ObjectIsDeletingAndStoreIsOfflined(ctx).Satisfy())
 		})

@@ -51,27 +51,30 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		// return if cluster's status is not updated
 		task.IfBreak(common.CondClusterPDAddrIsNotRegistered(state)),
 
-		// if instance is not deleting but store is offlined
-		task.IfBreak(common.CondObjectIsNotDeletingButOfflined(state),
-			common.TaskDeleteOfflinedStore(state, r.Client),
-		),
-
+		// Record deletion intent before considering any persisted status.
+		task.IfBreak(ObjectIsDeletingAndNotOffline(state), common.TaskSetOffline(state, r.Client)),
 		// get pod and check whether the cluster is suspending
 		common.TaskValidateInstanceName(state),
 		common.TaskContextPod(state, r.Client),
 		// get info from pd
 		tasks.TaskContextInfoFromPD(state, r.PDClientManager),
+		task.IfBreak(task.CondFunc(func() bool {
+			return !state.PDSynced && coreutil.IsOffline[scope.TiKV](state.Object()) && !coreutil.ShouldSuspendCompute(state.Cluster())
+		})),
 
-		// if instance is deleting and its Offlined condition is persisted
+		// Persist the transition first so the cache TTL survives restarts.
+		task.IfBreak(tasks.RemovalStatusChanged(state),
+			tasks.TaskRecordRemoval(state),
+			common.TaskStatusPersister(state, r.Client),
+		),
+		task.IfBreak(task.CondFunc(func() bool { return state.RemovalConfirmed && state.Object().DeletionTimestamp.IsZero() }),
+			tasks.TaskDeleteConfirmedInstance(state, r.Client),
+		),
+		// Recheck PD on every retry, including after the cache TTL expires.
 		task.IfBreak(ObjectIsDeletingAndStoreIsOfflined(state),
 			tasks.TaskEndEvictLeader(state, r.PDClientManager),
 			tasks.TaskWaitCacheTTLAfterStoreRemoved(state),
 			common.TaskInstanceFinalizerDel(state, r.Client, tasks.SubresourceLister),
-		),
-
-		// if instance is deleting, ensure spec.offline is set
-		task.IfBreak(ObjectIsDeletingAndNotOffline(state),
-			common.TaskSetOffline(state, r.Client),
 		),
 
 		common.TaskFinalizerAdd(state, r.Client),
@@ -86,7 +89,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 			common.TaskInstanceConditionSynced(state),
 			common.TaskInstanceConditionReady(state),
 			common.TaskInstanceConditionRunning(state),
-			task.If(PDIsSynced(state), common.TaskInstanceConditionOffline(state)),
+			task.If(PDIsSynced(state), tasks.TaskOfflineCondition(state)),
 			common.TaskStatusPersister(state, r.Client),
 			tasks.TaskSuspendPod(state, r.Client),
 		),
@@ -106,7 +109,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		// only set ready if pd is synced
 		task.If(PDIsSynced(state),
 			common.TaskInstanceConditionReady(state),
-			common.TaskInstanceConditionOffline(state),
+			tasks.TaskOfflineCondition(state),
 		),
 		common.TaskInstanceConditionRunning(state),
 		tasks.TaskStatus(state, r.Client),
@@ -117,7 +120,7 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 
 func ObjectIsDeletingAndStoreIsOfflined(state *tasks.ReconcileContext) task.Condition {
 	return task.CondFunc(func() bool {
-		return !state.Object().GetDeletionTimestamp().IsZero() &&
+		return state.RemovalConfirmed && !state.Object().GetDeletionTimestamp().IsZero() &&
 			meta.IsStatusConditionTrue(state.Object().Status.Conditions, v1alpha1.StoreOfflinedConditionType)
 	})
 }
