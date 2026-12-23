@@ -187,6 +187,12 @@ const (
 )
 
 const (
+	// AnnoKeyRestartedAt records the time of a requested rolling restart.
+	AnnoKeyRestartedAt = "pingcap.com/restartedAt"
+
+	// AnnoKeyIgnoreDiff lists fields set by mutating webhooks on Pods.
+	AnnoKeyIgnoreDiff = "pingcap.com/ignore-diff"
+
 	// AnnoKeyPrefix defines key prefix of well known annotations
 	AnnoKeyPrefix = "core.pingcap.com/"
 
@@ -303,7 +309,6 @@ type Overlay struct {
 }
 
 type PodOverlay struct {
-	// +kubebuilder:validation:XValidation:rule="!has(self.labels) || self.labels.all(key, !key.startsWith('pingcap.com/'))",message="cannot overlay pod labels starting with 'pingcap.com/'"
 	ObjectMeta `json:"metadata,omitempty"`
 	Spec       *corev1.PodSpec `json:"spec,omitempty"`
 }

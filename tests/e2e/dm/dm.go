@@ -41,8 +41,8 @@ var _ = ginkgo.Describe("DM", label.DM, func() {
 	ginkgo.Context("Basic Lifecycle", label.P0, func() {
 		ginkgo.It("applies PVC overlays to built-in and additional volumes", label.KindBasic, func(ctx context.Context) {
 			const (
-				labelKey      = "test.pingcap.com/volume"
-				annotationKey = "test.pingcap.com/volume"
+				labelKey      = "example.com/volume"
+				annotationKey = "example.com/volume"
 				extraVolume   = "extra"
 			)
 			newOverlay := func(names ...string) *v1alpha1.Overlay {

@@ -197,6 +197,16 @@ spec:
                           queryable and should be preserved when modifying objects.
                           More info: http://kubernetes.io/docs/user-guide/annotations
                         type: object
+                        x-kubernetes-validations:
+                        - message: annotation keys under pingcap.com and its subdomains
+                            are reserved except infra.pingcap.com/, tidb.pingcap.com/,
+                            pingcap.com/restartedAt
+                          rule: self.all(k, k == 'pingcap.com/restartedAt' || !k.startsWith('pingcap.com/'))
+                        - message: annotation keys under pingcap.com and its subdomains
+                            are reserved except infra.pingcap.com/, tidb.pingcap.com/,
+                            pingcap.com/restartedAt
+                          rule: self.all(k, k.startsWith('infra.pingcap.com/') ||
+                            k.startsWith('tidb.pingcap.com/') || !k.contains('.pingcap.com/'))
                       labels:
                         additionalProperties:
                           type: string
@@ -207,6 +217,14 @@ spec:
                           More info: http://kubernetes.io/docs/user-guide/labels
                         maxProperties: 512
                         type: object
+                        x-kubernetes-validations:
+                        - message: label keys under pingcap.com and its subdomains
+                            are reserved except infra.pingcap.com/, tidb.pingcap.com/
+                          rule: self.all(k, !k.startsWith('pingcap.com/'))
+                        - message: label keys under pingcap.com and its subdomains
+                            are reserved except infra.pingcap.com/, tidb.pingcap.com/
+                          rule: self.all(k, k.startsWith('infra.pingcap.com/') ||
+                            k.startsWith('tidb.pingcap.com/') || !k.contains('.pingcap.com/'))
                       name:
                         description: |-
                           Name must be unique within a namespace. Is required when creating resources, although
@@ -217,13 +235,6 @@ spec:
                           More info: http://kubernetes.io/docs/user-guide/identifiers#names
                         type: string
                     type: object
-                    x-kubernetes-validations:
-                    - fieldPath: .annotations
-                      message: defer-delete and initial-cluster-num are reserved for
-                        the operator
-                      rule: '!has(self.annotations) || !(''core.pingcap.com/defer-delete''
-                        in self.annotations || ''pd.core.pingcap.com/initial-cluster-num''
-                        in self.annotations)'
                   spec:
                     description: TiDBTemplateSpec can only be specified in TiDBGroup.
                     properties:
@@ -271,6 +282,17 @@ spec:
                                       queryable and should be preserved when modifying objects.
                                       More info: http://kubernetes.io/docs/user-guide/annotations
                                     type: object
+                                    x-kubernetes-validations:
+                                    - message: annotation keys under pingcap.com and
+                                        its subdomains are reserved except infra.pingcap.com/,
+                                        tidb.pingcap.com/, pingcap.com/ignore-diff
+                                      rule: self.all(k, k == 'pingcap.com/ignore-diff'
+                                        || !k.startsWith('pingcap.com/'))
+                                    - message: annotation keys under pingcap.com and
+                                        its subdomains are reserved except infra.pingcap.com/,
+                                        tidb.pingcap.com/, pingcap.com/ignore-diff
+                                      rule: self.all(k, k.startsWith('infra.pingcap.com/')
+                                        || k.startsWith('tidb.pingcap.com/') || !k.contains('.pingcap.com/'))
                                   labels:
                                     additionalProperties:
                                       type: string
@@ -281,6 +303,16 @@ spec:
                                       More info: http://kubernetes.io/docs/user-guide/labels
                                     maxProperties: 512
                                     type: object
+                                    x-kubernetes-validations:
+                                    - message: label keys under pingcap.com and its
+                                        subdomains are reserved except infra.pingcap.com/,
+                                        tidb.pingcap.com/
+                                      rule: self.all(k, !k.startsWith('pingcap.com/'))
+                                    - message: label keys under pingcap.com and its
+                                        subdomains are reserved except infra.pingcap.com/,
+                                        tidb.pingcap.com/
+                                      rule: self.all(k, k.startsWith('infra.pingcap.com/')
+                                        || k.startsWith('tidb.pingcap.com/') || !k.contains('.pingcap.com/'))
                                   name:
                                     description: |-
                                       Name must be unique within a namespace. Is required when creating resources, although
@@ -291,11 +323,6 @@ spec:
                                       More info: http://kubernetes.io/docs/user-guide/identifiers#names
                                     type: string
                                 type: object
-                                x-kubernetes-validations:
-                                - message: cannot overlay pod labels starting with
-                                    'pingcap.com/'
-                                  rule: '!has(self.labels) || self.labels.all(key,
-                                    !key.startsWith(''pingcap.com/''))'
                               spec:
                                 description: PodSpec is a description of a pod.
                                 properties:
@@ -8413,7 +8440,19 @@ spec:
                                             set by external tools to store and retrieve arbitrary metadata. They are not
                                             queryable and should be preserved when modifying objects.
                                             More info: http://kubernetes.io/docs/user-guide/annotations
+                                          maxProperties: 512
                                           type: object
+                                          x-kubernetes-validations:
+                                          - message: annotation keys under pingcap.com
+                                              and its subdomains are reserved except
+                                              infra.pingcap.com/, tidb.pingcap.com/
+                                            rule: self.all(k, !k.startsWith('pingcap.com/'))
+                                          - message: annotation keys under pingcap.com
+                                              and its subdomains are reserved except
+                                              infra.pingcap.com/, tidb.pingcap.com/
+                                            rule: self.all(k, k.startsWith('infra.pingcap.com/')
+                                              || k.startsWith('tidb.pingcap.com/')
+                                              || !k.contains('.pingcap.com/'))
                                         labels:
                                           additionalProperties:
                                             type: string
@@ -8424,6 +8463,17 @@ spec:
                                             More info: http://kubernetes.io/docs/user-guide/labels
                                           maxProperties: 512
                                           type: object
+                                          x-kubernetes-validations:
+                                          - message: label keys under pingcap.com
+                                              and its subdomains are reserved except
+                                              infra.pingcap.com/, tidb.pingcap.com/
+                                            rule: self.all(k, !k.startsWith('pingcap.com/'))
+                                          - message: label keys under pingcap.com
+                                              and its subdomains are reserved except
+                                              infra.pingcap.com/, tidb.pingcap.com/
+                                            rule: self.all(k, k.startsWith('infra.pingcap.com/')
+                                              || k.startsWith('tidb.pingcap.com/')
+                                              || !k.contains('.pingcap.com/'))
                                         name:
                                           description: |-
                                             Name must be unique within a namespace. Is required when creating resources, although

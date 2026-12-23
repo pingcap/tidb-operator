@@ -207,7 +207,7 @@ func PodOverlayLabels() []Case {
 				},
 			},
 			wantErrs: []string{
-				`spec.overlay.pod.metadata: Invalid value: "object": cannot overlay pod labels starting with 'pingcap.com/'`,
+				`spec.overlay.pod.metadata.labels: Invalid value: "object": label keys under pingcap.com and its subdomains are reserved except infra.pingcap.com/, tidb.pingcap.com/`,
 			},
 		},
 		{
