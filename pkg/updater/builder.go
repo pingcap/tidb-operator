@@ -41,6 +41,15 @@ type Builder[F client.Object] interface {
 	WithUpdatePreferPolicy(ps ...PreferPolicy[F]) Builder[F]
 	// NoInPlaceUpdate if true, actor will use Scale in and Scale out to replace Update operation
 	WithNoInPaceUpdate(noUpdate bool) Builder[F]
+	// WithAllowParallelInPlaceUpdate, when true, lets the executor update all
+	// remaining outdated instances in place in a single Do call even if
+	// available instances drop to the maxUnavailable minimum. It only
+	// bypasses that gate in the in-place update branch: scale-in, scale-out,
+	// cleanup and the final unavailableUpdate wait still enforce
+	// maxUnavailable exactly as before. It has no effect when
+	// WithNoInPaceUpdate(true) is set, because then an update is really a
+	// delete+create and must never be parallelized by this option.
+	WithAllowParallelInPlaceUpdate(allow bool) Builder[F]
 	// DirectDeleteOutdated if true, deleting outdated instances (rolling replace /
 	// Cleanup) skips offline-before-delete and removes the CR immediately.
 	// Pure scale-in of updated instances still honors SupportsOffline().
@@ -59,6 +68,7 @@ type builder[S scope.Instance[F, T], F client.Object, T runtime.Instance] struct
 	rev            string
 
 	noInPlaceUpdate      bool
+	allowParallelUpdate  bool
 	directDeleteOutdated bool
 	minReadySeconds      int64
 
@@ -131,6 +141,7 @@ func (b *builder[S, F, T]) Build() Executor {
 		countUnavailableOutdated[S](outdated),
 		b.maxSurge,
 		b.maxUnavailable,
+		AllowParallelInPlaceUpdate(b.allowParallelUpdate && !b.noInPlaceUpdate),
 	)
 }
 
@@ -206,6 +217,12 @@ func (b *builder[S, F, T]) WithUpdatePreferPolicy(ps ...PreferPolicy[F]) Builder
 // NoInPlaceUpdate if true, actor will use Scale in and Scale out to replace Update operation
 func (b *builder[S, F, T]) WithNoInPaceUpdate(noUpdate bool) Builder[F] {
 	b.noInPlaceUpdate = noUpdate
+	return b
+}
+
+// WithAllowParallelInPlaceUpdate see the Builder interface for the contract.
+func (b *builder[S, F, T]) WithAllowParallelInPlaceUpdate(allow bool) Builder[F] {
+	b.allowParallelUpdate = allow
 	return b
 }
 

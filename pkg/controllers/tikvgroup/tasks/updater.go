@@ -74,6 +74,28 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		kvs := state.InstanceSlice()
 
+		// A pure volume expansion/VAC change must not be blocked forever
+		// by a single NotReady instance: the serial maxUnavailable=1
+		// path updates the unhealthy instance first, its
+		// currentRevision does not advance while it stays NotReady, and
+		// the executor then waits at available == desired-1 forever.
+		// canParallelVolumeUpdate is fail-closed (see volume_update.go):
+		// only when every outdated instance differs from the desired
+		// instance solely by volume storage/VAC and at least one
+		// instance is genuinely unready (CondReady != True — never
+		// coreutil.IsReady, see volume_update.go) may the remaining
+		// instances be updated in parallel in this single run. A fully
+		// ready group always stays on the serial path.
+		// maxUnavailable stays 1, so scale-in/scale-out keep their
+		// existing strict semantics. The version-upgrade gate above
+		// and RetryIfInstancesReadyButNotAvailable intentionally run
+		// before this check unchanged: a pending version upgrade whose
+		// preconditions are unmet still retries, and one whose
+		// preconditions are met still fails isVolumeResizeOrVACOnly on
+		// the version field for any instance not already upgraded, so
+		// a stuck version upgrade is never parallelized.
+		allowParallel := canParallelVolumeUpdate(kvg, kvs, updateRevision, state.FeatureGates())
+
 		topoPolicy, err := policy.NewTopologyPolicy[scope.TiKV](topos, updateRevision, kvs...)
 		if err != nil {
 			return task.Fail().With("invalid topo policy, it should be validated: %v", err)
@@ -103,6 +125,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 				topoPolicy.PolicyScaleIn(),
 			).
 			WithMinReadySeconds(coreutil.MinReadySeconds[scope.TiKVGroup](kvg)).
+			WithAllowParallelInPlaceUpdate(allowParallel).
 			Build().
 			Do(ctx)
 		if err != nil {
