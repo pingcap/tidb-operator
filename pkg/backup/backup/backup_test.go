@@ -24,17 +24,25 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/pingcap/tidb-operator/pkg/apis/label"
 	"github.com/pingcap/tidb-operator/pkg/apis/pingcap/v1alpha1"
+	backupapi "github.com/pingcap/tidb-operator/pkg/backup"
+	"github.com/pingcap/tidb-operator/pkg/backup/backupschedule"
 	"github.com/pingcap/tidb-operator/pkg/backup/constants"
 	"github.com/pingcap/tidb-operator/pkg/backup/testutils"
 	listers "github.com/pingcap/tidb-operator/pkg/client/listers/pingcap/v1alpha1"
 	"github.com/pingcap/tidb-operator/pkg/controller"
+	tidbclustercontroller "github.com/pingcap/tidb-operator/pkg/controller/tidbcluster"
+	"github.com/pingcap/tidb-operator/pkg/pdapi"
+	"github.com/pingcap/tidb-operator/pkg/util/tidbcluster"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	batchlisters "k8s.io/client-go/listers/batch/v1"
 	"k8s.io/client-go/tools/cache"
+	"k8s.io/client-go/tools/record"
 	"k8s.io/utils/pointer"
 )
 
@@ -601,7 +609,9 @@ func TestCleanLogBackupWaitsForStop(t *testing.T) {
 					require.NoError(t, err)
 					_, complete := v1alpha1.GetBackupCondition(&current.Status, v1alpha1.BackupComplete)
 					require.NotNil(t, complete)
-					require.Equal(t, v1alpha1.LogTruncateCommand, complete.Command)
+					// During deletion a late truncate must preserve the stop evidence.
+					require.Equal(t, v1alpha1.LogStopCommand, complete.Command)
+					require.NotEqual(t, truncatedUntil, current.Status.LogSuccessTruncateUntil)
 					require.True(t, IsLogBackupStoppedForCleanup(current))
 				}
 			} else {
@@ -983,4 +993,774 @@ func TestUnmarshalPauseV2Info(t *testing.T) {
 	var info PauseV2Info
 	err := json.Unmarshal([]byte(input), &info)
 	require.NoError(t, err)
+}
+
+func (h *helper) hasTrueCondition(backup *v1alpha1.Backup, command v1alpha1.LogSubCommandType, conditionType v1alpha1.BackupConditionType, reason string) {
+	h.T.Helper()
+	stored, err := h.Deps.Clientset.PingcapV1alpha1().Backups(backup.Namespace).Get(context.Background(), backup.Name, metav1.GetOptions{})
+	require.NoError(h.T, err)
+	conditions := stored.Status.Conditions
+	if command != "" {
+		conditions = stored.Status.LogSubCommandStatuses[command].Conditions
+	}
+	for _, condition := range conditions {
+		if condition.Type == conditionType && condition.Status == corev1.ConditionTrue {
+			require.Contains(h.T, condition.Reason, reason)
+			return
+		}
+	}
+	h.T.Fatalf("expected %s=True, got %v", conditionType, conditions)
+}
+
+func newBackupReadinessCluster(namespace string) *v1alpha1.TidbCluster {
+	stable := &appsv1.StatefulSetStatus{
+		Replicas: 1, ReadyReplicas: 1, CurrentReplicas: 1, UpdatedReplicas: 1,
+		CurrentRevision: "stable", UpdateRevision: "stable",
+	}
+	return &v1alpha1.TidbCluster{
+		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: namespace, UID: types.UID(namespace + "-db")},
+		Spec: v1alpha1.TidbClusterSpec{
+			Version: "v8.5.0",
+			PD:      &v1alpha1.PDSpec{Replicas: 1},
+			TiKV:    &v1alpha1.TiKVSpec{Replicas: 1, BaseImage: "pingcap/tikv"},
+		},
+		Status: v1alpha1.TidbClusterStatus{
+			PD: v1alpha1.PDStatus{
+				StatefulSet: stable.DeepCopy(),
+				Members:     map[string]v1alpha1.PDMember{"db-pd-0": {Name: "db-pd-0", Health: true}},
+			},
+			TiKV: v1alpha1.TiKVStatus{
+				StatefulSet: stable.DeepCopy(),
+				Stores:      map[string]v1alpha1.TiKVStore{"1": {ID: "1", PodName: "db-tikv-0", State: v1alpha1.TiKVStateUp}},
+			},
+		},
+	}
+}
+
+func newReadinessBackup(tc *v1alpha1.TidbCluster, mode v1alpha1.BackupMode) *v1alpha1.Backup {
+	return &v1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "backups", Name: "test-backup", UID: "backup-uid"},
+		Spec: v1alpha1.BackupSpec{
+			Mode:            mode,
+			BR:              &v1alpha1.BRConfig{Cluster: tc.Name, ClusterNamespace: tc.Namespace},
+			StorageProvider: testutils.GenValidStorageProviders()[0],
+		},
+	}
+}
+
+func (h *helper) createReadinessCluster(tc *v1alpha1.TidbCluster) {
+	h.T.Helper()
+	_, err := h.Deps.Clientset.PingcapV1alpha1().TidbClusters(tc.Namespace).Create(context.Background(), tc, metav1.CreateOptions{})
+	require.NoError(h.T, err)
+	require.Eventually(h.T, func() bool {
+		_, err := h.Deps.TiDBClusterLister.TidbClusters(tc.Namespace).Get(tc.Name)
+		return err == nil
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
+func (h *helper) createReadinessBackup(backup *v1alpha1.Backup) {
+	h.T.Helper()
+	_, err := h.Deps.Clientset.PingcapV1alpha1().Backups(backup.Namespace).Create(context.Background(), backup, metav1.CreateOptions{})
+	require.NoError(h.T, err)
+	require.Eventually(h.T, func() bool {
+		_, err := h.Deps.BackupLister.Backups(backup.Namespace).Get(backup.Name)
+		return err == nil
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
+func (h *helper) requireNoBackupJobs(backup *v1alpha1.Backup) {
+	h.T.Helper()
+	jobs, err := h.Deps.KubeClientset.BatchV1().Jobs(backup.Namespace).List(context.Background(), metav1.ListOptions{})
+	require.NoError(h.T, err)
+	require.Empty(h.T, jobs.Items)
+}
+
+func (h *helper) requireWaitingForCluster(manager backupapi.BackupManager, backup *v1alpha1.Backup, tc *v1alpha1.TidbCluster) {
+	h.T.Helper()
+	before := backup.Status.DeepCopy()
+	err := manager.Sync(backup)
+	require.True(h.T, controller.IsRequeueError(err), "got %v", err)
+	require.Equal(h.T, fmt.Sprintf("backup %s/%s: waiting for TidbCluster %s/%s to be initialized",
+		backup.Namespace, backup.Name, tc.Namespace, tc.Name), err.Error())
+	h.requireNoBackupJobs(backup)
+
+	stored, err := h.Deps.Clientset.PingcapV1alpha1().Backups(backup.Namespace).Get(context.Background(), backup.Name, metav1.GetOptions{})
+	require.NoError(h.T, err)
+	require.Equal(h.T, *before, stored.Status)
+	select {
+	case event := <-h.Deps.Recorder.(*record.FakeRecorder).Events:
+		require.Equal(h.T, fmt.Sprintf("Normal BackupWaitingForCluster Waiting for TidbCluster %s/%s to be initialized", tc.Namespace, tc.Name), event)
+	default:
+		h.T.Fatal("missing BackupWaitingForCluster event")
+	}
+}
+
+func TestBackupWaitsForNewClusterInitialization(t *testing.T) {
+	for _, scenario := range []struct {
+		name         string
+		mode         v1alpha1.BackupMode
+		command      v1alpha1.LogSubCommandType
+		readyReason  string
+		alterCluster func(*v1alpha1.TidbCluster)
+	}{
+		{"snapshot with TiProxy unavailable", v1alpha1.BackupModeSnapshot, "", tidbcluster.TiProxyUnhealthy, func(tc *v1alpha1.TidbCluster) {
+			tc.Spec.TiProxy = &v1alpha1.TiProxySpec{Replicas: 1}
+		}},
+		{"default snapshot with no PD", "", "", tidbcluster.PDUnhealthy, func(tc *v1alpha1.TidbCluster) {
+			tc.Status.PD.Members = nil
+			tc.Status.PD.StatefulSet.ReadyReplicas = 0
+		}},
+		{"unknown mode with TiKV down", "unknown-mode", "", tidbcluster.TiKVStoreNotUp, func(tc *v1alpha1.TidbCluster) {
+			tc.Status.TiKV.Stores["1"] = v1alpha1.TiKVStore{ID: "1", PodName: "db-tikv-0", State: "Down"}
+			tc.Status.TiKV.StatefulSet.ReadyReplicas = 0
+		}},
+		{"log start", v1alpha1.BackupModeLog, v1alpha1.LogStartCommand, tidbcluster.PDUnhealthy, func(tc *v1alpha1.TidbCluster) {
+			tc.Status.PD.Members = nil
+			tc.Status.PD.StatefulSet.ReadyReplicas = 0
+		}},
+		{"log resume", v1alpha1.BackupModeLog, v1alpha1.LogResumeCommand, tidbcluster.StatfulSetNotUpToDate, func(tc *v1alpha1.TidbCluster) {
+			tc.Status.TiKV.StatefulSet.UpdateRevision = "rolling"
+			tc.Status.TiKV.StatefulSet.UpdatedReplicas = 0
+		}},
+		{"paused new cluster", v1alpha1.BackupModeSnapshot, "", tidbcluster.PDUnhealthy, func(tc *v1alpha1.TidbCluster) {
+			tc.Spec.Paused = true
+			tc.Status = v1alpha1.TidbClusterStatus{}
+		}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			h := newHelper(t)
+			t.Cleanup(h.Close)
+			manager := NewBackupManager(h.Deps)
+			tc := newBackupReadinessCluster("clusters")
+			scenario.alterCluster(tc)
+			require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+			ready := tidbcluster.GetTidbClusterReadyCondition(tc.Status)
+			require.Equal(t, corev1.ConditionFalse, ready.Status)
+			require.Equal(t, scenario.readyReason, ready.Reason)
+			require.Nil(t, tidbcluster.GetTidbClusterInitializedCondition(tc.Status))
+			h.createReadinessCluster(tc)
+
+			backup := newReadinessBackup(tc, scenario.mode)
+			if scenario.mode == v1alpha1.BackupModeLog {
+				backup.Spec.LogSubcommand = v1alpha1.LogStartCommand
+				if scenario.command == v1alpha1.LogResumeCommand {
+					backup.Status.Phase = v1alpha1.BackupPaused
+					backup.Status.CommitTs = "100"
+				}
+				require.Equal(t, scenario.command, v1alpha1.ParseLogBackupSubcommand(backup))
+			}
+			h.createReadinessBackup(backup)
+			h.requireWaitingForCluster(manager, backup, tc)
+		})
+	}
+}
+
+func TestBackupValidationErrorsBeforeInitializationGate(t *testing.T) {
+	for _, scenario := range []string{"invalid spec", "unknown log command", "cluster missing"} {
+		t.Run(scenario, func(t *testing.T) {
+			h := newHelper(t)
+			t.Cleanup(h.Close)
+			manager := NewBackupManager(h.Deps)
+			tc := newBackupReadinessCluster("clusters")
+			tc.Status.TiKV.Stores = nil
+			tc.Status.TiKV.StatefulSet.ReadyReplicas = 0
+			require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+			require.Equal(t, corev1.ConditionFalse, tidbcluster.GetTidbClusterReadyCondition(tc.Status).Status)
+			require.Nil(t, tidbcluster.GetTidbClusterInitializedCondition(tc.Status))
+			h.createReadinessCluster(tc)
+
+			backup := newReadinessBackup(tc, v1alpha1.BackupModeSnapshot)
+			switch scenario {
+			case "invalid spec":
+				backup.Spec.Type = "invalid"
+			case "unknown log command":
+				backup.Spec.Mode = v1alpha1.BackupModeLog
+				backup.Spec.LogSubcommand = "invalid"
+			case "cluster missing":
+				backup.Spec.BR.Cluster = "missing"
+			}
+			h.createReadinessBackup(backup)
+			err := manager.Sync(backup)
+			require.Error(t, err)
+			require.False(t, controller.IsRequeueError(err))
+			switch scenario {
+			case "invalid spec":
+				require.True(t, controller.IsIgnoreError(err), "got %v", err)
+				h.hasTrueCondition(backup, "", v1alpha1.BackupInvalid, "InvalidSpec")
+			case "unknown log command":
+				require.ErrorContains(t, err, "subcommand `invalid` is not supported")
+				h.hasTrueCondition(backup, v1alpha1.LogUnknownCommand, v1alpha1.BackupRetryTheFailed, "subcommand `invalid` is not supported")
+			case "cluster missing":
+				require.True(t, errors.IsNotFound(err))
+				h.hasTrueCondition(backup, "", v1alpha1.BackupRetryTheFailed, "failed to fetch tidbcluster clusters/missing")
+			}
+			h.requireNoBackupJobs(backup)
+		})
+	}
+}
+
+func TestBackupWaitsForExplicitlyUninitializedCluster(t *testing.T) {
+	for _, status := range []corev1.ConditionStatus{corev1.ConditionFalse, corev1.ConditionUnknown} {
+		t.Run(string(status), func(t *testing.T) {
+			h := newHelper(t)
+			t.Cleanup(h.Close)
+			tc := newBackupReadinessCluster("clusters")
+			require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+			require.Equal(t, corev1.ConditionTrue, tidbcluster.GetTidbClusterReadyCondition(tc.Status).Status)
+			tidbcluster.SetTidbClusterCondition(&tc.Status, *tidbcluster.NewTidbClusterCondition(
+				v1alpha1.TidbClusterInitialized, status, "UnexpectedStatus", ""))
+			h.createReadinessCluster(tc)
+			backup := newReadinessBackup(tc, v1alpha1.BackupModeSnapshot)
+			h.createReadinessBackup(backup)
+			h.requireWaitingForCluster(NewBackupManager(h.Deps), backup, tc)
+		})
+	}
+}
+
+type onGetClusterLister struct {
+	listers.TidbClusterLister
+	onGet func(*v1alpha1.TidbCluster)
+}
+
+func (l onGetClusterLister) TidbClusters(namespace string) listers.TidbClusterNamespaceLister {
+	return onGetClusterNamespaceLister{l.TidbClusterLister.TidbClusters(namespace), l.onGet}
+}
+
+type onGetClusterNamespaceLister struct {
+	listers.TidbClusterNamespaceLister
+	onGet func(*v1alpha1.TidbCluster)
+}
+
+func (l onGetClusterNamespaceLister) Get(name string) (*v1alpha1.TidbCluster, error) {
+	tc, err := l.TidbClusterNamespaceLister.Get(name)
+	if err == nil {
+		l.onGet(tc)
+	}
+	return tc, err
+}
+
+func TestBackupUsesResolvedCluster(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	manager := NewBackupManager(h.Deps)
+	updater := tidbclustercontroller.NewTidbClusterConditionUpdater()
+	target := newBackupReadinessCluster("clusters")
+	backup := newReadinessBackup(target, v1alpha1.BackupModeSnapshot)
+	local := newBackupReadinessCluster(backup.Namespace)
+	require.NoError(t, updater.Update(local))
+	unready := target.DeepCopy()
+	unready.Status.PD.Members = nil
+	unready.Status.PD.StatefulSet.ReadyReplicas = 0
+	require.NoError(t, updater.Update(unready))
+	h.createReadinessBackup(backup)
+
+	indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc})
+	require.NoError(t, indexer.Add(local))
+	require.NoError(t, indexer.Add(unready))
+	lister := listers.NewTidbClusterLister(indexer)
+	h.Deps.TiDBClusterLister = lister
+	h.requireWaitingForCluster(manager, backup, unready)
+
+	require.NoError(t, updater.Update(target))
+	require.NoError(t, indexer.Update(target))
+	replacement := unready.DeepCopy()
+	replacement.UID = "replacement"
+	replacement.Spec.Version = "v8.5.1"
+	reads := 0
+	h.Deps.TiDBClusterLister = onGetClusterLister{lister, func(tc *v1alpha1.TidbCluster) {
+		require.Same(t, target, tc)
+		reads++
+		require.NoError(t, indexer.Update(replacement))
+	}}
+	require.NoError(t, manager.Sync(backup))
+	require.Equal(t, 1, reads)
+	job := h.getJob(backup.Namespace, backup.GetBackupJobName())
+	require.Contains(t, job.Spec.Template.Spec.Containers[0].Args, "--tikvVersion=v8.5.0")
+}
+
+func TestInitializedClusterAllowsSnapshotsDuringRollout(t *testing.T) {
+	for _, scenario := range []struct {
+		name      string
+		mode      v1alpha1.BackupMode
+		scheduled bool
+	}{
+		{name: "scheduled", mode: v1alpha1.BackupModeSnapshot, scheduled: true},
+		{name: "ad hoc", mode: v1alpha1.BackupModeSnapshot},
+		{name: "default"},
+		{name: "unknown mode", mode: "unknown-mode"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			h := newHelper(t)
+			t.Cleanup(h.Close)
+			tc := newBackupReadinessCluster("clusters")
+			updater := tidbclustercontroller.NewTidbClusterConditionUpdater()
+			require.NoError(t, updater.Update(tc))
+			require.Equal(t, corev1.ConditionTrue, tidbcluster.GetTidbClusterReadyCondition(tc.Status).Status)
+			initialized := tidbcluster.GetTidbClusterInitializedCondition(tc.Status)
+			require.NotNil(t, initialized)
+			require.Equal(t, corev1.ConditionTrue, initialized.Status)
+			h.createReadinessCluster(tc)
+
+			rolling := tc.DeepCopy()
+			rolling.Status.TiKV.StatefulSet.UpdateRevision = "rolling"
+			rolling.Status.TiKV.StatefulSet.UpdatedReplicas = 0
+			require.NoError(t, updater.Update(rolling))
+			require.Equal(t, corev1.ConditionFalse, tidbcluster.GetTidbClusterReadyCondition(rolling.Status).Status)
+			require.Equal(t, initialized, tidbcluster.GetTidbClusterInitializedCondition(rolling.Status))
+			_, err := h.Deps.Clientset.PingcapV1alpha1().TidbClusters(tc.Namespace).Update(context.Background(), rolling, metav1.UpdateOptions{})
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				current, err := h.Deps.TiDBClusterLister.TidbClusters(tc.Namespace).Get(tc.Name)
+				return err == nil && tidbcluster.GetTidbClusterReadyCondition(current.Status).Status == corev1.ConditionFalse
+			}, 5*time.Second, 10*time.Millisecond)
+
+			backup := newReadinessBackup(tc, scenario.mode)
+			if scenario.scheduled {
+				schedule := &v1alpha1.BackupSchedule{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: backup.Namespace, Name: "snapshot-schedule", UID: "schedule-uid",
+						CreationTimestamp: metav1.NewTime(time.Now().Add(-2 * time.Hour)),
+					},
+					Spec: v1alpha1.BackupScheduleSpec{Schedule: "0 * * * *", BackupTemplate: backup.Spec},
+				}
+				require.NoError(t, backupschedule.NewBackupScheduleManager(h.Deps).Sync(schedule))
+				backup, err = h.Deps.Clientset.PingcapV1alpha1().Backups(schedule.Namespace).Get(context.Background(), schedule.Status.LastBackup, metav1.GetOptions{})
+				require.NoError(t, err)
+				require.True(t, metav1.IsControlledBy(backup, schedule))
+			} else {
+				h.createReadinessBackup(backup)
+			}
+			require.NoError(t, NewBackupManager(h.Deps).Sync(backup))
+			h.hasTrueCondition(backup, "", v1alpha1.BackupScheduled, "")
+			job := h.getJob(backup.Namespace, backup.GetBackupJobName())
+			require.Contains(t, job.Spec.Template.Spec.Containers[0].Args, "--mode=snapshot")
+		})
+	}
+}
+
+func TestLogBackupCommandsDuringRollout(t *testing.T) {
+	for _, scenario := range []struct {
+		command     v1alpha1.LogSubCommandType
+		specCommand v1alpha1.LogSubCommandType
+		phase       v1alpha1.BackupConditionType
+		initialized bool
+	}{
+		{v1alpha1.LogStartCommand, v1alpha1.LogStartCommand, "", true},
+		{v1alpha1.LogResumeCommand, v1alpha1.LogStartCommand, v1alpha1.BackupPaused, true},
+		{v1alpha1.LogPauseCommand, v1alpha1.LogPauseCommand, v1alpha1.BackupRunning, false},
+		{v1alpha1.LogStopCommand, v1alpha1.LogStopCommand, v1alpha1.BackupRunning, false},
+		{v1alpha1.LogTruncateCommand, v1alpha1.LogStopCommand, v1alpha1.BackupStopped, false},
+	} {
+		t.Run(string(scenario.command), func(t *testing.T) {
+			h := newHelper(t)
+			t.Cleanup(h.Close)
+			manager := NewBackupManager(h.Deps).(*backupManager)
+			tc := newBackupReadinessCluster("clusters")
+			updater := tidbclustercontroller.NewTidbClusterConditionUpdater()
+			if scenario.initialized {
+				require.NoError(t, updater.Update(tc))
+			}
+			tc.Status.PD.StatefulSet.UpdateRevision = "rolling"
+			tc.Status.PD.StatefulSet.UpdatedReplicas = 0
+			require.NoError(t, updater.Update(tc))
+			require.Equal(t, corev1.ConditionFalse, tidbcluster.GetTidbClusterReadyCondition(tc.Status).Status)
+			require.Equal(t, scenario.initialized, isTidbClusterInitializedForBackup(tc))
+			h.createReadinessCluster(tc)
+
+			backup := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+			backup.Spec.LogSubcommand = scenario.specCommand
+			backup.Status.Phase = scenario.phase
+			if scenario.phase != "" {
+				backup.Status.CommitTs = "100"
+			}
+			if scenario.command == v1alpha1.LogTruncateCommand {
+				backup.Spec.LogTruncateUntil = "200"
+			}
+			require.Equal(t, scenario.command, v1alpha1.ParseLogBackupSubcommand(backup))
+			h.createReadinessBackup(backup)
+			t.Cleanup(func() { manager.backupTracker.StopTrackLogBackupProgress(backup) })
+
+			require.NoError(t, manager.Sync(backup))
+			h.hasTrueCondition(backup, scenario.command, v1alpha1.BackupScheduled, "")
+			job := h.getJob(backup.Namespace, backup.GetBackupJobName())
+			args := job.Spec.Template.Spec.Containers[0].Args
+			require.Contains(t, args, "--mode=log")
+			require.Contains(t, args, "--subcommand="+string(scenario.command))
+		})
+	}
+}
+
+func TestRunningLogBackupSyncsDuringRollout(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	manager := NewBackupManager(h.Deps).(*backupManager)
+	tc := newBackupReadinessCluster("clusters")
+	tc.Status.TiKV.StatefulSet.UpdateRevision = "rolling"
+	tc.Status.TiKV.StatefulSet.UpdatedReplicas = 0
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	require.Equal(t, corev1.ConditionFalse, tidbcluster.GetTidbClusterReadyCondition(tc.Status).Status)
+	require.Nil(t, tidbcluster.GetTidbClusterInitializedCondition(tc.Status))
+	h.createReadinessCluster(tc)
+
+	backup := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	backup.Spec.LogSubcommand = v1alpha1.LogStartCommand
+	backup.Status.Phase = v1alpha1.BackupRunning
+	backup.Status.CommitTs = "100"
+	h.createReadinessBackup(backup)
+	dep := &trackDepends{tc: tc, etcdClient: &mockPDEtcdClient{getResponse: map[string][]*pdapi.KeyValue{
+		"/tidb/br-stream/info/" + backup.Name:       {{Value: []byte("task")}},
+		"/tidb/br-stream/checkpoint/" + backup.Name: {{Value: encodeUint64(200)}},
+	}}}
+	manager.backupTracker = &backupTracker{
+		deps: h.Deps, statusUpdater: manager.statusUpdater,
+		logBackups: map[string]*trackDepends{genLogBackupKey(backup.Namespace, backup.Name): dep},
+	}
+	require.NoError(t, manager.Sync(backup))
+	require.NotNil(t, dep.state)
+	require.Equal(t, LogBackupKernelRunning, dep.state.KernelState)
+	require.Equal(t, uint64(200), dep.state.CheckpointTS)
+	h.requireNoBackupJobs(backup)
+}
+
+func TestBackupFallsBackToLegacyReady(t *testing.T) {
+	for _, scenario := range []struct {
+		name   string
+		paused bool
+	}{
+		{name: "existing cluster"},
+		{name: "paused existing cluster", paused: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			h := newHelper(t)
+			t.Cleanup(h.Close)
+			tc := newBackupReadinessCluster("clusters")
+			tc.Spec.Paused = scenario.paused
+			updater := tidbclustercontroller.NewTidbClusterConditionUpdater()
+			require.NoError(t, updater.Update(tc))
+			ready := tidbcluster.GetTidbClusterReadyCondition(tc.Status)
+			require.Equal(t, corev1.ConditionTrue, ready.Status)
+			tc.Status.Conditions = []v1alpha1.TidbClusterCondition{*ready}
+			h.createReadinessCluster(tc)
+
+			backup := newReadinessBackup(tc, v1alpha1.BackupModeSnapshot)
+			h.createReadinessBackup(backup)
+			require.NoError(t, NewBackupManager(h.Deps).Sync(backup))
+			h.hasTrueCondition(backup, "", v1alpha1.BackupScheduled, "")
+			h.getJob(backup.Namespace, backup.GetBackupJobName())
+
+			reconciled := tc.DeepCopy()
+			require.NoError(t, updater.Update(reconciled))
+			initialized := tidbcluster.GetTidbClusterInitializedCondition(reconciled.Status)
+			require.NotNil(t, initialized)
+			require.Equal(t, corev1.ConditionTrue, initialized.Status)
+		})
+	}
+}
+
+func TestVolumeBackupBypassesInitializationGate(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := newBackupReadinessCluster("clusters")
+	tc.Spec.AcrossK8s = true
+	tc.Status.PD.Members = nil
+	tc.Status.PD.StatefulSet.ReadyReplicas = 0
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	require.False(t, isTidbClusterInitializedForBackup(tc))
+	h.createReadinessCluster(tc)
+
+	backup := newReadinessBackup(tc, v1alpha1.BackupModeVolumeSnapshot)
+	backup.Spec.FederalVolumeBackupPhase = v1alpha1.FederalVolumeBackupInitialize
+	h.createReadinessBackup(backup)
+	require.NoError(t, NewBackupManager(h.Deps).Sync(backup))
+	h.hasTrueCondition(backup, "", v1alpha1.BackupScheduled, "")
+	job := h.getJob(backup.Namespace, backup.GetVolumeBackupInitializeJobName())
+	require.Contains(t, job.Spec.Template.Spec.Containers[0].Args, "--initialize=true")
+}
+
+func TestDeleteLogBackupWaitingForCluster(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	manager := NewBackupManager(h.Deps)
+	tc := newBackupReadinessCluster("clusters")
+	tc.Status.PD.Members = nil
+	tc.Status.PD.StatefulSet.ReadyReplicas = 0
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	h.createReadinessCluster(tc)
+	backup := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	backup.Spec.LogSubcommand = v1alpha1.LogStartCommand
+	backup.Spec.CleanPolicy = v1alpha1.CleanPolicyTypeDelete
+	h.createReadinessBackup(backup)
+	h.requireWaitingForCluster(manager, backup, tc)
+
+	now := metav1.Now()
+	backup.DeletionTimestamp = &now
+	client := h.Deps.Clientset.PingcapV1alpha1().Backups(backup.Namespace)
+	_, err := client.Update(context.Background(), backup, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		stored, err := h.Deps.BackupLister.Backups(backup.Namespace).Get(backup.Name)
+		return err == nil && stored.DeletionTimestamp != nil
+	}, 5*time.Second, 10*time.Millisecond)
+	require.NoError(t, manager.Sync(backup))
+	h.requireNoBackupJobs(backup)
+	stopped, err := client.Get(context.Background(), backup.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.True(t, IsLogBackupStoppedForCleanup(stopped))
+	require.Eventually(t, func() bool {
+		stored, err := h.Deps.BackupLister.Backups(backup.Namespace).Get(backup.Name)
+		return err == nil && IsLogBackupStoppedForCleanup(stored)
+	}, 5*time.Second, 10*time.Millisecond)
+	require.NoError(t, manager.Sync(stopped))
+	h.hasTrueCondition(backup, "", v1alpha1.BackupClean, "")
+	h.requireNoBackupJobs(backup)
+}
+
+func TestLogBackupWaitingForClusterPreservesForeignJob(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := newBackupReadinessCluster("clusters")
+	tc.Status.PD.Members = nil
+	tc.Status.PD.StatefulSet.ReadyReplicas = 0
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	h.createReadinessCluster(tc)
+
+	backup := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	backup.UID = "new-log-backup-uid"
+	backup.Spec.LogSubcommand = v1alpha1.LogStartCommand
+	h.createReadinessBackup(backup)
+
+	foreignJob := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: backup.Namespace,
+			Name:      backup.GetBackupJobName(),
+			UID:       "foreign-job-uid",
+		},
+		Status: batchv1.JobStatus{
+			Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}},
+		},
+	}
+	h.createJob(foreignJob)
+
+	err := NewBackupManager(h.Deps).Sync(backup)
+	require.True(t, controller.IsRequeueError(err), "expected requeue error, got %v", err)
+	select {
+	case event := <-h.Deps.Recorder.(*record.FakeRecorder).Events:
+		require.Equal(t, fmt.Sprintf("Normal BackupWaitingForCluster Waiting for TidbCluster %s/%s to be initialized", tc.Namespace, tc.Name), event)
+	default:
+		t.Fatal("expected BackupWaitingForCluster event")
+	}
+
+	gotJob, err := h.Deps.KubeClientset.BatchV1().Jobs(backup.Namespace).Get(context.Background(), foreignJob.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, foreignJob.UID, gotJob.UID)
+}
+
+func TestLogCommandWaitsForPauseDuringRollout(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := newBackupReadinessCluster("clusters")
+	tc.Status.PD.StatefulSet.UpdateRevision = "rolling"
+	tc.Status.PD.StatefulSet.UpdatedReplicas = 0
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	require.Equal(t, corev1.ConditionFalse, tidbcluster.GetTidbClusterReadyCondition(tc.Status).Status)
+	h.createReadinessCluster(tc)
+	b := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	b.Status.CommitTs = "100"
+	b.Status.Phase = v1alpha1.BackupRunning
+	b.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+	b.Status.LogSubCommandStatuses = map[v1alpha1.LogSubCommandType]v1alpha1.LogSubCommandStatus{
+		v1alpha1.LogStartCommand: {Command: v1alpha1.LogStartCommand, Phase: v1alpha1.BackupComplete},
+		v1alpha1.LogPauseCommand: {Command: v1alpha1.LogPauseCommand, Phase: v1alpha1.BackupRunning},
+	}
+	pause := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Namespace: b.Namespace, Name: b.GetBackupJobName(), UID: "pause-job", OwnerReferences: []metav1.OwnerReference{controller.GetBackupOwnerRef(b)}}, Status: batchv1.JobStatus{Active: 1}}
+	b.Spec.LogSubcommand = v1alpha1.LogStopCommand
+	bm := NewBackupManager(h.Deps)
+	h.createReadinessBackup(b)
+	h.createJob(pause)
+	ctx := context.Background()
+	jobs := h.Deps.KubeClientset.BatchV1().Jobs(b.Namespace)
+	err := bm.Sync(b.DeepCopy())
+	require.True(t, controller.IsRequeueError(err), "stop should wait for pause: %v", err)
+	_, err = jobs.Get(ctx, b.GetBackupJobName(), metav1.GetOptions{})
+	require.True(t, errors.IsNotFound(err))
+	current, err := jobs.Get(ctx, pause.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Nil(t, current.DeletionTimestamp)
+	// A late pause completion is still valid while stop is waiting.
+	require.NoError(t, bm.UpdateStatus(b, &v1alpha1.BackupCondition{Command: v1alpha1.LogPauseCommand, Type: v1alpha1.BackupComplete, Status: corev1.ConditionTrue}, nil))
+	require.Equal(t, v1alpha1.BackupPaused, b.Status.Phase)
+	current.Status.Active = 0
+	current.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
+	_, err = jobs.UpdateStatus(ctx, current, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		cached, e := h.Deps.BackupLister.Backups(b.Namespace).Get(b.Name)
+		return e == nil && cached.Status.Phase == v1alpha1.BackupPaused
+	}, 5*time.Second, 10*time.Millisecond)
+	require.NoError(t, bm.Sync(b.DeepCopy()))
+	stop, err := jobs.Get(ctx, b.GetBackupJobName(), metav1.GetOptions{})
+	require.NoError(t, err)
+	require.True(t, metav1.IsControlledBy(stop, b))
+	require.Contains(t, stop.Spec.Template.Spec.Containers[0].Args, "--subcommand=log-stop")
+	_, err = jobs.Get(ctx, pause.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+}
+
+func TestLogCommandJobBoundaries(t *testing.T) {
+	for _, tt := range []struct {
+		name                    string
+		previous, next          v1alpha1.LogSubCommandType
+		terminal                batchv1.JobConditionType
+		foreign, deleting, wait bool
+	}{
+		{name: "pause before stop", previous: v1alpha1.LogPauseCommand, next: v1alpha1.LogStopCommand, wait: true},
+		{name: "resume before pause", previous: v1alpha1.LogResumeCommand, next: v1alpha1.LogPauseCommand, wait: true},
+		{name: "truncate before stop", previous: v1alpha1.LogTruncateCommand, next: v1alpha1.LogStopCommand, wait: true},
+		{name: "start before truncate", previous: v1alpha1.LogStartCommand, next: v1alpha1.LogTruncateCommand, wait: true},
+		{name: "stop before truncate", previous: v1alpha1.LogStopCommand, next: v1alpha1.LogTruncateCommand, wait: true},
+		{name: "deleting", previous: v1alpha1.LogPauseCommand, next: v1alpha1.LogStopCommand, deleting: true, terminal: batchv1.JobComplete, wait: true},
+		{name: "failed", previous: v1alpha1.LogPauseCommand, next: v1alpha1.LogStopCommand, terminal: batchv1.JobFailed},
+		{name: "foreign", previous: v1alpha1.LogPauseCommand, next: v1alpha1.LogStopCommand, foreign: true},
+		{name: "foreign target", previous: v1alpha1.LogStopCommand, next: v1alpha1.LogStopCommand, foreign: true, terminal: batchv1.JobComplete, wait: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHelper(t)
+			t.Cleanup(h.Close)
+			b := newReadinessBackup(newBackupReadinessCluster("clusters"), v1alpha1.BackupModeLog)
+			b.Status.CommitTs = "100"
+			b.Status.Phase = v1alpha1.BackupRunning
+			b.Spec.LogSubcommand = tt.next
+			if tt.next == v1alpha1.LogTruncateCommand {
+				b.Spec.LogSubcommand = v1alpha1.LogStartCommand
+				b.Spec.LogTruncateUntil = "200"
+			}
+			require.Equal(t, tt.next, v1alpha1.ParseLogBackupSubcommand(b))
+			owner := b.DeepCopy()
+			if tt.foreign {
+				owner.UID = "another-backup"
+			}
+			job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Namespace: b.Namespace, Name: fmt.Sprintf("backup-%s-%s", b.Name, tt.previous), OwnerReferences: []metav1.OwnerReference{controller.GetBackupOwnerRef(owner)}}}
+			job.Status.Failed = 1
+			job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionFalse}}
+			if tt.terminal != "" {
+				job.Status.Conditions = []batchv1.JobCondition{{Type: tt.terminal, Status: corev1.ConditionTrue}}
+			}
+			if tt.deleting {
+				now := metav1.Now()
+				job.DeletionTimestamp = &now
+			}
+			h.createJob(job)
+			// Keep the local Job cache empty, as it can be just after a creation.
+			deps := *h.Deps
+			deps.JobLister = batchlisters.NewJobLister(cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{}))
+			bm := &backupManager{deps: &deps}
+			err := bm.waitPreTaskDone(b)
+			if tt.wait {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			_, err = h.Deps.KubeClientset.BatchV1().Jobs(b.Namespace).Get(context.Background(), job.Name, metav1.GetOptions{})
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestLogCommandReuseAndCleanup(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := newBackupReadinessCluster("clusters")
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	h.createReadinessCluster(tc)
+	b := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	b.Status.CommitTs = "100"
+	b.Status.Phase = v1alpha1.BackupRunning
+	b.Spec.LogSubcommand = v1alpha1.LogStartCommand
+	b.Spec.LogTruncateUntil = "300"
+	b.Status.LogSuccessTruncateUntil = "200"
+	b.Status.LogSubCommandStatuses = map[v1alpha1.LogSubCommandType]v1alpha1.LogSubCommandStatus{
+		v1alpha1.LogTruncateCommand: {Command: v1alpha1.LogTruncateCommand, Phase: v1alpha1.BackupComplete, LogTruncatingUntil: "200"},
+	}
+	bm := NewBackupManager(h.Deps)
+	h.createReadinessBackup(b)
+	old := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: b.GetBackupJobName(), Namespace: b.Namespace, UID: "first", OwnerReferences: []metav1.OwnerReference{controller.GetBackupOwnerRef(b)}},
+		Status: batchv1.JobStatus{Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}}}
+	h.createJob(old)
+	jobs := h.Deps.KubeClientset.BatchV1().Jobs(b.Namespace)
+	ctx := context.Background()
+	err := bm.Sync(b.DeepCopy())
+	require.True(t, controller.IsRequeueError(err), "must retry even if the Job deletion event is lost: %v", err)
+	_, err = jobs.Get(ctx, old.Name, metav1.GetOptions{})
+	require.True(t, errors.IsNotFound(err))
+	require.NoError(t, bm.Sync(b.DeepCopy()))
+	next, err := jobs.Get(ctx, old.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Contains(t, next.Spec.Template.Spec.Containers[0].Args, "--truncate-until=300")
+}
+
+func TestLogCommandStopIsTerminal(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := newBackupReadinessCluster("clusters")
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	h.createReadinessCluster(tc)
+	b := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	b.Status.CommitTs = "100"
+	b.Status.Phase = v1alpha1.BackupStopped
+	b.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+	bm := NewBackupManager(h.Deps)
+	h.createReadinessBackup(b)
+	require.NoError(t, bm.Sync(b.DeepCopy()))
+	list, err := h.Deps.KubeClientset.BatchV1().Jobs(b.Namespace).List(context.Background(), metav1.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, list.Items, 0)
+}
+
+func TestLogCommandDeleteWhilePausing(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := newBackupReadinessCluster("clusters")
+	require.NoError(t, tidbclustercontroller.NewTidbClusterConditionUpdater().Update(tc))
+	h.createReadinessCluster(tc)
+	b := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	b.Status.CommitTs = "100"
+	b.Status.Phase = v1alpha1.BackupRunning
+	b.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+	b.Spec.CleanPolicy = v1alpha1.CleanPolicyTypeRetain
+	now := metav1.Now()
+	b.DeletionTimestamp = &now
+	h.createReadinessBackup(b)
+	h.createJob(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Namespace: b.Namespace, Name: b.GetBackupJobName(), UID: "pending", OwnerReferences: []metav1.OwnerReference{controller.GetBackupOwnerRef(b)}}})
+	cleaner := NewBackupCleaner(h.Deps, controller.NewRealBackupConditionUpdater(h.Deps.Clientset, h.Deps.BackupLister, h.Deps.Recorder))
+	jobs := h.Deps.KubeClientset.BatchV1().Jobs(b.Namespace)
+	ctx := context.Background()
+	require.True(t, controller.IsRequeueError(cleaner.Clean(b)))
+	_, err := jobs.Get(ctx, b.GetStopLogBackupJobName(), metav1.GetOptions{})
+	require.True(t, errors.IsNotFound(err))
+	_, err = jobs.Get(ctx, b.GetBackupJobName(), metav1.GetOptions{})
+	require.True(t, errors.IsNotFound(err))
+	require.True(t, controller.IsRequeueError(cleaner.Clean(b)))
+	_, err = jobs.Get(ctx, b.GetStopLogBackupJobName(), metav1.GetOptions{})
+	require.NoError(t, err)
+}
+
+func TestLogCommandKeepsScheduledCutoff(t *testing.T) {
+	h := newHelper(t)
+	t.Cleanup(h.Close)
+	tc := newBackupReadinessCluster("clusters")
+	b := newReadinessBackup(tc, v1alpha1.BackupModeLog)
+	b.Status.CommitTs = "100"
+	b.Status.Phase = v1alpha1.BackupRunning
+	b.Spec.LogSubcommand = v1alpha1.LogStartCommand
+	b.Spec.LogTruncateUntil = "200"
+	bm := NewBackupManager(h.Deps).(*backupManager)
+	job, update, _, err := bm.makeBackupJob(b, tc)
+	require.NoError(t, err)
+	require.Contains(t, job.Spec.Template.Spec.Containers[0].Args, "--truncate-until=200")
+	latest := b.DeepCopy()
+	latest.Spec.LogTruncateUntil = "300"
+	h.createReadinessBackup(latest)
+	require.NoError(t, bm.UpdateStatus(b, &v1alpha1.BackupCondition{Command: v1alpha1.LogTruncateCommand, Type: v1alpha1.BackupScheduled, Status: corev1.ConditionTrue}, update))
+	require.Equal(t, "300", b.Spec.LogTruncateUntil)
+	require.Equal(t, "200", b.Status.LogSubCommandStatuses[v1alpha1.LogTruncateCommand].LogTruncatingUntil)
 }

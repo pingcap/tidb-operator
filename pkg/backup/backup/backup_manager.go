@@ -34,6 +34,7 @@ import (
 	"github.com/pingcap/tidb-operator/pkg/util/tidbcluster"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -95,7 +96,6 @@ func (bm *backupManager) syncBackupJob(backup *v1alpha1.Backup) error {
 	name := backup.GetName()
 	backupJobName := backup.GetBackupJobName()
 	logBackupSubcommand := v1alpha1.ParseLogBackupSubcommand(backup)
-	var err error
 
 	if backup.Spec.Mode == v1alpha1.BackupModeVolumeSnapshot {
 		if v1alpha1.IsBackupFailed(backup) || v1alpha1.IsVolumeBackupFailed(backup) {
@@ -116,20 +116,24 @@ func (bm *backupManager) syncBackupJob(backup *v1alpha1.Backup) error {
 		}
 	}
 
-	// validate backup
-	if err = bm.validateBackup(backup); err != nil {
+	backupUID := backup.UID
+	tc, err := bm.validateBackup(backup)
+	if err != nil {
 		klog.Errorf("backup %s/%s validate error %v.", ns, name, err)
 		return err
 	}
 
-	if err = bm.checkVolumeBackupSnapshotsCreated(backup); err != nil {
+	if err := bm.checkVolumeBackupSnapshotsCreated(backup); err != nil {
 		klog.Errorf("backup %s/%s check snapshots created error %v.", ns, name, err)
 		return err
 	}
 
-	// canSkip backup
-	canSkip := false
-	if canSkip, err = bm.skipBackupSync(backup); err != nil {
+	if backup.UID != backupUID || !matchesResolvedTidbCluster(backup, tc) {
+		return controller.RequeueErrorf("backup %s/%s target changed during sync, will retry", ns, name)
+	}
+
+	canSkip, err := bm.skipBackupSync(backup)
+	if err != nil {
 		klog.Errorf("backup %s/%s skip error %v.", ns, name, err)
 		return err
 	}
@@ -142,8 +146,12 @@ func (bm *backupManager) syncBackupJob(backup *v1alpha1.Backup) error {
 		return nil
 	}
 
+	if err := bm.checkTidbClusterInitializedForBackup(backup, tc); err != nil {
+		return err
+	}
+
 	// wait pre task done
-	if err = bm.waitPreTaskDone(backup); err != nil {
+	if err := bm.waitPreTaskDone(backup); err != nil {
 		klog.Errorf("backup %s/%s wait pre task done error %v.", ns, name, err)
 		return err
 	}
@@ -157,11 +165,8 @@ func (bm *backupManager) syncBackupJob(backup *v1alpha1.Backup) error {
 		return nil
 	}
 
-	// make backup job
-	var job *batchv1.Job
-	var reason string
-	var updateStatus *controller.BackupUpdateStatus
-	if job, updateStatus, reason, err = bm.makeBackupJob(backup); err != nil {
+	job, updateStatus, reason, err := bm.makeBackupJob(backup, tc)
+	if err != nil {
 		klog.Errorf("backup %s/%s create job %s failed, reason is %s, error %v.", ns, name, backupJobName, reason, err)
 		return err
 	}
@@ -193,11 +198,55 @@ func isTidbClusterReady(tc *v1alpha1.TidbCluster) bool {
 	return condition != nil && condition.Status == corev1.ConditionTrue
 }
 
-// validateBackup validates backup and returns error if backup is invalid
-func (bm *backupManager) validateBackup(backup *v1alpha1.Backup) error {
+func isTidbClusterInitializedForBackup(tc *v1alpha1.TidbCluster) bool {
+	if cond := tidbcluster.GetTidbClusterInitializedCondition(tc.Status); cond != nil {
+		return cond.Status == corev1.ConditionTrue
+	}
+	return isTidbClusterReady(tc)
+}
+
+func matchesResolvedTidbCluster(backup *v1alpha1.Backup, tc *v1alpha1.TidbCluster) bool {
+	if backup.Spec.BR == nil {
+		return tc == nil
+	}
+	ns := backup.Spec.BR.ClusterNamespace
+	if ns == "" {
+		ns = backup.Namespace
+	}
+	return tc != nil && tc.Namespace == ns && tc.Name == backup.Spec.BR.Cluster
+}
+
+func (bm *backupManager) checkTidbClusterInitializedForBackup(backup *v1alpha1.Backup, tc *v1alpha1.TidbCluster) error {
+	if backup.Spec.BR == nil {
+		return nil
+	}
+	switch backup.Spec.Mode {
+	case v1alpha1.BackupModeVolumeSnapshot:
+		return nil
+	case v1alpha1.BackupModeLog:
+		command := v1alpha1.ParseLogBackupSubcommand(backup)
+		if command != v1alpha1.LogStartCommand && command != v1alpha1.LogResumeCommand {
+			return nil
+		}
+	}
+
+	if isTidbClusterInitializedForBackup(tc) {
+		return nil
+	}
+	if bm.deps.Recorder != nil {
+		bm.deps.Recorder.Eventf(backup, corev1.EventTypeNormal, "BackupWaitingForCluster",
+			"Waiting for TidbCluster %s/%s to be initialized", tc.Namespace, tc.Name)
+	}
+	return controller.RequeueErrorf("backup %s/%s: waiting for TidbCluster %s/%s to be initialized",
+		backup.Namespace, backup.Name, tc.Namespace, tc.Name)
+}
+
+// validateBackup validates the spec and returns the target cluster for BR backups.
+func (bm *backupManager) validateBackup(backup *v1alpha1.Backup) (*v1alpha1.TidbCluster, error) {
 	ns := backup.GetNamespace()
 	name := backup.GetName()
 	var err error
+	var tc *v1alpha1.TidbCluster
 	logBackupSubcommand := v1alpha1.ParseLogBackupSubcommand(backup)
 	if backup.Spec.BR == nil {
 		err = backuputil.ValidateBackup(backup, "", nil)
@@ -211,7 +260,7 @@ func (bm *backupManager) validateBackup(backup *v1alpha1.Backup) error {
 				Reason:  err.Error(),
 				Message: err.Error(),
 			}, nil)
-			return err
+			return nil, err
 		}
 
 		backupNamespace := backup.GetNamespace()
@@ -219,7 +268,6 @@ func (bm *backupManager) validateBackup(backup *v1alpha1.Backup) error {
 			backupNamespace = backup.Spec.BR.ClusterNamespace
 		}
 
-		var tc *v1alpha1.TidbCluster
 		tc, err = bm.deps.TiDBClusterLister.TidbClusters(backupNamespace).Get(backup.Spec.BR.Cluster)
 		if err != nil {
 			reason := fmt.Sprintf("failed to fetch tidbcluster %s/%s", backupNamespace, backup.Spec.BR.Cluster)
@@ -230,13 +278,7 @@ func (bm *backupManager) validateBackup(backup *v1alpha1.Backup) error {
 				Reason:  reason,
 				Message: err.Error(),
 			}, nil)
-			return err
-		}
-
-		// Check if TidbCluster is ready before proceeding with backup
-		if backup.Spec.Mode != v1alpha1.BackupModeVolumeSnapshot && !isTidbClusterReady(tc) {
-			return controller.RequeueErrorf("backup %s/%s: waiting for TidbCluster %s/%s to be ready",
-				ns, name, backupNamespace, backup.Spec.BR.Cluster)
+			return nil, err
 		}
 
 		tikvImage := tc.TiKVImage()
@@ -252,9 +294,9 @@ func (bm *backupManager) validateBackup(backup *v1alpha1.Backup) error {
 			Message: err.Error(),
 		}, nil)
 
-		return controller.IgnoreErrorf("invalid backup spec %s/%s cause %s", ns, name, err.Error())
+		return nil, controller.IgnoreErrorf("invalid backup spec %s/%s cause %s", ns, name, err.Error())
 	}
-	return nil
+	return tc, nil
 }
 
 // checkVolumeBackupInitializeJobRunning check if volume backup initialized job is running during volume backup
@@ -403,6 +445,10 @@ func (bm *backupManager) skipBackupSync(backup *v1alpha1.Backup) (bool, error) {
 			// The log backup command needs to be executed, don't skip
 			return false, nil
 		}
+		// A stopped stream can still truncate retained logs, but has no tracker.
+		if v1alpha1.IsLogBackupAlreadyStop(backup) {
+			return true, nil
+		}
 		// The log backup command can be skipped, but we still need to sync kernel status
 		return bm.backupTracker.SyncLogBackupState(backup)
 	case v1alpha1.BackupModeVolumeSnapshot:
@@ -427,7 +473,10 @@ func (bm *backupManager) waitPreTaskDone(backup *v1alpha1.Backup) error {
 		return controller.RequeueErrorf("log backup %s/%s command %s should wait log backup start complete", ns, name, logBackupSubcommand)
 	}
 
-	// log backup should wait old job done
+	if backup.Spec.Mode == v1alpha1.BackupModeLog {
+		return bm.waitLogBackupJobs(backup, backupJobName)
+	}
+
 	oldJob, err := bm.deps.JobLister.Jobs(ns).Get(backupJobName)
 	if oldJob != nil {
 		return waitOldBackupJobDone(ns, name, backupJobName, bm, backup, oldJob)
@@ -439,7 +488,7 @@ func (bm *backupManager) waitPreTaskDone(backup *v1alpha1.Backup) error {
 	return nil
 }
 
-func (bm *backupManager) makeBackupJob(backup *v1alpha1.Backup) (*batchv1.Job, *controller.BackupUpdateStatus, string, error) {
+func (bm *backupManager) makeBackupJob(backup *v1alpha1.Backup, tc *v1alpha1.TidbCluster) (*batchv1.Job, *controller.BackupUpdateStatus, string, error) {
 	var (
 		job          *batchv1.Job
 		updateStatus *controller.BackupUpdateStatus
@@ -462,7 +511,7 @@ func (bm *backupManager) makeBackupJob(backup *v1alpha1.Backup) (*batchv1.Job, *
 	} else {
 		logBackupSubcommand := v1alpha1.ParseLogBackupSubcommand(backup)
 		// not found backup job, so we need to create it
-		job, reason, err = bm.makeBRBackupJob(backup)
+		job, reason, err = bm.makeBRBackupJob(backup, tc)
 		if err != nil {
 			// don't retry on dup metadata file existing error
 			if reason == "FileExistedInExternalStorage" {
@@ -502,7 +551,7 @@ func (bm *backupManager) makeBackupJob(backup *v1alpha1.Backup) (*batchv1.Job, *
 			}
 		case v1alpha1.LogTruncateCommand:
 			updateStatus = &controller.BackupUpdateStatus{
-				LogTruncatingUntil: &backup.Spec.LogTruncateUntil,
+				LogTruncatingUntil: pointer.StringPtr(backup.Spec.LogTruncateUntil),
 			}
 		}
 	}
@@ -675,24 +724,15 @@ func (bm *backupManager) makeExportJob(backup *v1alpha1.Backup) (*batchv1.Job, s
 	return job, "", nil
 }
 
-// makeBRBackupJob requires that backup.Spec.BR != nil
-func (bm *backupManager) makeBRBackupJob(backup *v1alpha1.Backup) (*batchv1.Job, string, error) {
+// makeBRBackupJob uses the cluster resolved by validateBackup.
+func (bm *backupManager) makeBRBackupJob(backup *v1alpha1.Backup, tc *v1alpha1.TidbCluster) (*batchv1.Job, string, error) {
 	ns := backup.GetNamespace()
 	name := backup.GetName()
 	jobName := backup.GetBackupJobName()
-	backupNamespace := ns
-	if backup.Spec.BR.ClusterNamespace != "" {
-		backupNamespace = backup.Spec.BR.ClusterNamespace
-	}
-
-	tc, err := bm.deps.TiDBClusterLister.TidbClusters(backupNamespace).Get(backup.Spec.BR.Cluster)
-	if err != nil {
-		return nil, fmt.Sprintf("failed to fetch tidbcluster %s/%s", backupNamespace, backup.Spec.BR.Cluster), err
-	}
-
 	var (
 		envVars []corev1.EnvVar
 		reason  string
+		err     error
 	)
 	if backup.Spec.From != nil {
 		envVars, reason, err = backuputil.GenerateTidbPasswordEnv(ns, name, backup.Spec.From.SecretName, backup.Spec.UseKMS, bm.deps.SecretLister)
@@ -1133,18 +1173,22 @@ func (bm *backupManager) skipLogBackupSync(backup *v1alpha1.Backup) (bool, error
 	}
 
 	command := v1alpha1.ParseLogBackupSubcommand(backup)
-	if command != v1alpha1.LogTruncateCommand && v1alpha1.IsLogSubcommandAlreadySync(backup, command) {
+	if command != v1alpha1.LogTruncateCommand && (v1alpha1.IsLogBackupAlreadyStop(backup) || v1alpha1.IsLogSubcommandAlreadySync(backup, command)) {
 		return true, nil
 	}
 
 	// Handle the special case for LogTruncateCommand
 	var err error
 	if command == v1alpha1.LogTruncateCommand && v1alpha1.IsLogBackupAlreadyTruncate(backup) {
-		// If skipping truncate, update status
+		// Record a skipped cutoff only once. Changing the timestamps on every
+		// reconcile would enqueue the same request again.
+		if v1alpha1.IsBackupComplete(backup) {
+			return true, nil
+		}
 		updateStatus := &controller.BackupUpdateStatus{
 			TimeStarted:        &metav1.Time{Time: time.Now()},
 			TimeCompleted:      &metav1.Time{Time: time.Now()},
-			LogTruncatingUntil: &backup.Spec.LogTruncateUntil,
+			LogTruncatingUntil: pointer.StringPtr(backup.Spec.LogTruncateUntil),
 		}
 		err = bm.statusUpdater.Update(backup, &v1alpha1.BackupCondition{
 			Command: v1alpha1.LogTruncateCommand,
@@ -1283,19 +1327,49 @@ func shouldLogBackupCommandRequeue(backup *v1alpha1.Backup) bool {
 	return false
 }
 
+// Commands have distinct Job names. Check the API directly because a spec change
+// can reach the Backup informer before the previous Job reaches the Job informer.
+func (bm *backupManager) waitLogBackupJobs(backup *v1alpha1.Backup, target string) error {
+	jobs := bm.deps.KubeClientset.BatchV1().Jobs(backup.Namespace)
+	var previous *batchv1.Job
+	for _, name := range backup.GetAllLogBackupJobName() {
+		job, err := jobs.Get(context.TODO(), name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("get log backup job %s/%s: %w", backup.Namespace, name, err)
+		}
+		if !metav1.IsControlledBy(job, backup) {
+			if name == target {
+				return fmt.Errorf("job %s/%s is not controlled by backup %s", backup.Namespace, name, backup.Name)
+			}
+			continue
+		}
+		// Job completion alone does not enqueue the Backup.
+		if job.DeletionTimestamp != nil || !isJobDoneOrFailed(job) {
+			return controller.RequeueErrorf("backup %s/%s is waiting for job %s", backup.Namespace, backup.Name, name)
+		}
+		if name == target {
+			previous = job
+		}
+	}
+	if previous != nil {
+		// Only a repeat of the same command needs to reuse a Job name.
+		if err := bm.deps.JobControl.DeleteJob(backup, previous); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("delete log backup job %s/%s: %w", backup.Namespace, target, err)
+		}
+		return controller.RequeueErrorf("backup %s/%s is waiting to reuse job %s", backup.Namespace, backup.Name, target)
+	}
+	return nil
+}
+
 // waitOldBackupJobDone wait old backup job done
 func waitOldBackupJobDone(ns, name, backupJobName string, bm *backupManager, backup *v1alpha1.Backup, oldJob *batchv1.Job) error {
 	if oldJob.DeletionTimestamp != nil {
 		return controller.RequeueErrorf("backup %s/%s job %s is being deleted", ns, name, backupJobName)
 	}
-	finished := false
-	for _, c := range oldJob.Status.Conditions {
-		if (c.Type == batchv1.JobComplete || c.Type == batchv1.JobFailed) && c.Status == corev1.ConditionTrue {
-			finished = true
-			break
-		}
-	}
-	if finished {
+	if isJobDoneOrFailed(oldJob) {
 		// when teardown volume snapshot backup, just wait execution job done, don't need to delete the execution job
 		if backup.Spec.Mode == v1alpha1.BackupModeVolumeSnapshot &&
 			backup.Spec.FederalVolumeBackupPhase == v1alpha1.FederalVolumeBackupTeardown {

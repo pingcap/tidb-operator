@@ -14,18 +14,28 @@
 package backup
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/pingcap/tidb-operator/pkg/apis/pingcap/v1alpha1"
+	"github.com/pingcap/tidb-operator/pkg/client/clientset/versioned/fake"
+	listers "github.com/pingcap/tidb-operator/pkg/client/listers/pingcap/v1alpha1"
 	"github.com/pingcap/tidb-operator/pkg/controller"
 	"github.com/pingcap/tidb-operator/pkg/pdapi"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clienttesting "k8s.io/client-go/testing"
+	"k8s.io/client-go/tools/cache"
 )
 
 func TestQueryAllLogBackupKeys(t *testing.T) {
@@ -1025,12 +1035,14 @@ func TestParsePauseReason(t *testing.T) {
 }
 
 type mockPDEtcdClient struct {
+	getCalls    int32
 	getResponse map[string][]*pdapi.KeyValue
 	getErrors   map[string]error
 	getError    error
 }
 
 func (m *mockPDEtcdClient) Get(key string, recursive bool) ([]*pdapi.KeyValue, error) {
+	atomic.AddInt32(&m.getCalls, 1)
 	if err, exists := m.getErrors[key]; exists {
 		return nil, err
 	}
@@ -1455,4 +1467,439 @@ func TestDoubleCheckCommandChangeReset(t *testing.T) {
 	if dep.inconsistencyDetected {
 		t.Error("Expected inconsistencyDetected to be false after correction")
 	}
+}
+
+func TestLogBackupTrackerKeyQueryFailures(t *testing.T) {
+	const (
+		infoKey       = "/tidb/br-stream/info/log-backup"
+		pauseKey      = "/tidb/br-stream/pause/log-backup"
+		checkpointKey = "/tidb/br-stream/checkpoint/log-backup"
+		errorKey      = "/tidb/br-stream/last-error/log-backup"
+	)
+	infoErr := errors.New("info query unavailable")
+	pauseErr := errors.New("pause query unavailable")
+	newTracker := func(command v1alpha1.LogSubCommandType, client *mockPDEtcdClient) (*backupTracker, *v1alpha1.Backup, *trackDepends) {
+		backup := &v1alpha1.Backup{
+			ObjectMeta: metav1.ObjectMeta{Name: "log-backup", Namespace: "ns"},
+			Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, LogSubcommand: command},
+		}
+		dep := &trackDepends{etcdClient: client}
+		tracker := &backupTracker{
+			deps:       &controller.Dependencies{},
+			logBackups: map[string]*trackDepends{genLogBackupKey(backup.Namespace, backup.Name): dep},
+		}
+		return tracker, backup, dep
+	}
+
+	for _, tc := range []struct {
+		name      string
+		keyErrors map[string]error
+	}{
+		{name: "info error", keyErrors: map[string]error{infoKey: infoErr}},
+		{name: "info error takes precedence", keyErrors: map[string]error{infoKey: infoErr, pauseKey: pauseErr}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &mockPDEtcdClient{getErrors: tc.keyErrors}
+			tracker, backup, _ := newTracker(v1alpha1.LogStartCommand, client)
+			tracker.statusUpdater = &mockStatusUpdater{updateFunc: func(*v1alpha1.Backup, *v1alpha1.BackupCondition, *controller.BackupUpdateStatus) error {
+				t.Fatal("query failure wrote backup status")
+				return nil
+			}}
+
+			state, err := tracker.queryAllLogBackupKeys(client, backup.Name)
+			require.Nil(t, state)
+			require.ErrorContains(t, err, infoErr.Error())
+			require.ErrorContains(t, err, "query log backup info key failed")
+			require.False(t, errors.Is(err, errLogBackupPauseKeyQueryFailed))
+
+			skip, err := tracker.SyncLogBackupState(backup)
+			require.False(t, skip)
+			require.ErrorContains(t, err, infoErr.Error())
+		})
+	}
+
+	for _, command := range []v1alpha1.LogSubCommandType{v1alpha1.LogStopCommand, v1alpha1.LogStartCommand} {
+		t.Run("missing info/"+string(command), func(t *testing.T) {
+			client := &mockPDEtcdClient{getErrors: map[string]error{pauseKey: pauseErr}}
+			tracker, backup, _ := newTracker(command, client)
+			var conditions []*v1alpha1.BackupCondition
+			tracker.statusUpdater = &mockStatusUpdater{updateFunc: func(_ *v1alpha1.Backup, cond *v1alpha1.BackupCondition, _ *controller.BackupUpdateStatus) error {
+				conditions = append(conditions, cond)
+				return nil
+			}}
+
+			skip, err := tracker.SyncLogBackupState(backup)
+			if command == v1alpha1.LogStopCommand {
+				require.NoError(t, err)
+				require.True(t, skip)
+				require.Empty(t, conditions)
+				return
+			}
+			require.ErrorContains(t, err, "log backup key not found")
+			require.False(t, skip)
+			require.Len(t, conditions, 1)
+			require.Equal(t, v1alpha1.BackupFailed, conditions[0].Type)
+			require.Equal(t, corev1.ConditionTrue, conditions[0].Status)
+			require.Equal(t, "LogBackupTaskNotFound", conditions[0].Reason)
+		})
+	}
+
+	t.Run("pause error preserves checkpoint and double check", func(t *testing.T) {
+		client := &mockPDEtcdClient{
+			getResponse: map[string][]*pdapi.KeyValue{
+				infoKey:       {{Key: infoKey, Value: []byte("task")}},
+				checkpointKey: {{Key: checkpointKey, Value: encodeUint64(200)}},
+				errorKey:      {{Key: errorKey, Value: []byte("previous error")}},
+			},
+		}
+		tracker, backup, dep := newTracker(v1alpha1.LogPauseCommand, client)
+		backup.Status.Phase = v1alpha1.BackupPaused
+		var conditions []*v1alpha1.BackupCondition
+		var checkpoints []string
+		tracker.statusUpdater = &mockStatusUpdater{updateFunc: func(_ *v1alpha1.Backup, cond *v1alpha1.BackupCondition, status *controller.BackupUpdateStatus) error {
+			if cond != nil {
+				conditions = append(conditions, cond)
+			}
+			if status != nil && status.LogCheckpointTs != nil {
+				checkpoints = append(checkpoints, *status.LogCheckpointTs)
+			}
+			return nil
+		}}
+
+		skip, err := tracker.SyncLogBackupState(backup)
+		require.NoError(t, err)
+		require.True(t, skip)
+		require.True(t, dep.inconsistencyDetected)
+		require.Equal(t, v1alpha1.LogPauseCommand, dep.lastCommand)
+		require.Empty(t, conditions)
+
+		client.getErrors = map[string]error{pauseKey: pauseErr}
+		state, err := tracker.queryAllLogBackupKeys(client, backup.Name)
+		require.NoError(t, err)
+		require.ErrorIs(t, state.QueryError, errLogBackupPauseKeyQueryFailed)
+		require.ErrorContains(t, state.QueryError, pauseErr.Error())
+		require.True(t, state.InfoExists)
+		require.Equal(t, uint64(200), state.CheckpointTS)
+		require.Equal(t, "previous error", state.LastError)
+		require.Empty(t, state.KernelState)
+
+		skip, err = tracker.SyncLogBackupState(backup)
+		require.NoError(t, err)
+		require.True(t, skip)
+		require.True(t, dep.inconsistencyDetected)
+		require.Empty(t, conditions)
+
+		// A default Running state could incorrectly clear a pending Start double check.
+		dep.lastCommand = v1alpha1.LogStartCommand
+		tracker.doRefreshLogBackupState(backup, dep)
+		require.True(t, dep.inconsistencyDetected)
+		require.Equal(t, []string{"200"}, checkpoints)
+		require.Empty(t, conditions)
+
+		dep.lastCommand = v1alpha1.LogPauseCommand
+		client.getErrors = nil
+		skip, err = tracker.SyncLogBackupState(backup)
+		require.NoError(t, err)
+		require.True(t, skip)
+		require.False(t, dep.inconsistencyDetected)
+		require.Len(t, conditions, 1)
+		require.Equal(t, v1alpha1.BackupComplete, conditions[0].Type)
+		require.Equal(t, corev1.ConditionTrue, conditions[0].Status)
+		require.Equal(t, v1alpha1.LogResumeCommand, conditions[0].Command)
+		require.Equal(t, "LogBackupKernelSync", conditions[0].Reason)
+	})
+
+	t.Run("cached pause error hits TTL and recovers", func(t *testing.T) {
+		client := &mockPDEtcdClient{
+			getResponse: map[string][]*pdapi.KeyValue{
+				infoKey:       {{Key: infoKey, Value: []byte("task")}},
+				checkpointKey: {{Key: checkpointKey, Value: encodeUint64(300)}},
+			},
+			getErrors: map[string]error{pauseKey: pauseErr},
+		}
+		tracker, backup, dep := newTracker(v1alpha1.LogStartCommand, client)
+		backup.Status.Phase = v1alpha1.BackupRunning
+		original := backup.DeepCopy()
+		var conditions []*v1alpha1.BackupCondition
+		var checkpoints []string
+		tracker.statusUpdater = &mockStatusUpdater{updateFunc: func(target *v1alpha1.Backup, cond *v1alpha1.BackupCondition, status *controller.BackupUpdateStatus) error {
+			// Simulate real BackupConditionUpdater mutating the passed Backup pointer.
+			target.Status.LogCheckpointTs = "mutated"
+			if cond != nil {
+				conditions = append(conditions, cond)
+			}
+			if status != nil && status.LogCheckpointTs != nil {
+				checkpoints = append(checkpoints, *status.LogCheckpointTs)
+			}
+			return nil
+		}}
+
+		tracker.doRefreshLogBackupState(backup, dep)
+		require.Equal(t, original, backup)
+		require.Equal(t, []string{"300"}, checkpoints)
+		require.False(t, dep.inconsistencyDetected)
+		callsAfterRefresh := atomic.LoadInt32(&client.getCalls)
+		require.Equal(t, int32(4), callsAfterRefresh)
+
+		// Within cache TTL, SyncLogBackupState should reuse cached pause error without new etcd queries.
+		skip, err := tracker.SyncLogBackupState(backup)
+		require.NoError(t, err)
+		require.True(t, skip)
+		require.Equal(t, callsAfterRefresh, atomic.LoadInt32(&client.getCalls))
+		require.Empty(t, conditions)
+		require.False(t, dep.inconsistencyDetected)
+
+		// Expire cache and clear pause error; next sync refreshes and succeeds cleanly.
+		dep.lastRefresh = time.Now().Add(-2 * time.Minute)
+		client.getErrors = nil
+		skip, err = tracker.SyncLogBackupState(backup)
+		require.NoError(t, err)
+		require.True(t, skip)
+		require.Greater(t, atomic.LoadInt32(&client.getCalls), callsAfterRefresh)
+		require.NoError(t, dep.state.QueryError)
+		require.Equal(t, LogBackupKernelRunning, dep.state.KernelState)
+		require.Empty(t, conditions)
+		require.False(t, dep.inconsistencyDetected)
+	})
+}
+
+func TestQueryFailureReportKeepsCachedBackup(t *testing.T) {
+	original := &v1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Name: "stream", Namespace: "default"},
+		Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, LogSubcommand: v1alpha1.LogStartCommand},
+		Status:     v1alpha1.BackupStatus{Phase: v1alpha1.BackupRunning},
+	}
+	// Keep the lister independent from the API until a watch event arrives.
+	indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+	require.NoError(t, indexer.Add(original.DeepCopy()))
+	lister := listers.NewBackupLister(indexer)
+	cached, err := lister.Backups(original.Namespace).Get(original.Name)
+	require.NoError(t, err)
+
+	client := fake.NewSimpleClientset(original.DeepCopy())
+	rejectWrites := true
+	attempts := 0
+	client.PrependReactor("update", "backups", func(clienttesting.Action) (bool, runtime.Object, error) {
+		attempts++
+		if rejectWrites {
+			return true, nil, errors.New("update rejected")
+		}
+		return false, nil, nil
+	})
+	tracker := &backupTracker{statusUpdater: controller.NewRealBackupConditionUpdater(client, lister, nil)}
+	dep := &trackDepends{
+		etcdClient:                 &mockPDEtcdClient{getError: errors.New("etcd unavailable")},
+		stateQueryFailureStartTime: time.Now().Add(-getLogBackupStateQueryFailureGracePeriod(original) - time.Minute),
+	}
+
+	tracker.doRefreshLogBackupState(cached, dep)
+	require.Equal(t, original, cached)
+	require.Greater(t, attempts, 1)
+	require.False(t, dep.stateQueryFailureReported)
+
+	rejectWrites = false
+	tracker.doRefreshLogBackupState(cached, dep)
+	require.Equal(t, original, cached)
+	require.True(t, dep.stateQueryFailureReported)
+	stored, err := client.PingcapV1alpha1().Backups(original.Namespace).Get(context.Background(), original.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, v1alpha1.BackupFailed, stored.Status.Phase)
+}
+
+func TestQueryFailureReportRechecksBackupOnRetry(t *testing.T) {
+	for _, name := range []string{"stopped", "stop-completed", "pause-completed", "command-changed", "truncate-changed", "replaced", "deleting", "start-failed", "still-paused", "still-running"} {
+		t.Run(name, func(t *testing.T) {
+			observed := &v1alpha1.Backup{
+				ObjectMeta: metav1.ObjectMeta{Name: "stream", Namespace: "ns", UID: "original", ResourceVersion: "1"},
+				Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, LogSubcommand: v1alpha1.LogStartCommand},
+				Status: v1alpha1.BackupStatus{
+					Phase: v1alpha1.BackupRunning, CommitTs: "123",
+					LogSubCommandStatuses: map[v1alpha1.LogSubCommandType]v1alpha1.LogSubCommandStatus{
+						v1alpha1.LogStartCommand: {Phase: v1alpha1.BackupComplete},
+					},
+				},
+			}
+			switch name {
+			case "start-failed":
+				observed.Status.CommitTs = ""
+				observed.Status.LogSubCommandStatuses[v1alpha1.LogStartCommand] = v1alpha1.LogSubCommandStatus{Phase: v1alpha1.BackupRunning}
+			case "still-paused":
+				observed.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+				observed.Status.Phase = v1alpha1.BackupPaused
+				observed.Status.LogSubCommandStatuses[v1alpha1.LogPauseCommand] = v1alpha1.LogSubCommandStatus{Phase: v1alpha1.BackupComplete}
+			case "stop-completed":
+				observed.Spec.LogSubcommand = v1alpha1.LogStopCommand
+			case "pause-completed":
+				observed.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+			case "truncate-changed":
+				observed.Spec.LogTruncateUntil = "456"
+			}
+			latest := observed.DeepCopy()
+			latest.ResourceVersion = "2"
+			switch name {
+			case "start-failed":
+				// Cleanup relies on BR's reason to avoid stopping another stream.
+				failure := v1alpha1.BackupCondition{Type: v1alpha1.BackupFailed, Status: corev1.ConditionTrue, Reason: "LogBackupTaskAlreadyExists"}
+				latest.Status.Phase = v1alpha1.BackupFailed
+				latest.Status.Conditions = []v1alpha1.BackupCondition{failure}
+				latest.Status.LogSubCommandStatuses[v1alpha1.LogStartCommand] = v1alpha1.LogSubCommandStatus{
+					Phase: v1alpha1.BackupFailed, Conditions: []v1alpha1.BackupCondition{failure},
+				}
+			case "stopped", "stop-completed":
+				latest.Spec.LogSubcommand = v1alpha1.LogStopCommand
+				latest.Status.Phase = v1alpha1.BackupStopped
+				latest.Status.Conditions = []v1alpha1.BackupCondition{{Type: v1alpha1.BackupStopped, Status: corev1.ConditionTrue}}
+				latest.Status.LogSubCommandStatuses[v1alpha1.LogStopCommand] = v1alpha1.LogSubCommandStatus{Phase: v1alpha1.BackupComplete}
+			case "pause-completed":
+				latest.Status.Phase = v1alpha1.BackupPaused
+				latest.Status.LogSubCommandStatuses[v1alpha1.LogPauseCommand] = v1alpha1.LogSubCommandStatus{Phase: v1alpha1.BackupComplete}
+			case "truncate-changed":
+				latest.Spec.LogTruncateUntil = "789"
+			case "command-changed":
+				latest.Spec.LogSubcommand = v1alpha1.LogPauseCommand
+			case "replaced":
+				latest.UID = "replacement"
+			case "deleting":
+				now := metav1.Now()
+				latest.DeletionTimestamp = &now
+			}
+			indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+			require.NoError(t, indexer.Add(observed))
+			client := fake.NewSimpleClientset(latest.DeepCopy())
+			attempts := 0
+			client.PrependReactor("update", "backups", func(clienttesting.Action) (bool, runtime.Object, error) {
+				attempts++
+				if attempts == 1 {
+					require.NoError(t, indexer.Update(latest))
+					return true, nil, apierrors.NewConflict(v1alpha1.Resource("backups"), observed.Name, errors.New("stale version"))
+				}
+				return false, nil, nil
+			})
+			tracker := &backupTracker{statusUpdater: controller.NewRealBackupConditionUpdater(client, listers.NewBackupLister(indexer), nil)}
+			dep := &trackDepends{stateQueryFailureStartTime: time.Now().Add(-logBackupStateQueryFailureGracePeriod - time.Minute)}
+			tracker.recordLogBackupStateQueryFailure(observed, dep, errors.New("etcd unavailable"))
+			stored, err := client.PingcapV1alpha1().Backups("ns").Get(context.TODO(), observed.Name, metav1.GetOptions{})
+			require.NoError(t, err)
+			if name == "still-paused" {
+				require.Equal(t, 2, attempts)
+				require.Equal(t, v1alpha1.BackupPaused, stored.Status.Phase)
+				require.Equal(t, v1alpha1.BackupFailed, stored.Status.LogSubCommandStatuses[v1alpha1.LogPauseCommand].Phase)
+				require.True(t, dep.stateQueryFailureReported)
+				return
+			}
+			if name == "still-running" {
+				require.Equal(t, 2, attempts)
+				require.Equal(t, v1alpha1.BackupFailed, stored.Status.Phase)
+				require.True(t, dep.stateQueryFailureReported)
+				return
+			}
+			require.Equal(t, latest, stored)
+			require.Equal(t, 1, attempts)
+			require.False(t, dep.stateQueryFailureReported)
+		})
+	}
+}
+
+func TestLateLogCommandAfterStop(t *testing.T) {
+	for _, cmd := range []v1alpha1.LogSubCommandType{v1alpha1.LogPauseCommand, v1alpha1.LogResumeCommand, v1alpha1.LogTruncateCommand} {
+		t.Run(string(cmd), func(t *testing.T) {
+			b := &v1alpha1.Backup{
+				ObjectMeta: metav1.ObjectMeta{Name: "stream", Namespace: "ns", UID: "stream-uid", ResourceVersion: "1"},
+				Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, LogSubcommand: v1alpha1.LogStopCommand, LogTruncateUntil: "200"},
+				Status:     v1alpha1.BackupStatus{Phase: v1alpha1.BackupRunning, CommitTs: "100"},
+			}
+			stopped := b.DeepCopy()
+			stopped.ResourceVersion = "2"
+			stopped.Status.Phase = v1alpha1.BackupStopped
+			stopped.Status.LogSubCommandStatuses = map[v1alpha1.LogSubCommandType]v1alpha1.LogSubCommandStatus{
+				v1alpha1.LogStopCommand: {Command: v1alpha1.LogStopCommand, Phase: v1alpha1.BackupComplete},
+			}
+			indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+			require.NoError(t, indexer.Add(b.DeepCopy()))
+			client := fake.NewSimpleClientset(stopped.DeepCopy())
+			writes := 0
+			client.PrependReactor("update", "backups", func(clienttesting.Action) (bool, runtime.Object, error) {
+				writes++
+				if writes == 1 {
+					require.NoError(t, indexer.Update(stopped))
+					return true, nil, apierrors.NewConflict(v1alpha1.Resource("backups"), b.Name, errors.New("stale version"))
+				}
+				return false, nil, nil
+			})
+			updater := controller.NewRealBackupConditionUpdater(client, listers.NewBackupLister(indexer), nil)
+			status := &controller.BackupUpdateStatus{}
+			if cmd == v1alpha1.LogTruncateCommand {
+				cutoff := b.Spec.LogTruncateUntil
+				status.LogSuccessTruncateUntil = &cutoff
+			}
+			require.NoError(t, updater.Update(b, &v1alpha1.BackupCondition{Command: cmd, Type: v1alpha1.BackupComplete, Status: corev1.ConditionTrue}, status))
+			stored, err := client.PingcapV1alpha1().Backups("ns").Get(context.Background(), b.Name, metav1.GetOptions{})
+			require.NoError(t, err)
+			require.Equal(t, v1alpha1.BackupStopped, stored.Status.Phase)
+			if cmd == v1alpha1.LogTruncateCommand {
+				require.Equal(t, 2, writes)
+				require.Equal(t, "200", stored.Status.LogSuccessTruncateUntil)
+			} else {
+				require.Equal(t, 1, writes)
+				require.Equal(t, stopped.Status, stored.Status)
+			}
+		})
+	}
+}
+
+func TestLateLogCommandDuringDeletion(t *testing.T) {
+	now := metav1.Now()
+	for _, stop := range []v1alpha1.BackupCondition{
+		{Type: v1alpha1.BackupStopped, Status: corev1.ConditionTrue},
+		{Type: v1alpha1.BackupComplete, Command: v1alpha1.LogStopCommand, Status: corev1.ConditionTrue},
+	} {
+		b := &v1alpha1.Backup{ObjectMeta: metav1.ObjectMeta{Name: "stream", Namespace: "ns", UID: "current", DeletionTimestamp: &now},
+			Spec:   v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, CleanPolicy: v1alpha1.CleanPolicyTypeRetain},
+			Status: v1alpha1.BackupStatus{Phase: stop.Type, Conditions: []v1alpha1.BackupCondition{stop}}}
+		indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+		require.NoError(t, indexer.Add(b.DeepCopy()))
+		client := fake.NewSimpleClientset(b.DeepCopy())
+		updater := controller.NewRealBackupConditionUpdater(client, listers.NewBackupLister(indexer), nil)
+		err := updater.Update(b.DeepCopy(), &v1alpha1.BackupCondition{Command: v1alpha1.LogTruncateCommand, Type: v1alpha1.BackupRunning, Status: corev1.ConditionTrue}, nil)
+		require.True(t, controller.IsIgnoreError(err))
+		require.Empty(t, client.Actions())
+	}
+}
+
+func TestLateLogCheckpointAfterReplacement(t *testing.T) {
+	old := &v1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "stream", UID: "old"},
+		Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog},
+	}
+	current := old.DeepCopy()
+	current.UID = "new"
+	indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+	require.NoError(t, indexer.Add(current))
+	client := fake.NewSimpleClientset(current.DeepCopy())
+	updater := controller.NewRealBackupConditionUpdater(client, listers.NewBackupLister(indexer), nil)
+	ts := "200"
+	err := updater.Update(old, nil, &controller.BackupUpdateStatus{LogCheckpointTs: &ts})
+	require.True(t, controller.IsIgnoreError(err))
+	require.Empty(t, client.Actions())
+}
+
+func TestLogCommandAlreadyTruncatedAfterStop(t *testing.T) {
+	b := &v1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "stream", UID: "stream-uid"},
+		Spec:       v1alpha1.BackupSpec{Mode: v1alpha1.BackupModeLog, LogSubcommand: v1alpha1.LogStopCommand, LogTruncateUntil: "200"},
+		Status:     v1alpha1.BackupStatus{Phase: v1alpha1.BackupStopped, CommitTs: "100", LogSuccessTruncateUntil: "300"},
+	}
+	indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+	require.NoError(t, indexer.Add(b.DeepCopy()))
+	client := fake.NewSimpleClientset(b.DeepCopy())
+	bm := &backupManager{backupTracker: &backupTracker{}, statusUpdater: controller.NewRealBackupConditionUpdater(client, listers.NewBackupLister(indexer), nil)}
+	for i := 0; i < 2; i++ {
+		skip, err := bm.skipBackupSync(b)
+		require.NoError(t, err)
+		require.True(t, skip)
+		require.True(t, v1alpha1.IsBackupComplete(b))
+		require.Equal(t, "300", b.Status.LogSuccessTruncateUntil)
+		require.NoError(t, indexer.Update(b.DeepCopy()))
+	}
+	require.Len(t, client.Actions(), 1, "do not rewrite completion on every reconcile")
 }
