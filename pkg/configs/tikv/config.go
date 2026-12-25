@@ -151,7 +151,12 @@ func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg feat
 	return nil
 }
 
-func (c *Config) overlayWorkers(cluster *v1alpha1.Cluster, refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates, ready, zero sets.Set[string]) {
+func (c *Config) overlayWorkers(
+	cluster *v1alpha1.Cluster,
+	refs *v1alpha1.TiKVRemoteWorkers,
+	fg features.Gates,
+	ready, zero sets.Set[string],
+) {
 	groups := ResolveWorkerGroups(refs, fg)
 	available := func(group string) bool {
 		return !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || (ready.Has(group) && !zero.Has(group))

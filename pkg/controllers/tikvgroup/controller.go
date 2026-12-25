@@ -61,7 +61,8 @@ func Setup(mgr manager.Manager, c client.Client, af tracker.AllocateFactory) err
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.TiKVGroup{}).
 		Owns(&v1alpha1.TiKV{}).
-		Watches(&v1alpha1.TiKVWorkerGroup{}, handler.EnqueueRequestsFromMapFunc(r.workerScaleRequests), builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&v1alpha1.TiKVWorkerGroup{}, handler.EnqueueRequestsFromMapFunc(r.workerScaleRequests),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		// Only care about the generation change (i.e. spec update)
 		Watches(&v1alpha1.Cluster{}, r.ClusterEventHandler(), builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		WithOptions(controller.Options{RateLimiter: k8s.RateLimiter}).

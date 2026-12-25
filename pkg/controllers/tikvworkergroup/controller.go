@@ -137,7 +137,8 @@ func (r *Reconciler) workerScaleRequests(ctx context.Context, obj client.Object)
 	var requests []reconcile.Request
 	for _, g := range groups {
 		// An unrelated TiKV becoming synced can unblock any group draining in this cluster.
-		if coreutil.Replicas[scope.TiKVWorkerGroup](g) != 0 || !features.ForObject[scope.TiKVWorkerGroup](g, gates).Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
+		if coreutil.Replicas[scope.TiKVWorkerGroup](g) != 0 ||
+			!features.ForObject[scope.TiKVWorkerGroup](g, gates).Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
 			continue
 		}
 		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(g)})
