@@ -87,6 +87,8 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 			common.TaskInstanceConditionReady(state),
 			common.TaskInstanceConditionRunning(state),
 			task.If(PDIsSynced(state), common.TaskInstanceConditionOffline(state)),
+			// a suspended tikv runs no config
+			tasks.TaskClearRemoteWorkerDrains(state),
 			common.TaskStatusPersister(state, r.Client),
 			tasks.TaskSuspendPod(state, r.Client),
 		),
@@ -96,6 +98,9 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		tasks.TaskOfflineStore(state, r.PDClientManager, r.Client),
 		task.If(tasks.CondNeedsTiKVWorkers(state),
 			common.TaskContextClusterInstanceSlice[scope.TiKVWorker](state.TiKVWorker(), r.Client),
+		),
+		task.If(tasks.CondNeedsTiKVWorkerGroups(state),
+			tasks.TaskContextDrainingWorkerGroups(state, r.Client),
 		),
 		tasks.TaskConfigMap(state, r.Client, r.TiKVClientManager, r.ConfigReloadCache, r.EventRecorder),
 		common.TaskPVC(state, r.Client, r.VolumeModifierFactory, tasks.PVCBuilder()),

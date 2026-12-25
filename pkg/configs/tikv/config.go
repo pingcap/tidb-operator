@@ -96,7 +96,19 @@ func ResolveWorkerGroups(refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates) Wo
 	return groups
 }
 
-func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg features.Gates, ready sets.Set[string]) error {
+// Uses reports whether any remote address points to the group.
+func (g WorkerGroups) Uses(group string) bool {
+	return group != "" && (group == g.Worker || group == g.Coprocessor || group == g.Compactor)
+}
+
+// Overlay sets the fields managed by the operator. The ready groups matter only with
+// TiKVWorkerScaleToZero, and the draining groups only with TiKVWorkerRouteDrain.
+func (c *Config) Overlay(
+	cluster *v1alpha1.Cluster,
+	tikv *v1alpha1.TiKV,
+	fg features.Gates,
+	ready, draining sets.Set[string],
+) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
@@ -132,15 +144,27 @@ func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg feat
 		if fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !fg.Enabled(metav1alpha1.TiKVConfigHotReload) {
 			return fmt.Errorf("TiKVWorkerScaleToZero requires TiKVConfigHotReload")
 		}
-		c.overlayWorkers(cluster, refs, fg, ready)
+		if fg.Enabled(metav1alpha1.TiKVWorkerRouteDrain) && !fg.Enabled(metav1alpha1.TiKVConfigHotReload) {
+			return fmt.Errorf("TiKVWorkerRouteDrain requires TiKVConfigHotReload")
+		}
+		c.overlayWorkers(cluster, refs, fg, ready, draining)
 	}
 
 	return nil
 }
 
-func (c *Config) overlayWorkers(cluster *v1alpha1.Cluster, refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates, ready sets.Set[string]) {
+func (c *Config) overlayWorkers(
+	cluster *v1alpha1.Cluster,
+	refs *v1alpha1.TiKVRemoteWorkers,
+	fg features.Gates,
+	ready, draining sets.Set[string],
+) {
 	groups := ResolveWorkerGroups(refs, fg)
 	available := func(group string) bool {
+		// A draining group loses its addresses even while its workers are ready.
+		if fg.Enabled(metav1alpha1.TiKVWorkerRouteDrain) && draining.Has(group) {
+			return false
+		}
 		return !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || ready.Has(group)
 	}
 

@@ -66,3 +66,14 @@ func ReadyTiKVWorkerGroups(workers []*v1alpha1.TiKVWorker) sets.Set[string] {
 	}
 	return ready
 }
+
+// DrainingTiKVWorkerGroups returns the drain tokens of the groups whose routes must be removed, keyed by group name.
+func DrainingTiKVWorkerGroups(groups []*v1alpha1.TiKVWorkerGroup) map[string]string {
+	draining := map[string]string{}
+	for _, wg := range groups {
+		if token := wg.Annotations[v1alpha1.AnnoKeyTiKVWorkerRouteDrain]; token != "" {
+			draining[wg.Name] = token
+		}
+	}
+	return draining
+}

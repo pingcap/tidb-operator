@@ -359,4 +359,27 @@ type TiKVSpec struct {
 type TiKVStatus struct {
 	CommonStatus `json:",inline"`
 	StoreStatus  `json:",inline"`
+
+	// RemoteWorkerDrains lists the draining TiKVWorkerGroups whose addresses this TiKV
+	// has stopped using. An entry exists only while TiKV has confirmed the reload of the
+	// current config without the group's addresses.
+	// +listType=map
+	// +listMapKey=group
+	RemoteWorkerDrains []RemoteWorkerDrain `json:"remoteWorkerDrains,omitempty"`
+}
+
+// RemoteWorkerDrain confirms that a TiKV runs a config without the addresses of a TiKVWorkerGroup.
+type RemoteWorkerDrain struct {
+	// Group is the name of the draining TiKVWorkerGroup.
+	Group string `json:"group"`
+
+	// Token is the value of the group's core.pingcap.com/tikv-worker-route-drain
+	// annotation that this confirmation answers.
+	Token string `json:"token"`
+
+	// AppliedSHA256 is the hex SHA-256 digest of the config that TiKV confirmed.
+	AppliedSHA256 string `json:"appliedSHA256"`
+
+	// ObservedGeneration is the generation of the TiKV the config was rendered from.
+	ObservedGeneration int64 `json:"observedGeneration"`
 }

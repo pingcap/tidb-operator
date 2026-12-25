@@ -109,6 +109,7 @@ spec:
                   - TiKVSequentialScaleIn
                   - TiKVConfigHotReload
                   - TiKVWorkerScaleToZero
+                  - TiKVWorkerRouteDrain
                   type: string
                 type: array
               maxSurge:

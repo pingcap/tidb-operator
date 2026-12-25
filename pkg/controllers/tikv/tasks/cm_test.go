@@ -254,7 +254,7 @@ func renderedConfigSHA256(t *testing.T, cluster *v1alpha1.Cluster, tikv *v1alpha
 	cfg := tikvcfg.Config{}
 	decoder, encoder := toml.Codec[tikvcfg.Config]()
 	require.NoError(t, decoder.Decode([]byte(tikv.Spec.Config), &cfg))
-	require.NoError(t, cfg.Overlay(cluster, tikv, st.FeatureGates(), nil))
+	require.NoError(t, cfg.Overlay(cluster, tikv, st.FeatureGates(), nil, nil))
 	data, err := encoder.Encode(&cfg)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
@@ -1048,4 +1048,176 @@ prefix = "data"
 	for _, role := range []string{"worker", "coprocessor", "compactor"} {
 		require.Contains(t, cm.Data[v1alpha1.FileNameConfig], "remote-"+role+"-addr")
 	}
+}
+
+// routeDrainEnv is a ready TiKV whose compactor and worker routes use group "default".
+func routeDrainEnv(t *testing.T) (*state, *v1alpha1.TiKVWorkerGroup) {
+	t.Helper()
+	cluster := fake.FakeObj[v1alpha1.Cluster]("aaa")
+	cluster.Status.PD = fakePDAddr
+	fs := []metav1alpha1.Feature{metav1alpha1.TiKVConfigHotReload, metav1alpha1.TiKVWorkerRouteDrain, metav1alpha1.IndependentKVEngineWorker}
+	for _, f := range fs {
+		cluster.Spec.FeatureGates = append(cluster.Spec.FeatureGates, metav1alpha1.FeatureGate{Name: f})
+	}
+	kv := newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, fs...)
+	kv.Spec.Cluster.Name = cluster.Name
+	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker:      v1alpha1.WorkerReference{Name: "default"},
+		Coprocessor: &v1alpha1.CoprocessorReference{Name: "copr"},
+	}
+	st := &state{key: client.ObjectKeyFromObject(kv), cluster: cluster, tikv: kv, pod: readyPodForTiKV(cluster, kv)}
+	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
+	wg := fake.FakeObj[v1alpha1.TiKVWorkerGroup]("default")
+	wg.Spec.Cluster.Name = cluster.Name
+	return st, wg
+}
+
+func TestRemoteWorkerDrains(t *testing.T) {
+	st, wg := routeDrainEnv(t)
+	kv := st.tikv
+	other := wg.DeepCopy()
+	other.Name = "unused"
+	other.Annotations = map[string]string{v1alpha1.AnnoKeyTiKVWorkerRouteDrain: "x"}
+	foreign := wg.DeepCopy()
+	foreign.Name = "copr"
+	foreign.Spec.Cluster.Name = "another-cluster"
+	foreign.Annotations = other.Annotations
+
+	var reloadErr error
+	cli := &fakeTiKVClient{onReload: func(_ context.Context, want string) (*tikvapi.ReloadConfigResult, error) {
+		return &tikvapi.ReloadConfigResult{AppliedSHA256: want}, reloadErr
+	}}
+	cache := NewConfigReloadCache()
+	manager := newFakeTiKVClientManager(cli, nil)
+	// run reconciles once and returns the rendered config and whether the status must be written.
+	run := func(token string) (config string, changed bool) {
+		t.Helper()
+		wg.Annotations = map[string]string{v1alpha1.AnnoKeyTiKVWorkerRouteDrain: token}
+		st.statusChanged = false
+		rc := &ReconcileContext{State: st}
+		fc := client.NewFakeClient(st.cluster, kv, wg, other, foreign)
+		res, _ := task.RunTask(t.Context(), task.Block(
+			task.If(CondNeedsTiKVWorkerGroups(rc), TaskContextDrainingWorkerGroups(rc, fc)),
+			TaskConfigMap(rc, fc, manager, cache),
+		))
+		require.NotEqual(t, task.SFail, res.Status(), res.Message())
+		var cm corev1.ConfigMap
+		require.NoError(t, fc.Get(t.Context(), client.ObjectKeyFromObject(st.pod), &cm))
+		return cm.Data[v1alpha1.FileNameConfig], rc.IsStatusChanged()
+	}
+	drained := func(token, config string) []v1alpha1.RemoteWorkerDrain {
+		sum := sha256.Sum256([]byte(config))
+		return []v1alpha1.RemoteWorkerDrain{{
+			Group: "default", Token: token, AppliedSHA256: hex.EncodeToString(sum[:]), ObservedGeneration: kv.Generation,
+		}}
+	}
+
+	// No intent: every address is rendered, nothing is confirmed. An empty token is no intent.
+	routed, _ := run("")
+	assert.Contains(t, routed, "remote-compactor-addr")
+	assert.Contains(t, routed, "remote-worker-addr")
+	assert.Empty(t, kv.Status.RemoteWorkerDrains)
+
+	// TiKV has not loaded the drained config yet.
+	reloadErr = tikvapi.ErrConfigContentMismatch
+	config, _ := run("a")
+	assert.NotContains(t, config, "remote-compactor-addr")
+	assert.NotContains(t, config, "remote-worker-addr")
+	assert.Contains(t, config, "remote-coprocessor-addr", "a group of another cluster must not drain this one")
+	assert.Empty(t, kv.Status.RemoteWorkerDrains)
+
+	// Confirmed: only the group this TiKV uses is reported.
+	reloadErr = nil
+	config, changed := run("a")
+	assert.True(t, changed)
+	assert.Equal(t, drained("a", config), kv.Status.RemoteWorkerDrains)
+	calls := cli.called
+
+	// A cache hit keeps the same confirmation without another status write.
+	config, changed = run("a")
+	assert.False(t, changed)
+	assert.Equal(t, drained("a", config), kv.Status.RemoteWorkerDrains)
+
+	// A new token or generation with the same content is confirmed from the cache.
+	kv.Generation++
+	config, changed = run("b")
+	assert.True(t, changed)
+	assert.Equal(t, drained("b", config), kv.Status.RemoteWorkerDrains)
+	assert.Equal(t, calls, cli.called)
+
+	// Removing the intent restores the routes and drops the confirmation at once, even if the reload is pending.
+	reloadErr = tikvapi.ErrConfigContentMismatch
+	config, changed = run("")
+	assert.True(t, changed)
+	assert.Equal(t, routed, config)
+	assert.Empty(t, kv.Status.RemoteWorkerDrains)
+
+	// With the gate off the annotation is ignored and a leftover confirmation is dropped.
+	reloadErr = nil
+	kv.Status.RemoteWorkerDrains = drained("a", config)
+	st.cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{
+		{Name: metav1alpha1.TiKVConfigHotReload}, {Name: metav1alpha1.IndependentKVEngineWorker},
+	}
+	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
+	require.False(t, CondNeedsTiKVWorkerGroups(st).Satisfy())
+	config, changed = run("a")
+	assert.True(t, changed)
+	assert.Equal(t, routed, config)
+	assert.Empty(t, kv.Status.RemoteWorkerDrains)
+}
+
+func TestRemoteWorkerDrainsClearedWhenUnconfirmed(t *testing.T) {
+	now := metav1.Now()
+	reloadFails := func(err error) func(*state, *error) {
+		return func(_ *state, reloadErr *error) { *reloadErr = err }
+	}
+	for name, mutate := range map[string]func(*state, *error){
+		"content mismatch": reloadFails(tikvapi.ErrConfigContentMismatch),
+		"invalid config":   reloadFails(tikvapi.ErrInvalidConfig),
+		"restart required": reloadFails(tikvapi.ErrRestartRequired),
+		"uncertain state":  reloadFails(tikvapi.ErrRuntimeStateUncertain),
+		"apply failed":     reloadFails(tikvapi.ErrApplyFailed),
+		"unsupported":      reloadFails(tikvapi.ErrReloadUnsupported),
+		"transport error":  reloadFails(stderrors.New("connection reset")),
+		"no pod":           func(st *state, _ *error) { st.pod = nil },
+		"pod not ready":    func(st *state, _ *error) { st.pod.Status.Conditions = nil },
+		"pod terminating":  func(st *state, _ *error) { st.pod.DeletionTimestamp = &now },
+		"pod recreation":   func(st *state, _ *error) { st.tikv.Spec.Version = fakeNewVersion },
+	} {
+		t.Run(name, func(t *testing.T) {
+			st, wg := routeDrainEnv(t)
+			var reloadErr error
+			mutate(st, &reloadErr)
+			wg.Annotations = map[string]string{v1alpha1.AnnoKeyTiKVWorkerRouteDrain: "a"}
+			st.tikv.Status.RemoteWorkerDrains = []v1alpha1.RemoteWorkerDrain{{Group: "default", Token: "a", AppliedSHA256: "stale", ObservedGeneration: 1}}
+			cli := &fakeTiKVClient{onReload: func(_ context.Context, want string) (*tikvapi.ReloadConfigResult, error) {
+				return &tikvapi.ReloadConfigResult{AppliedSHA256: want}, reloadErr
+			}}
+			rc := &ReconcileContext{State: st}
+			fc := client.NewFakeClient(st.cluster, st.tikv, wg)
+			res, _ := task.RunTask(t.Context(), task.Block(
+				TaskContextDrainingWorkerGroups(rc, fc),
+				TaskConfigMap(rc, fc, newFakeTiKVClientManager(cli, nil), NewConfigReloadCache()),
+			))
+			require.NotEqual(t, task.SFail, res.Status(), res.Message())
+			assert.Empty(t, st.tikv.Status.RemoteWorkerDrains)
+			assert.True(t, rc.IsStatusChanged())
+		})
+	}
+}
+
+func TestDrainingWorkerGroupsListFailure(t *testing.T) {
+	st, wg := routeDrainEnv(t)
+	rc := &ReconcileContext{State: st}
+	fc := client.NewFakeClient(st.cluster, st.tikv, wg)
+	fc.WithError("list", "tikvworkergroups", stderrors.New("list failed"))
+	res, _ := task.RunTask(t.Context(), task.Block(
+		TaskContextDrainingWorkerGroups(rc, fc),
+		TaskConfigMap(rc, fc, nil, NewConfigReloadCache()),
+	))
+	require.Equal(t, task.SFail, res.Status())
+	require.Contains(t, res.Message(), "list failed")
+	// Rendering without knowing the intents would restore the routes of a draining group.
+	var cm corev1.ConfigMap
+	require.True(t, errors.IsNotFound(fc.Get(t.Context(), client.ObjectKeyFromObject(st.pod), &cm)))
 }

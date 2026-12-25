@@ -18,7 +18,7 @@ package v1alpha1
 
 // Feature defines a supported feature of a TiDB cluster.
 //
-// +kubebuilder:validation:Enum=FeatureModification;VolumeAttributesClass;DisablePDDefaultReadinessProbe;UsePDReadyAPI;SessionTokenSigning;ClusterSubdomain;TerminableLogTailer;UseTSOReadyAPI;UseSchedulingReadyAPI;UseTiKVReadyAPI;UsePDReadyAPIV2;UseTiFlashReadyAPI;MultiPDGroup;TiCDCDynamicSecretSyncer;IndependentKVEngineWorker;TiKVSequentialScaleIn;TiKVConfigHotReload;TiKVWorkerScaleToZero
+// +kubebuilder:validation:Enum=FeatureModification;VolumeAttributesClass;DisablePDDefaultReadinessProbe;UsePDReadyAPI;SessionTokenSigning;ClusterSubdomain;TerminableLogTailer;UseTSOReadyAPI;UseSchedulingReadyAPI;UseTiKVReadyAPI;UsePDReadyAPIV2;UseTiFlashReadyAPI;MultiPDGroup;TiCDCDynamicSecretSyncer;IndependentKVEngineWorker;TiKVSequentialScaleIn;TiKVConfigHotReload;TiKVWorkerScaleToZero;TiKVWorkerRouteDrain
 // +enum
 type Feature string
 
@@ -142,4 +142,14 @@ const (
 	TiKVWorkerScaleToZero      Feature      = "TiKVWorkerScaleToZero"
 	TiKVWorkerScaleToZeroStage FeatureStage = "ALPHA"
 	_                                       = _TiKVWorkerScaleToZero
+
+	// TiKVWorkerRouteDrain removes a worker group's remote addresses from TiKV
+	// while its workers are still ready, as long as the group carries the
+	// core.pingcap.com/tikv-worker-route-drain annotation. Each TiKV confirms the
+	// drain in status.remoteWorkerDrains after it reloads the drained config.
+	// Requires TiKVConfigHotReload and a TiKV version that supports hot reloading
+	// all three remote addresses.
+	TiKVWorkerRouteDrain      Feature      = "TiKVWorkerRouteDrain"
+	TiKVWorkerRouteDrainStage FeatureStage = "ALPHA"
+	_                                      = _TiKVWorkerRouteDrain
 )

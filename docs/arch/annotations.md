@@ -42,6 +42,7 @@ Annotation keys without a domain in the table use the `core.pingcap.com/` prefix
 | `selected-to-delete` | TiKV | Cluster controller selects the next store for sequential removal. |
 | `store-limits` | TiKV | TiKV controller saves incoming store limits for restoration on cancellation. |
 | `pd.core.pingcap.com/initial-cluster-num` | PD or DM instance | Group controller records the bootstrap size. |
+| `tikv-worker-route-drain` | TiKVWorkerGroup | An autoscaler sets an opaque token to remove the group's addresses from TiKV before scaling to zero. It is not copied to instances. |
 | `last-instance-template` | Pod | Operator records the template used for restart decisions. |
 | `features` | Pod | Operator records the active features. |
 | `tiproxy-graceful-shutdown-begin-time` | TiProxy Pod | TiProxy controller records when draining started. |

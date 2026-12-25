@@ -105,3 +105,19 @@ func TestTiKVWorkerScaleToZeroDependency(t *testing.T) {
 	}
 	Validate(t, "crd/core.pingcap.com_clusters.yaml", transferClusterCases(t, cases, "spec", "featureGates"))
 }
+
+func TestTiKVWorkerRouteDrainDependency(t *testing.T) {
+	drain := map[string]any{"name": "TiKVWorkerRouteDrain"}
+	reload := map[string]any{"name": "TiKVConfigHotReload"}
+	disabled := map[string]any{"name": "TiKVConfigHotReload", "enabled": false}
+	modify := map[string]any{"name": "FeatureModification"}
+	missing := []string{`spec.featureGates: Invalid value: "array": TiKVWorkerRouteDrain requires TiKVConfigHotReload to be enabled`}
+	cases := []Case{
+		{desc: "both enabled without scale to zero", isCreate: true, current: []any{drain, reload}},
+		{desc: "route drain disabled", isCreate: true, current: []any{map[string]any{"name": "TiKVWorkerRouteDrain", "enabled": false}}},
+		{desc: "reload missing", isCreate: true, current: []any{drain}, wantErrs: missing},
+		{desc: "reload disabled", isCreate: true, current: []any{drain, disabled}, wantErrs: missing},
+		{desc: "cannot disable reload alone", old: []any{modify, drain, reload}, current: []any{modify, drain, disabled}, wantErrs: missing},
+	}
+	Validate(t, "crd/core.pingcap.com_clusters.yaml", transferClusterCases(t, cases, "spec", "featureGates"))
+}

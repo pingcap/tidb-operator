@@ -221,26 +221,64 @@ func (r *Reconciler) TiKVWorkerEventHandler() handler.EventHandler {
 	}
 }
 
+// TiKVWorkerGroupEventHandler enqueues the TiKVs using a group when its drain token changes.
+func (r *Reconciler) TiKVWorkerGroupEventHandler() handler.EventHandler {
+	token := func(obj client.Object) string {
+		return obj.GetAnnotations()[v1alpha1.AnnoKeyTiKVWorkerRouteDrain]
+	}
+	enqueue := func(ctx context.Context, obj client.Object, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+		wg := obj.(*v1alpha1.TiKVWorkerGroup)
+		r.enqueueWorkerGroupConsumers(ctx, wg.Namespace, wg.Spec.Cluster.Name, wg.Name, metav1alpha1.TiKVWorkerRouteDrain, q)
+	}
+	return handler.Funcs{
+		CreateFunc: func(ctx context.Context, e event.CreateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			if token(e.Object) != "" {
+				enqueue(ctx, e.Object, q)
+			}
+		},
+		UpdateFunc: func(ctx context.Context, e event.UpdateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			if token(e.ObjectOld) != token(e.ObjectNew) {
+				enqueue(ctx, e.ObjectNew, q)
+			}
+		},
+		DeleteFunc: func(ctx context.Context, e event.DeleteEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			if token(e.Object) != "" {
+				enqueue(ctx, e.Object, q)
+			}
+		},
+	}
+}
+
 func (r *Reconciler) enqueueWorkerConsumers(
 	ctx context.Context,
 	worker *v1alpha1.TiKVWorker,
 	q workqueue.TypedRateLimitingInterface[reconcile.Request],
 ) {
 	group := worker.Labels[v1alpha1.LabelKeyGroup]
+	r.enqueueWorkerGroupConsumers(ctx, worker.Namespace, worker.Spec.Cluster.Name, group, metav1alpha1.TiKVWorkerScaleToZero, q)
+}
+
+// enqueueWorkerGroupConsumers enqueues the TiKVs that use the worker group and have the feature enabled.
+func (r *Reconciler) enqueueWorkerGroupConsumers(
+	ctx context.Context,
+	ns, clusterName, group string,
+	feature metav1alpha1.Feature,
+	q workqueue.TypedRateLimitingInterface[reconcile.Request],
+) {
 	if group == "" {
 		return
 	}
-	cluster, err := apicall.GetCluster[scope.TiKVWorker](ctx, r.Client, worker)
+	cluster, err := apicall.Get[v1alpha1.Cluster](ctx, r.Client, ns, clusterName)
 	if err != nil {
-		r.Logger.Error(err, "cannot get cluster for TiKV worker", "worker", worker.Name)
+		r.Logger.Error(err, "cannot get cluster for TiKV worker group", "ns", ns, "group", group)
 		return
 	}
 	// With FeatureModification enabled the instance gates can lag behind the cluster.
 	gates := features.NewFromCluster(cluster.Spec.FeatureGates)
-	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !gates.Enabled(metav1alpha1.FeatureModification) {
+	if !gates.Enabled(feature) && !gates.Enabled(metav1alpha1.FeatureModification) {
 		return
 	}
-	instances, err := apicall.ListClusterInstances[scope.TiKV](ctx, r.Client, worker.Namespace, cluster.Name)
+	instances, err := apicall.ListClusterInstances[scope.TiKV](ctx, r.Client, ns, cluster.Name)
 	if err != nil {
 		r.Logger.Error(err, "cannot list TiKV instances", "cluster", cluster.Name)
 		return
@@ -253,11 +291,7 @@ func (r *Reconciler) enqueueWorkerConsumers(
 		if !fg.Enabled(metav1alpha1.FeatureModification) {
 			fg = gates
 		}
-		if !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
-			continue
-		}
-		groups := tikvcfg.ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg)
-		if group == groups.Worker || group == groups.Coprocessor || group == groups.Compactor {
+		if fg.Enabled(feature) && tikvcfg.ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg).Uses(group) {
 			q.Add(reconcile.Request{NamespacedName: client.ObjectKeyFromObject(kv)})
 		}
 	}

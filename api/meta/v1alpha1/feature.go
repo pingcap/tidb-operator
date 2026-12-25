@@ -153,4 +153,15 @@ const (
 	// +feature:unreloadable=
 	// +feature:log=rev=3,stage=ALPHA,default=false
 	_TiKVWorkerScaleToZero
+
+	// TiKVWorkerRouteDrain removes a worker group's remote addresses from TiKV
+	// while its workers are still ready, as long as the group carries the
+	// core.pingcap.com/tikv-worker-route-drain annotation. Each TiKV confirms the
+	// drain in status.remoteWorkerDrains after it reloads the drained config.
+	// Requires TiKVConfigHotReload and a TiKV version that supports hot reloading
+	// all three remote addresses.
+	//
+	// +feature:unreloadable=
+	// +feature:log=rev=4,stage=ALPHA,default=false
+	_TiKVWorkerRouteDrain
 )

@@ -24,6 +24,7 @@ import (
 	"k8s.io/client-go/util/workqueue"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
@@ -134,4 +135,93 @@ func TestTiKVWorkerEventHandler(t *testing.T) {
 	check()
 	h.Delete(ctx, event.DeleteEvent{Object: deleting}, q)
 	check()
+}
+
+func TestTiKVWorkerGroupEventHandler(t *testing.T) {
+	cluster := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "tc", Namespace: "ns"}}
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{
+		{Name: metav1alpha1.TiKVConfigHotReload},
+		{Name: metav1alpha1.TiKVWorkerRouteDrain},
+	}
+	tikv := func(name, group string) *v1alpha1.TiKV {
+		kv := &v1alpha1.TiKV{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns", Labels: map[string]string{
+			v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
+			v1alpha1.LabelKeyCluster:   cluster.Name,
+			v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTiKV,
+		}}}
+		kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{Worker: v1alpha1.WorkerReference{Name: group}}
+		return kv
+	}
+	consumer, unrelated, noWorkers := tikv("consumer", "target"), tikv("unrelated", "other"), tikv("no-workers", "")
+	noWorkers.Spec.RemoteWorkers = nil
+	disabled := tikv("disabled", "target")
+	disabled.Spec.Features = []metav1alpha1.Feature{metav1alpha1.FeatureModification}
+
+	group := func(token string) *v1alpha1.TiKVWorkerGroup {
+		wg := &v1alpha1.TiKVWorkerGroup{ObjectMeta: metav1.ObjectMeta{Name: "target", Namespace: "ns"}}
+		wg.Spec.Cluster.Name = cluster.Name
+		if token != "" {
+			wg.Annotations = map[string]string{v1alpha1.AnnoKeyTiKVWorkerRouteDrain: token}
+		}
+		return wg
+	}
+	scaled := group("a")
+	scaled.Spec.Replicas = ptr.To[int32](0)
+
+	for _, tc := range []struct {
+		name   string
+		gates  []metav1alpha1.FeatureGate
+		handle handleFunc
+		want   int
+	}{
+		{name: "created without intent", handle: createEvent(group(""))},
+		{name: "created with intent", handle: createEvent(group("a")), want: 1},
+		{name: "intent added", handle: updateEvent(group(""), group("a")), want: 1},
+		{name: "intent changed", handle: updateEvent(group("a"), group("b")), want: 1},
+		{name: "intent removed", handle: updateEvent(group("a"), group("")), want: 1},
+		{name: "intent unchanged", handle: updateEvent(group("a"), scaled)},
+		{name: "deleted with intent", handle: deleteEvent(group("a")), want: 1},
+		{name: "deleted without intent", handle: deleteEvent(group(""))},
+		{
+			name: "gate off", gates: []metav1alpha1.FeatureGate{
+				{Name: metav1alpha1.TiKVConfigHotReload}, {Name: metav1alpha1.TiKVWorkerScaleToZero},
+			}, handle: updateEvent(group(""), group("a")),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tikvCluster := cluster.DeepCopy()
+			if tc.gates != nil {
+				tikvCluster.Spec.FeatureGates = tc.gates
+			}
+			r := &Reconciler{Client: client.NewFakeClient(tikvCluster, consumer, unrelated, noWorkers, disabled), Logger: logr.Discard()}
+			q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[reconcile.Request]())
+			defer q.ShutDown()
+			tc.handle(t.Context(), r.TiKVWorkerGroupEventHandler(), q)
+			require.Equal(t, tc.want, q.Len())
+			if tc.want > 0 {
+				req, _ := q.Get()
+				require.Equal(t, client.ObjectKeyFromObject(consumer), req.NamespacedName)
+			}
+		})
+	}
+}
+
+type handleFunc = func(context.Context, handler.EventHandler, workqueue.TypedRateLimitingInterface[reconcile.Request])
+
+func createEvent(obj client.Object) handleFunc {
+	return func(ctx context.Context, h handler.EventHandler, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+		h.Create(ctx, event.CreateEvent{Object: obj}, q)
+	}
+}
+
+func updateEvent(oldObj, newObj client.Object) handleFunc {
+	return func(ctx context.Context, h handler.EventHandler, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+		h.Update(ctx, event.UpdateEvent{ObjectOld: oldObj, ObjectNew: newObj}, q)
+	}
+}
+
+func deleteEvent(obj client.Object) handleFunc {
+	return func(ctx context.Context, h handler.EventHandler, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+		h.Delete(ctx, event.DeleteEvent{Object: obj}, q)
+	}
 }

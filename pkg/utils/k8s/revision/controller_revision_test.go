@@ -50,6 +50,18 @@ func TestProgressingDoesNotChangeRevision(t *testing.T) {
 	assert.Equal(t, before, resumed)
 }
 
+func TestRouteDrainDoesNotChangeRevision(t *testing.T) {
+	group := fake.FakeObj[v1alpha1.TiKVWorkerGroup]("aaa")
+	gvk, err := apiutil.GVKForObject(group, scheme.Scheme)
+	require.NoError(t, err)
+	before, err := getPatch(group, gvk)
+	require.NoError(t, err)
+	group.Annotations = map[string]string{v1alpha1.AnnoKeyTiKVWorkerRouteDrain: "token"}
+	draining, err := getPatch(group, gvk)
+	require.NoError(t, err)
+	assert.Equal(t, before, draining)
+}
+
 // FakeHistoryClient is a fake implementation of Interface that is useful for testing.
 type FakeHistoryClient struct {
 	Revisions  []*appsv1.ControllerRevision

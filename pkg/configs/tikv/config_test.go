@@ -15,6 +15,7 @@
 package tikv
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -112,7 +113,7 @@ level = "info"`),
 	}
 
 	cfg := &Config{}
-	err := cfg.Overlay(cluster, tikv, features.NewFromFeatures(nil), nil)
+	err := cfg.Overlay(cluster, tikv, features.NewFromFeatures(nil), nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "[::]:20160", cfg.Server.Addr)
 	assert.Equal(t, "basic-tikv-0.basic-tikv-peer.ns1:20160", cfg.Server.AdvertiseAddr)
@@ -253,7 +254,7 @@ func TestOverlayRemoteWorkers(t *testing.T) {
 				gateFeatures = []metav1alpha1.Feature{metav1alpha1.IndependentKVEngineWorker}
 			}
 
-			require.NoError(t, cfg.Overlay(cluster, tikv, features.NewFromFeatures(gateFeatures), nil))
+			require.NoError(t, cfg.Overlay(cluster, tikv, features.NewFromFeatures(gateFeatures), nil, nil))
 			assert.Equal(t, tc.wantRemoteCoprocessorAddr, cfg.KVEngine.RemoteCoprocessorAddr)
 			assert.Equal(t, &tc.wantRemoteWorkerAddr, cfg.KVEngine.RemoteWorkerAddr)
 			assert.Equal(t, &tc.wantRemoteCompactorAddr, cfg.DFS.RemoteCompactorAddr)
@@ -285,7 +286,7 @@ func TestOverlayWithoutRemoteWorkersPreservesAbsentCoprocessorAddr(t *testing.T)
 	require.NoError(t, decoder.Decode([]byte(`[dfs]
 remote-compactor-addr = "configured-compactor"
 `), cfg))
-	require.NoError(t, cfg.Overlay(cluster, tikv, features.NewFromFeatures(nil), nil))
+	require.NoError(t, cfg.Overlay(cluster, tikv, features.NewFromFeatures(nil), nil, nil))
 
 	data, err := encoder.Encode(cfg)
 	require.NoError(t, err)
@@ -308,7 +309,7 @@ func TestWorkerGroupRoutingWhenOnlyDefaultGroupIsReady(t *testing.T) {
 		decoder, encoder := toml.Codec[Config]()
 		cfg := &Config{}
 		require.NoError(t, decoder.Decode(nil, cfg))
-		require.NoError(t, cfg.Overlay(cluster, kv, fg, sets.New("default")))
+		require.NoError(t, cfg.Overlay(cluster, kv, fg, sets.New("default"), nil))
 		data, err := encoder.Encode(cfg)
 		require.NoError(t, err)
 		assert.NotContains(t, string(data), "remote-coprocessor-addr")
@@ -342,7 +343,7 @@ remote-compactor-addr = "compactor"
 			decoder, encoder := toml.Codec[Config]()
 			cfg := &Config{}
 			require.NoError(t, decoder.Decode([]byte(input), cfg))
-			require.NoError(t, cfg.Overlay(cluster, kv, fg, ready))
+			require.NoError(t, cfg.Overlay(cluster, kv, fg, ready, nil))
 			data, err := encoder.Encode(cfg)
 			require.NoError(t, err)
 			return string(data)
@@ -371,7 +372,7 @@ remote-coprocessor-addr = ""
 [dfs]
 remote-compactor-addr = "compactor"
 `), cfg))
-	require.NoError(t, cfg.Overlay(cluster, kv, fg, nil))
+	require.NoError(t, cfg.Overlay(cluster, kv, fg, nil, nil))
 	data, err := encoder.Encode(cfg)
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "remote-worker-addr = 'worker'")
@@ -387,5 +388,62 @@ func TestOverlayWorkerScaleToZeroRequiresHotReload(t *testing.T) {
 	}
 	fg := features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero})
 	cfg := &Config{}
-	require.ErrorContains(t, cfg.Overlay(cluster, kv, fg, nil), "TiKVWorkerScaleToZero requires TiKVConfigHotReload")
+	require.ErrorContains(t, cfg.Overlay(cluster, kv, fg, nil, nil), "TiKVWorkerScaleToZero requires TiKVConfigHotReload")
+}
+
+func TestOverlayDrainingWorkerGroups(t *testing.T) {
+	cluster := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Namespace: "ns"}}
+	kv := &v1alpha1.TiKV{ObjectMeta: metav1.ObjectMeta{Name: "kv-0", Namespace: "ns"}}
+	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker:      v1alpha1.WorkerReference{Name: "default"},
+		Coprocessor: &v1alpha1.CoprocessorReference{Name: "copr"},
+	}
+	drain := []metav1alpha1.Feature{
+		metav1alpha1.IndependentKVEngineWorker, metav1alpha1.TiKVConfigHotReload, metav1alpha1.TiKVWorkerRouteDrain,
+	}
+	both := append([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero}, drain...)
+	all := []string{"remote-worker-addr", "remote-coprocessor-addr", "remote-compactor-addr"}
+	for _, tc := range []struct {
+		name            string
+		features        []metav1alpha1.Feature
+		ready, draining sets.Set[string]
+		want            []string
+	}{
+		{name: "gate off ignores the drain", features: drain[:2], draining: sets.New("default"), want: all},
+		{name: "nothing drains", features: drain, want: all},
+		{name: "unrelated group drains", features: drain, draining: sets.New("other"), want: all},
+		{name: "only the draining group is removed", features: drain, draining: sets.New("default"), want: all[1:2]},
+		{name: "every group drains", features: drain, draining: sets.New("default", "copr")},
+		{
+			name: "a ready group is removed when it drains", features: both,
+			ready: sets.New("default", "copr"), draining: sets.New("default"), want: all[1:2],
+		},
+		{name: "a group without ready workers stays removed", features: both, ready: sets.New("copr"), want: all[1:2]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			decoder, encoder := toml.Codec[Config]()
+			cfg := &Config{}
+			// Addresses in the user config must not survive the drain.
+			require.NoError(t, decoder.Decode([]byte(`[kvengine]
+remote-worker-addr = "old"
+remote-coprocessor-addr = "old"
+[dfs]
+remote-compactor-addr = "old"
+`), cfg))
+			require.NoError(t, cfg.Overlay(cluster, kv, features.NewFromFeatures(tc.features), tc.ready, tc.draining))
+			data, err := encoder.Encode(cfg)
+			require.NoError(t, err)
+			assert.NotContains(t, string(data), "old")
+			var got []string
+			for _, key := range all {
+				if strings.Contains(string(data), key) {
+					got = append(got, key)
+				}
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	fg := features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerRouteDrain})
+	require.ErrorContains(t, (&Config{}).Overlay(cluster, kv, fg, nil, nil), "TiKVWorkerRouteDrain requires TiKVConfigHotReload")
 }

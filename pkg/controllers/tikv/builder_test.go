@@ -58,6 +58,7 @@ func TestSuspendedWithoutPDClient(t *testing.T) {
 	}
 	instance.Status.Conditions = []metav1.Condition{offline}
 	instance.Status.State = v1alpha1.StoreStateRemoving
+	instance.Status.RemoteWorkerDrains = []v1alpha1.RemoteWorkerDrain{{Group: "worker", Token: "a", AppliedSHA256: "sha", ObservedGeneration: 1}}
 	c := client.NewFakeClient(cluster, instance)
 	r := &Reconciler{Client: c, PDClientManager: pdm.NewPDClientManager(logr.Discard(), c), Tracker: tracker.New().Tracker("tikv")}
 	key := client.ObjectKeyFromObject(instance)
@@ -73,6 +74,7 @@ func TestSuspendedWithoutPDClient(t *testing.T) {
 		assert.True(t, got.DeletionTimestamp.IsZero(), "missing PD state must not cause Instance deletion")
 		assert.Equal(t, &offline, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.StoreOfflinedConditionType))
 		assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.CondSuspended))
+		assert.Empty(t, got.Status.RemoteWorkerDrains, "a suspended TiKV confirms no drain")
 	}
 }
 
@@ -423,4 +425,88 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	assert.False(t, ok, "client must be deregistered after TiKV deletion")
 	_, cached = reloadCache.Get(key)
 	assert.False(t, cached, "reload cache entry must be removed after TiKV deletion")
+}
+
+func TestRouteDrainReconcileFlow(t *testing.T) {
+	cluster := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "tc", Namespace: "default", Generation: 1}}
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{
+		{Name: metav1alpha1.TiKVConfigHotReload}, {Name: metav1alpha1.TiKVWorkerRouteDrain},
+	}
+	cluster.Status.PD = "http://pd:2379"
+	instance := &v1alpha1.TiKV{ObjectMeta: metav1.ObjectMeta{
+		Name: "kvg-abc", Namespace: "default", Generation: 3,
+		Labels:     map[string]string{v1alpha1.LabelKeyGroup: "kvg", v1alpha1.LabelKeyInstanceRevisionHash: "rev1"},
+		Finalizers: []string{metav1alpha1.Finalizer},
+	}}
+	instance.Spec.Cluster.Name = cluster.Name
+	instance.Spec.Features = []metav1alpha1.Feature{metav1alpha1.TiKVConfigHotReload, metav1alpha1.TiKVWorkerRouteDrain}
+	instance.Spec.Subdomain = "kvg-tikv-peer"
+	instance.Spec.Version = "v9.0.0"
+	instance.Spec.UpdateStrategy.Config = v1alpha1.ConfigUpdateStrategyHotReload
+	instance.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{Worker: v1alpha1.WorkerReference{Name: "worker"}}
+	wg := &v1alpha1.TiKVWorkerGroup{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: "default"}}
+	wg.Spec.Cluster.Name = cluster.Name
+
+	kvcm := timanager.NewManagerBuilder[*v1alpha1.TiKV, tikvapi.TiKVClient, tikvapi.TiKVClient]().
+		WithLogger(logr.Discard()).
+		WithNewUnderlayClientFunc(func(*v1alpha1.TiKV) (tikvapi.TiKVClient, error) {
+			return &stubReloadTiKVClient{fn: func(_ context.Context, sha string) (*tikvapi.ReloadConfigResult, error) {
+				return &tikvapi.ReloadConfigResult{AppliedSHA256: sha}, nil
+			}}, nil
+		}).
+		WithNewClientFunc(tikvm.NewClient).
+		WithCacheKeysFunc(tikvm.CacheKeys).
+		Build()
+	c := client.NewFakeClient(cluster, instance, wg)
+	r := &Reconciler{
+		Client: c, EventRecorder: record.NewFakeRecorder(20), PDClientManager: pdm.NewPDClientManager(logr.Discard(), c),
+		TiKVClientManager: kvcm, ConfigReloadCache: tasks.NewConfigReloadCache(),
+		VolumeModifierFactory: volumes.NewModifierFactory(logr.Discard(), c), Tracker: tracker.New().Tracker("tikv"),
+	}
+	key := client.ObjectKeyFromObject(instance)
+	podKey := client.ObjectKey{Namespace: "default", Name: "kvg-tikv-abc"}
+	// reconcile returns the persisted drains and the ConfigMap content, which is what an autoscaler reads.
+	reconcile := func() ([]v1alpha1.RemoteWorkerDrain, string) {
+		t.Helper()
+		_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+		require.NoError(t, err)
+		// The fake client's Apply clears the Pod status.
+		var pod corev1.Pod
+		require.NoError(t, c.Get(t.Context(), podKey, &pod))
+		pod.Status.Phase = corev1.PodRunning
+		pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+		require.NoError(t, c.Status().Update(t.Context(), &pod))
+		var kv v1alpha1.TiKV
+		require.NoError(t, c.Get(t.Context(), key, &kv))
+		var cm corev1.ConfigMap
+		require.NoError(t, c.Get(t.Context(), podKey, &cm))
+		return kv.Status.RemoteWorkerDrains, cm.Data[v1alpha1.FileNameConfig]
+	}
+	setIntent := func(token string) {
+		t.Helper()
+		var latest v1alpha1.TiKVWorkerGroup
+		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(wg), &latest))
+		latest.Annotations = map[string]string{v1alpha1.AnnoKeyTiKVWorkerRouteDrain: token}
+		require.NoError(t, c.Update(t.Context(), &latest))
+	}
+
+	reconcile() // creates the Pod
+	drains, config := reconcile()
+	assert.Empty(t, drains)
+	assert.Contains(t, config, "remote-compactor-addr")
+
+	const token = "v1/1790000000/decision"
+	setIntent(token)
+	drains, config = reconcile()
+	assert.NotContains(t, config, "remote-compactor-addr")
+	assert.NotContains(t, config, "remote-worker-addr")
+	sum := sha256.Sum256([]byte(config))
+	assert.Equal(t, []v1alpha1.RemoteWorkerDrain{{
+		Group: "worker", Token: token, AppliedSHA256: hex.EncodeToString(sum[:]), ObservedGeneration: 3,
+	}}, drains)
+
+	setIntent("")
+	drains, config = reconcile()
+	assert.Empty(t, drains)
+	assert.Contains(t, config, "remote-compactor-addr")
 }

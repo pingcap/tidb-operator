@@ -563,6 +563,10 @@ func objToSelectableFields(obj runtime.Object) fields.Fields {
 		return fields.Set{
 			selectableFieldClusterName: t.Spec.Cluster.Name,
 		}
+	case *v1alpha1.TiKVWorkerGroup:
+		return fields.Set{
+			selectableFieldClusterName: t.Spec.Cluster.Name,
+		}
 	case *v1alpha1.PlacementPolicy:
 		return fields.Set{
 			selectableFieldClusterName: t.Spec.Cluster.Name,

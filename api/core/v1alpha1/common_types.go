@@ -208,6 +208,13 @@ const (
 	// AnnoKeyStoreLimits records original incoming store limits for restoration after scale-in cancellation.
 	AnnoKeyStoreLimits = AnnoKeyPrefix + "store-limits"
 
+	// AnnoKeyTiKVWorkerRouteDrain on a TiKVWorkerGroup asks the operator to remove the group's
+	// addresses from every TiKV that uses it, even while its workers are ready.
+	// The value is an opaque token, reported back in TiKV status.remoteWorkerDrains.
+	// An empty value is the same as no annotation. Removing it restores the addresses.
+	// It only takes effect if TiKVWorkerRouteDrain is enabled.
+	AnnoKeyTiKVWorkerRouteDrain = AnnoKeyPrefix + "tikv-worker-route-drain"
+
 	// Last instance template is recorded to check whether the pod should be restarted because of changes of instance template
 	AnnoKeyLastInstanceTemplate = AnnoKeyPrefix + "last-instance-template"
 

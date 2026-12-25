@@ -20,6 +20,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -29,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/tools/record"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
@@ -124,7 +126,7 @@ func TaskConfigMap(
 			return task.Fail().With("tikv config cannot be decoded: %v", err)
 		}
 		ready := coreutil.ReadyTiKVWorkerGroups(state.TiKVWorker().InstanceSlice())
-		if err := cfg.Overlay(state.Cluster(), state.Object(), state.FeatureGates(), ready); err != nil {
+		if err := cfg.Overlay(state.Cluster(), state.Object(), state.FeatureGates(), ready, sets.KeySet(state.DrainingWorkerGroups)); err != nil {
 			return task.Fail().With("cannot generate tikv config: %v", err)
 		}
 
@@ -147,7 +149,15 @@ func TaskConfigMap(
 			return task.Fail().With("can't create/update cm of tikv: %v", e)
 		}
 
-		return syncConfigReload(ctx, state, expectedSHA256, kvcm, cache, recorder)
+		// The failures above keep the recorded drains: they leave the ConfigMap as it was, or change
+		// it so that the recorded digest no longer matches.
+		res, confirmed := syncConfigReload(ctx, state, expectedSHA256, kvcm, cache, recorder)
+		var drains []v1alpha1.RemoteWorkerDrain
+		if confirmed {
+			drains = remoteWorkerDrains(state, expectedSHA256)
+		}
+		setRemoteWorkerDrains(state, drains)
+		return res
 	})
 }
 
@@ -167,6 +177,46 @@ func newConfigMap(tikv *v1alpha1.TiKV, data []byte) *corev1.ConfigMap {
 	}
 }
 
+// TaskClearRemoteWorkerDrains drops all drain confirmations. Use it where TaskConfigMap is not reached.
+func TaskClearRemoteWorkerDrains(state *ReconcileContext) task.Task {
+	return task.NameTaskFunc("ClearRemoteWorkerDrains", func(context.Context) task.Result {
+		setRemoteWorkerDrains(state, nil)
+		return task.Complete().With("remote worker drains are cleared")
+	})
+}
+
+// remoteWorkerDrains returns the drains proven by a confirmed config: the draining groups that
+// this TiKV would use otherwise.
+func remoteWorkerDrains(state *ReconcileContext, sha string) []v1alpha1.RemoteWorkerDrain {
+	tikv := state.Object()
+	if tikv.Spec.RemoteWorkers == nil || !state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerRouteDrain) {
+		return nil
+	}
+	groups := tikvcfg.ResolveWorkerGroups(tikv.Spec.RemoteWorkers, state.FeatureGates())
+	var drains []v1alpha1.RemoteWorkerDrain
+	for _, group := range sets.List(sets.KeySet(state.DrainingWorkerGroups)) {
+		if !groups.Uses(group) {
+			continue
+		}
+		drains = append(drains, v1alpha1.RemoteWorkerDrain{
+			Group:              group,
+			Token:              state.DrainingWorkerGroups[group],
+			AppliedSHA256:      sha,
+			ObservedGeneration: tikv.Generation,
+		})
+	}
+	return drains
+}
+
+func setRemoteWorkerDrains(state *ReconcileContext, drains []v1alpha1.RemoteWorkerDrain) {
+	status := &state.Object().Status
+	if !slices.Equal(status.RemoteWorkerDrains, drains) {
+		status.RemoteWorkerDrains = drains
+		state.SetStatusChanged()
+	}
+}
+
+// syncConfigReload also reports whether the running TiKV has confirmed the expected config.
 func syncConfigReload(
 	ctx context.Context,
 	state *ReconcileContext,
@@ -174,12 +224,12 @@ func syncConfigReload(
 	kvcm tikvm.TiKVClientManager,
 	cache *ConfigReloadCache,
 	recorder []record.EventRecorder,
-) task.Result {
+) (task.Result, bool) {
 	logger := logr.FromContextOrDiscard(ctx)
 	tikv := state.Object()
 
 	if skipRes, skip := checkConfigReloadPreconditions(state, tikv, cache); skip {
-		return skipRes
+		return skipRes, false
 	}
 
 	// A replacement Pod or container must confirm its own configuration.
@@ -189,7 +239,7 @@ func syncConfigReload(
 		SHA256:      expectedSHA256,
 	}
 	if entry, ok := cache.Get(state.Key()); ok && entry == expected {
-		return configReloaded(state, expectedSHA256)
+		return configReloaded(state, expectedSHA256), true
 	}
 
 	// Invalidate cache before attempting reload; only a confirmed 200 response repopulates it.
@@ -200,19 +250,19 @@ func syncConfigReload(
 		if setConfigReloadedCond(tikv, metav1.ConditionFalse, v1alpha1.ReasonTiKVConfigReloadPending, msg) {
 			state.SetStatusChanged()
 		}
-		return task.Wait().With("%s", msg)
+		return task.Wait().With("%s", msg), false
 	}
 
 	tikvClient, err := getTiKVClient(kvcm, tikv)
 	if err != nil {
 		logger.Error(err, "failed to get tikv client for config hot reload")
 		return recordConfigReloadFailure(state, tikv, recorder, v1alpha1.ReasonTiKVConfigReloadFailed,
-			"failed to get tikv client for config hot reload; check operator logs for details", true)
+			"failed to get tikv client for config hot reload; check operator logs for details", true), false
 	}
 
 	res, err := tikvClient.ReloadConfig(ctx, expectedSHA256)
 	if err != nil {
-		return handleConfigReloadError(logger, state, tikv, err, recorder)
+		return handleConfigReloadError(logger, state, tikv, err, recorder), false
 	}
 
 	// ReloadConfig verifies the applied digest before returning success.
@@ -225,7 +275,7 @@ func syncConfigReload(
 	if len(res.ChangedFields) > 0 || len(res.OverriddenFields) > 0 {
 		recordConfigReloadEvent(recorder, tikv, corev1.EventTypeNormal, v1alpha1.ReasonTiKVConfigReloaded, formatReloadEvent(res))
 	}
-	return configReloaded(state, expectedSHA256)
+	return configReloaded(state, expectedSHA256), true
 }
 
 func getTiKVClient(kvcm tikvm.TiKVClientManager, tikv *v1alpha1.TiKV) (tikvapi.TiKVClient, error) {

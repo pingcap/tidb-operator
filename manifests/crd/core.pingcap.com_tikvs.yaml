@@ -109,6 +109,7 @@ spec:
                   - TiKVSequentialScaleIn
                   - TiKVConfigHotReload
                   - TiKVWorkerScaleToZero
+                  - TiKVWorkerRouteDrain
                   type: string
                 type: array
               image:
@@ -8775,6 +8776,42 @@ spec:
                   It's used to determine whether the controller has reconciled the latest spec.
                 format: int64
                 type: integer
+              remoteWorkerDrains:
+                description: |-
+                  RemoteWorkerDrains lists the draining TiKVWorkerGroups whose addresses this TiKV
+                  has stopped using. An entry exists only while TiKV has confirmed the reload of the
+                  current config without the group's addresses.
+                items:
+                  description: RemoteWorkerDrain confirms that a TiKV runs a config
+                    without the addresses of a TiKVWorkerGroup.
+                  properties:
+                    appliedSHA256:
+                      description: AppliedSHA256 is the hex SHA-256 digest of the
+                        config that TiKV confirmed.
+                      type: string
+                    group:
+                      description: Group is the name of the draining TiKVWorkerGroup.
+                      type: string
+                    observedGeneration:
+                      description: ObservedGeneration is the generation of the TiKV
+                        the config was rendered from.
+                      format: int64
+                      type: integer
+                    token:
+                      description: |-
+                        Token is the value of the group's core.pingcap.com/tikv-worker-route-drain
+                        annotation that this confirmation answers.
+                      type: string
+                  required:
+                  - appliedSHA256
+                  - group
+                  - observedGeneration
+                  - token
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - group
+                x-kubernetes-list-type: map
               state:
                 description: State is the store state.
                 type: string

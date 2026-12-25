@@ -21,7 +21,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
@@ -44,6 +46,10 @@ type ReconcileContext struct {
 	// If it's true and the pod is ready but not available,
 	// the operator will retry to avoid unexpectedly missing next reconciliation
 	IsStoreReady bool
+
+	// DrainingWorkerGroups maps the cluster's draining TiKVWorkerGroups to their drain tokens.
+	// It is set only when TiKVWorkerRouteDrain is enabled.
+	DrainingWorkerGroups map[string]string
 }
 
 // GetStoreID returns the store ID for PD operations
@@ -124,5 +130,24 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager) task
 func CondNeedsTiKVWorkers(state State) task.Condition {
 	return task.CondFunc(func() bool {
 		return state.Object().Spec.RemoteWorkers != nil && state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero)
+	})
+}
+
+func CondNeedsTiKVWorkerGroups(state State) task.Condition {
+	return task.CondFunc(func() bool {
+		return state.Object().Spec.RemoteWorkers != nil && state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerRouteDrain)
+	})
+}
+
+// TaskContextDrainingWorkerGroups finds the cluster's TiKVWorkerGroups that are asked to drain their routes.
+func TaskContextDrainingWorkerGroups(state *ReconcileContext, c client.Client) task.Task {
+	return task.NameTaskFunc("ContextDrainingWorkerGroups", func(ctx context.Context) task.Result {
+		cluster := state.Cluster()
+		groups, err := apicall.ListGroups[scope.TiKVWorkerGroup](ctx, c, cluster.Namespace, cluster.Name)
+		if err != nil {
+			return task.Fail().With("cannot list tikv worker groups: %v", err)
+		}
+		state.DrainingWorkerGroups = coreutil.DrainingTiKVWorkerGroups(groups)
+		return task.Complete().With("found %d draining tikv worker groups", len(state.DrainingWorkerGroups))
 	})
 }

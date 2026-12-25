@@ -16,6 +16,8 @@ package config
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -370,4 +372,130 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 			}
 		})
 	}, []desc.Option{desc.Features(metav1alpha1.TiKVConfigHotReload, metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.UseTiKVReadyAPI)})
+})
+
+var _ = ginkgo.Describe("TiKV worker route drain", label.TiKV, label.P1, label.FeatureHotReload, label.KindNextGen, func() {
+	image := os.Getenv(envTiKVImage)
+	ginkgo.BeforeEach(func() {
+		if image == "" {
+			ginkgo.Skip("set E2E_TIKV_IMAGE to a next-gen image supporting remote compactor hot reload")
+		}
+	})
+	f := framework.New()
+	f.Setup()
+	f.Describe(func(o *desc.Options) {
+		f.SetupCluster(desc.ClusterPatches(o)...)
+		ginkgo.It("drains and confirms the routes before the workers are scaled to zero", func(ctx context.Context) {
+			f.MustCreateS3(ctx)
+			pdPatches := []data.GroupPatch[*v1alpha1.PDGroup]{data.WithPDNextGen()}
+			if img := os.Getenv(envPDImage); img != "" {
+				pdPatches = append(pdPatches, data.WithImage[scope.PDGroup](img))
+			}
+			pdg := action.MustCreatePD(ctx, f, o, pdPatches...)
+			f.WaitForPDGroupReady(ctx, pdg)
+			wg := action.MustCreateTiKVWorker(ctx, f, o,
+				data.WithTiKVWorkerNextGen(),
+				data.WithImage[scope.TiKVWorkerGroup](image),
+				data.WithReplicas[scope.TiKVWorkerGroup](1),
+			)
+			kvg := action.MustCreateTiKV(ctx, f, o,
+				data.WithTiKVNextGen(),
+				data.WithImage[scope.TiKVGroup](image),
+				data.WithReplicas[scope.TiKVGroup](1),
+				data.WithHotReloadPolicyForTiKV(),
+				data.WithTiKVWorkers(),
+			)
+			f.WaitForTiKVGroupReady(ctx, kvg)
+			f.Must(waiter.WaitForTiKVWorkersHealthy(ctx, f.Client, wg, waiter.LongTaskTimeout))
+			pods, err := apicall.ListPods[scope.TiKVGroup](ctx, f.Client, kvg)
+			f.Must(err)
+			gomega.Expect(pods).To(gomega.HaveLen(1))
+			pod := pods[0]
+			workers, err := apicall.ListPods[scope.TiKVWorkerGroup](ctx, f.Client, wg)
+			f.Must(err)
+			gomega.Expect(workers).To(gomega.HaveLen(1))
+			worker := workers[0]
+
+			// check waits until TiKV runs with the routes (empty token) or has confirmed the drain with the token.
+			check := func(token string) {
+				ginkgo.GinkgoHelper()
+				wantWorker, wantCompactor := "", ""
+				if token == "" {
+					wantWorker = coreutil.TiKVWorkerCoprocessorURLFromRef(f.Cluster, wg.Name)
+					wantCompactor = coreutil.TiKVWorkerCompactorURLFromRef(f.Cluster, wg.Name)
+				}
+				gomega.Eventually(func(g gomega.Gomega) {
+					cm, err := apicall.Get[corev1.ConfigMap](ctx, f.Client, pod.Namespace, pod.Name)
+					g.Expect(err).NotTo(gomega.HaveOccurred())
+					instances, err := apicall.ListInstances[scope.TiKVGroup](ctx, f.Client, kvg)
+					g.Expect(err).NotTo(gomega.HaveOccurred())
+					g.Expect(instances).To(gomega.HaveLen(1))
+					var want []v1alpha1.RemoteWorkerDrain
+					if token != "" {
+						sum := sha256.Sum256([]byte(cm.Data[v1alpha1.FileNameConfig]))
+						want = []v1alpha1.RemoteWorkerDrain{{
+							Group:              wg.Name,
+							Token:              token,
+							AppliedSHA256:      hex.EncodeToString(sum[:]),
+							ObservedGeneration: instances[0].Generation,
+						}}
+					}
+					g.Expect(instances[0].Status.RemoteWorkerDrains).To(gomega.Equal(want))
+					runtimeCfg, err := getTiKVRuntimeConfig(ctx, f, pod)
+					g.Expect(err).NotTo(gomega.HaveOccurred())
+					g.Expect(runtimeCfg.KVEngine.Worker).To(gomega.Equal(wantWorker))
+					g.Expect(runtimeCfg.KVEngine.Coprocessor).To(gomega.Equal(wantWorker))
+					g.Expect(runtimeCfg.DFS.Compactor).To(gomega.Equal(wantCompactor))
+				}).WithContext(ctx).WithTimeout(waiter.LongTaskTimeout).WithPolling(3 * time.Second).Should(gomega.Succeed())
+				current, err := apicall.Get[corev1.Pod](ctx, f.Client, pod.Namespace, pod.Name)
+				f.Must(err)
+				gomega.Expect(current.UID).To(gomega.Equal(pod.UID))
+				for _, status := range current.Status.ContainerStatuses {
+					gomega.Expect(status.RestartCount).To(gomega.BeZero())
+				}
+			}
+			setIntent := func(token string) {
+				ginkgo.GinkgoHelper()
+				action.MustUpdate[scope.TiKVWorkerGroup](ctx, f, wg, data.GroupPatchFunc[*v1alpha1.TiKVWorkerGroup](func(obj *v1alpha1.TiKVWorkerGroup) {
+					if token == "" {
+						delete(obj.Annotations, v1alpha1.AnnoKeyTiKVWorkerRouteDrain)
+						return
+					}
+					if obj.Annotations == nil {
+						obj.Annotations = map[string]string{}
+					}
+					obj.Annotations[v1alpha1.AnnoKeyTiKVWorkerRouteDrain] = token
+				}))
+			}
+			scale := func(replicas int32) {
+				ginkgo.GinkgoHelper()
+				action.MustUpdate[scope.TiKVWorkerGroup](ctx, f, wg, data.WithReplicas[scope.TiKVWorkerGroup](replicas))
+				f.Must(waiter.WaitForTiKVWorkersHealthy(ctx, f.Client, wg, waiter.LongTaskTimeout))
+			}
+
+			check("")
+			ginkgo.By("Draining the routes while the worker is ready")
+			setIntent("first")
+			check("first")
+			current, err := apicall.Get[corev1.Pod](ctx, f.Client, worker.Namespace, worker.Name)
+			f.Must(err)
+			gomega.Expect(current.UID).To(gomega.Equal(worker.UID), "the drain intent must not replace the workers")
+
+			ginkgo.By("Aborting the drain")
+			setIntent("")
+			check("")
+
+			ginkgo.By("Draining again and scaling to zero")
+			setIntent("second")
+			check("second")
+			scale(0)
+			check("second")
+
+			ginkgo.By("Waking the workers, then restoring the routes")
+			scale(1)
+			check("second")
+			setIntent("")
+			check("")
+		})
+	}, []desc.Option{desc.Features(metav1alpha1.TiKVConfigHotReload, metav1alpha1.TiKVWorkerRouteDrain, metav1alpha1.UseTiKVReadyAPI)})
 })
