@@ -208,6 +208,9 @@ const (
 	// AnnoKeyStoreLimits records original incoming store limits for restoration after scale-in cancellation.
 	AnnoKeyStoreLimits = AnnoKeyPrefix + "store-limits"
 
+	// AnnoKeyTiKVZeroReplicaWorkerGroups lists referenced groups draining before scale-in.
+	AnnoKeyTiKVZeroReplicaWorkerGroups = "tikv.core.pingcap.com/zero-replica-worker-groups"
+
 	// Last instance template is recorded to check whether the pod should be restarted because of changes of instance template
 	AnnoKeyLastInstanceTemplate = AnnoKeyPrefix + "last-instance-template"
 

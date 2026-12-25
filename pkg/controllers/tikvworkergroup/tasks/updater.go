@@ -24,8 +24,10 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/action"
+	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
@@ -44,6 +46,20 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 	return task.NameTaskFunc("Updater", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
 		obj := state.Object()
+
+		if state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) &&
+			coreutil.Replicas[scope.TiKVWorkerGroup](obj) == 0 && len(state.InstanceSlice()) > 0 {
+			kvs, err := apicall.ListClusterInstances[scope.TiKV](ctx, c, obj.Namespace, obj.Spec.Cluster.Name)
+			if err != nil {
+				return task.Fail().With("cannot list TiKV instances: %v", err)
+			}
+			clusterGates := features.NewFromCluster(state.Cluster().Spec.FeatureGates)
+			for _, kv := range kvs {
+				if !workerDetached(kv, obj.Name, clusterGates) {
+					return task.Wait().With("waiting for TiKV %s to sync without worker group %s", kv.Name, obj.Name)
+				}
+			}
+		}
 
 		checker := action.NewUpgradeChecker[scope.TiKVWorkerGroup](c, state.Cluster(), logger)
 
@@ -181,4 +197,19 @@ func TiKVWorkerNewer(wg *v1alpha1.TiKVWorkerGroup, rev string, fg features.Gates
 
 		return w
 	})
+}
+
+func workerDetached(kv *v1alpha1.TiKV, group string, clusterGates features.Gates) bool {
+	// Annotation-only changes leave generation unchanged. Check the applied revision too.
+	if !scope.From[scope.TiKV](kv).IsUpToDate() || !coreutil.IsSynced[scope.TiKV](kv) {
+		return false
+	}
+	if kv.Spec.RemoteWorkers == nil {
+		return true
+	}
+	fg := features.ForObject[scope.TiKV](kv, clusterGates)
+	if !tikvcfg.ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg).Has(group) {
+		return true
+	}
+	return fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && tikvcfg.ZeroReplicaWorkerGroups(kv).Has(group)
 }

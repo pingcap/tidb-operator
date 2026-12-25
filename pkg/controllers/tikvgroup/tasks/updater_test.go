@@ -27,6 +27,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
@@ -381,4 +382,45 @@ func fakeAvailableTiKV(name string, kvg *v1alpha1.TiKVGroup, rev string, changes
 		return obj
 	}
 	return fake.FakeObj(name, append([]fake.ChangeFunc[v1alpha1.TiKV, *v1alpha1.TiKV]{base}, changes...)...)
+}
+
+func TestWorkerGroupRevision(t *testing.T) {
+	group := fake.FakeObj[v1alpha1.TiKVGroup]("kv")
+	group.Spec.Cluster.Name = "cluster"
+	group.Spec.Template.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker:    v1alpha1.WorkerReference{Name: "z"},
+		Compactor: &v1alpha1.CompactorReference{Name: "a"},
+	}
+	original := group.DeepCopy()
+	worker := func(name string, replicas int32) *v1alpha1.TiKVWorkerGroup {
+		wg := fake.FakeObj[v1alpha1.TiKVWorkerGroup](name)
+		wg.Spec.Cluster.Name = "cluster"
+		wg.Spec.Replicas = ptr.To(replicas)
+		return wg
+	}
+	revision := func(enabled bool, want string, workers ...client.Object) string {
+		t.Helper()
+		c := client.NewFakeClient(workers...)
+		s := &ReconcileContext{State: &state{kvg: group}}
+		var fs []metav1alpha1.Feature
+		if enabled {
+			fs = append(fs, metav1alpha1.TiKVWorkerScaleToZero)
+		}
+		s.SetFeatureGates(features.NewFromFeatures(fs))
+		res, _ := task.RunTask(t.Context(), task.Block(TaskResolveWorkerGroups(s, c), common.TaskRevision(s, c, s.EffectiveGroup)))
+		require.Equal(t, task.SComplete, res.Status(), res.Message())
+		rev, _, _ := s.Revision()
+		kv := TiKVNewer(s.EffectiveGroup(group), rev, s.FeatureGates()).New()
+		require.Equal(t, want, kv.Annotations[v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups])
+		require.Equal(t, original, group)
+		return rev
+	}
+	base := revision(true, "")
+	assert.Equal(t, base, revision(true, "", worker("z", 1), worker("a", 2), worker("other", 0)))
+	assert.Equal(t, base, revision(false, "", worker("z", 0)))
+	single := revision(true, "z", worker("z", 0))
+	assert.NotEqual(t, base, single)
+	both := revision(true, "a,z", worker("z", 0), worker("a", 0))
+	assert.NotEqual(t, single, both)
+	assert.Equal(t, both, revision(true, "a,z", worker("a", 0), worker("z", 0)))
 }

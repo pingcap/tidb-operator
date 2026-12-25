@@ -66,6 +66,15 @@ func NewFromObject[
 	return NewFromFeatures(scope.From[S](obj).Features())
 }
 
+// ForObject uses the features applied to an object during a feature rollout.
+func ForObject[S scope.Object[F, T], F client.Object, T runtime.Object](obj F, cluster Gates) Gates {
+	gates := NewFromObject[S](obj)
+	if gates.Enabled(meta.FeatureModification) {
+		return gates
+	}
+	return cluster
+}
+
 // NewFromFeatures builds Group/Instance gates from their complete feature list.
 // It never consults default gates; an absent feature is disabled.
 func NewFromFeatures(fs []meta.Feature) Gates {

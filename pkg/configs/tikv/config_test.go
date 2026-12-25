@@ -389,3 +389,23 @@ func TestOverlayWorkerScaleToZeroRequiresHotReload(t *testing.T) {
 	cfg := &Config{}
 	require.ErrorContains(t, cfg.Overlay(cluster, kv, fg, nil), "TiKVWorkerScaleToZero requires TiKVConfigHotReload")
 }
+
+func TestOverlayDrainingWorkerGroup(t *testing.T) {
+	kv := &v1alpha1.TiKV{}
+	kv.Name = "kv-0"
+	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker:    v1alpha1.WorkerReference{Name: "default"},
+		Compactor: &v1alpha1.CompactorReference{Name: "compact"},
+	}
+	kv.Annotations = map[string]string{v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups: "compact"}
+	fg := features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload})
+	ready := sets.New("default", "compact")
+	cfg := &Config{DFS: &DFS{RemoteCompactorAddr: ptr.To("old")}}
+	require.NoError(t, cfg.Overlay(&v1alpha1.Cluster{}, kv, fg, ready))
+	require.Nil(t, cfg.DFS.RemoteCompactorAddr)
+	require.NotNil(t, cfg.KVEngine.RemoteWorkerAddr)
+	require.NotNil(t, cfg.KVEngine.RemoteCoprocessorAddr)
+	cfg = &Config{}
+	require.NoError(t, cfg.Overlay(&v1alpha1.Cluster{}, kv, features.NewFromFeatures(nil), ready))
+	require.NotNil(t, cfg.DFS.RemoteCompactorAddr)
+}

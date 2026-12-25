@@ -106,6 +106,8 @@ func convertTiKVTemplate(tmpl *v1alpha1.TiKVTemplate) *v1alpha1.TiKVTemplate {
 
 	newTmpl.Labels = convertLabels(newTmpl.Labels)
 	newTmpl.Annotations = convertAnnotations(newTmpl.Annotations)
+	// Worker draining changes only the hot-reloaded config.
+	delete(newTmpl.Annotations, v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups)
 
 	// Treat the CRD default as unset so old pod templates do not trigger a restart.
 	if rw := newTmpl.Spec.RemoteWorkers; rw != nil && rw.Coprocessor != nil && coreutil.TiKVRemoteCoprocessorEnabled(rw) {
