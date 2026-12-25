@@ -249,15 +249,12 @@ func (r *Reconciler) enqueueWorkerConsumers(
 		if kv.Spec.RemoteWorkers == nil {
 			continue
 		}
-		fg := features.NewFromObject[scope.TiKV](kv)
-		if !fg.Enabled(metav1alpha1.FeatureModification) {
-			fg = gates
-		}
+		fg := features.ForObject[scope.TiKV](kv, gates)
 		if !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
 			continue
 		}
 		groups := tikvcfg.ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg)
-		if group == groups.Worker || group == groups.Coprocessor || group == groups.Compactor {
+		if groups.Has(group) {
 			q.Add(reconcile.Request{NamespacedName: client.ObjectKeyFromObject(kv)})
 		}
 	}

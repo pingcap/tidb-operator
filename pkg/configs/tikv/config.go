@@ -17,6 +17,7 @@ package tikv
 import (
 	"fmt"
 	"path"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -76,6 +77,18 @@ type WorkerGroups struct {
 	Worker, Coprocessor, Compactor string
 }
 
+func (g WorkerGroups) Has(name string) bool {
+	return name != "" && (g.Worker == name || g.Coprocessor == name || g.Compactor == name)
+}
+
+func ZeroReplicaWorkerGroups(kv *v1alpha1.TiKV) sets.Set[string] {
+	value := kv.Annotations[v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups]
+	if value == "" {
+		return nil
+	}
+	return sets.New(strings.Split(value, ",")...)
+}
+
 // ResolveWorkerGroups follows the legacy coprocessor routing unless independent workers are enabled.
 func ResolveWorkerGroups(refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates) WorkerGroups {
 	name := refs.Worker.Name
@@ -132,16 +145,16 @@ func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg feat
 		if fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !fg.Enabled(metav1alpha1.TiKVConfigHotReload) {
 			return fmt.Errorf("TiKVWorkerScaleToZero requires TiKVConfigHotReload")
 		}
-		c.overlayWorkers(cluster, refs, fg, ready)
+		c.overlayWorkers(cluster, refs, fg, ready, ZeroReplicaWorkerGroups(tikv))
 	}
 
 	return nil
 }
 
-func (c *Config) overlayWorkers(cluster *v1alpha1.Cluster, refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates, ready sets.Set[string]) {
+func (c *Config) overlayWorkers(cluster *v1alpha1.Cluster, refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates, ready, zero sets.Set[string]) {
 	groups := ResolveWorkerGroups(refs, fg)
 	available := func(group string) bool {
-		return !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || ready.Has(group)
+		return !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || (ready.Has(group) && !zero.Has(group))
 	}
 
 	var worker, coprocessor *string

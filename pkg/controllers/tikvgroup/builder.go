@@ -55,7 +55,8 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 			common.TaskStatusPersister(state, r.Client),
 		),
 
-		common.TaskRevision(state, r.Client),
+		tasks.TaskResolveWorkerGroups(state, r.Client),
+		common.TaskRevision(state, r.Client, state.EffectiveGroup),
 		tasks.TaskService(state, r.Client),
 		tasks.TaskUpdater(state, r.Client, r.AllocateFactory),
 		common.TaskGroupStatusSelector(state),

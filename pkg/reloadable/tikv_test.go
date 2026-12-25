@@ -277,3 +277,16 @@ func TestTiKVScaleInAnnotationsAreReloadable(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckTiKVPodWorkerDrainIsReloadable(t *testing.T) {
+	kv := &v1alpha1.TiKV{}
+	pod := &corev1.Pod{}
+	require.NoError(t, EncodeLastTiKVTemplate(kv, pod))
+	kv.Annotations = map[string]string{v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups: "worker"}
+	require.True(t, CheckTiKVPod(kv, pod))
+	require.NoError(t, EncodeLastTiKVTemplate(kv, pod))
+	kv.Annotations = nil
+	require.True(t, CheckTiKVPod(kv, pod))
+	kv.Spec.Version = "v9.0.0"
+	require.False(t, CheckTiKVPod(kv, pod))
+}

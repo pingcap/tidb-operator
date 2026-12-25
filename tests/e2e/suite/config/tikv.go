@@ -362,12 +362,48 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 			}
 			ginkgo.By("Starting TiKV with no ready workers")
 			check(false)
-			for _, replicas := range []int32{1, 0, 1} {
+			scale := func(replicas int32) {
+				ginkgo.GinkgoHelper()
 				ginkgo.By(fmt.Sprintf("Scaling the worker group to %d", replicas))
 				action.MustUpdate[scope.TiKVWorkerGroup](ctx, f, wg, data.WithReplicas[scope.TiKVWorkerGroup](replicas))
-				f.Must(waiter.WaitForTiKVWorkersHealthy(ctx, f.Client, wg, waiter.LongTaskTimeout))
-				check(replicas > 0)
 			}
+			waitForScale := func(available bool) {
+				ginkgo.GinkgoHelper()
+				f.Must(waiter.WaitForTiKVWorkersHealthy(ctx, f.Client, wg, waiter.LongTaskTimeout))
+				check(available)
+			}
+			for _, replicas := range []int32{1, 0, 1} {
+				scale(replicas)
+				waitForScale(replicas > 0)
+			}
+
+			original := kvg.Spec.Template.Spec.Config
+			ginkgo.By("Blocking config reload before scaling in")
+			action.MustUpdate[scope.TiKVGroup](ctx, f, kvg, data.WithTiKVConfig("unknown-field = 123\n"+original))
+			f.Must(waiter.WaitForAnyInstance[scope.TiKVGroup](
+				ctx, f.Client, kvg, waiter.LongTaskTimeout,
+				waiter.AssertInstanceCondition[scope.TiKV](v1alpha1.CondConfigReloaded, metav1.ConditionFalse,
+					waiter.WithConditionReasons(v1alpha1.ReasonTiKVConfigInvalid)),
+				waiter.AssertInstanceCondition[scope.TiKV](v1alpha1.CondSynced, metav1.ConditionFalse),
+			))
+			scale(0)
+			ginkgo.By("Keeping workers available until TiKV has applied the revision without remote addresses")
+			gomega.Eventually(func(g gomega.Gomega) {
+				kvs, err := apicall.ListInstances[scope.TiKVGroup](ctx, f.Client, kvg)
+				g.Expect(err).NotTo(gomega.HaveOccurred())
+				g.Expect(kvs).To(gomega.HaveLen(1))
+				g.Expect(kvs[0].Annotations).To(gomega.HaveKeyWithValue(v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups, wg.Name))
+				g.Expect(coreutil.IsSynced[scope.TiKV](kvs[0])).To(gomega.BeFalse())
+				workers, err := apicall.ListInstances[scope.TiKVWorkerGroup](ctx, f.Client, wg)
+				g.Expect(err).NotTo(gomega.HaveOccurred())
+				g.Expect(workers).To(gomega.HaveLen(1))
+				g.Expect(coreutil.TiKVWorkerAvailable(workers[0])).To(gomega.BeTrue())
+				cfg, err := getTiKVRuntimeConfig(ctx, f, pod)
+				g.Expect(err).NotTo(gomega.HaveOccurred())
+				g.Expect(cfg.KVEngine.Worker).To(gomega.Equal(copr))
+			}).WithContext(ctx).WithTimeout(waiter.LongTaskTimeout).WithPolling(3 * time.Second).Should(gomega.Succeed())
+			action.MustUpdate[scope.TiKVGroup](ctx, f, kvg, data.WithTiKVConfig(original))
+			waitForScale(false)
 		})
 	}, []desc.Option{desc.Features(metav1alpha1.TiKVConfigHotReload, metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.UseTiKVReadyAPI)})
 })
