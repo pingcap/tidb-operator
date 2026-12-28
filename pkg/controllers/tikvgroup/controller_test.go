@@ -20,31 +20,28 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
 
 func TestWorkerScaleRequests(t *testing.T) {
-	cluster := fake.FakeObj[v1alpha1.Cluster]("cluster")
-	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVWorkerScaleToZero}}
-
 	wg := fake.FakeObj[v1alpha1.TiKVWorkerGroup]("worker")
-	wg.Spec.Cluster.Name = cluster.Name
+	wg.Spec.Cluster.Name = "cluster"
 	group := func(name, worker string) *v1alpha1.TiKVGroup {
 		g := fake.FakeObj[v1alpha1.TiKVGroup](name)
-		g.Spec.Cluster.Name = cluster.Name
+		g.Spec.Cluster.Name = "cluster"
 		g.Spec.Template.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{Worker: v1alpha1.WorkerReference{Name: worker}}
 		return g
 	}
-	a, b, other := group("a", wg.Name), group("b", wg.Name), group("other", "unrelated")
-	r := Reconciler{Client: client.NewFakeClient(cluster, a, b, other)}
+	a, b, c := group("a", wg.Name), group("b", "default"), group("c", "default")
+	b.Spec.Template.Spec.RemoteWorkers.Coprocessor = &v1alpha1.CoprocessorReference{Name: wg.Name}
+	c.Spec.Template.Spec.RemoteWorkers.Compactor = &v1alpha1.CompactorReference{Name: wg.Name}
+	other := group("other", wg.Name)
+	other.Spec.Cluster.Name = "another"
+	r := Reconciler{Client: client.NewFakeClient(a, b, c, other, group("unrelated", "other"))}
 	requests := r.workerScaleRequests(t.Context(), wg)
-	require.Len(t, requests, 2)
+	require.Len(t, requests, 3)
 	require.Equal(t, "a", requests[0].Name)
 	require.Equal(t, "b", requests[1].Name)
-
-	cluster.Spec.FeatureGates = nil
-	r.Client = client.NewFakeClient(cluster, a, b, other)
-	require.Empty(t, r.workerScaleRequests(t.Context(), wg))
+	require.Equal(t, "c", requests[2].Name)
 }
