@@ -21,24 +21,32 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 )
 
 func TestWorkerScaleRequests(t *testing.T) {
+	cluster := fake.FakeObj[v1alpha1.Cluster]("cluster")
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVWorkerScaleToZero}}
+
 	// A sync event must wake draining groups even after all references have gone.
 	kv := fake.FakeObj[v1alpha1.TiKV]("kv-0")
-	kv.Spec.Cluster.Name = "cluster"
+	kv.Spec.Cluster.Name = cluster.Name
 	group := func(name string, replicas int32) *v1alpha1.TiKVWorkerGroup {
 		g := fake.FakeObj[v1alpha1.TiKVWorkerGroup](name)
-		g.Spec.Cluster.Name = "cluster"
+		g.Spec.Cluster.Name = cluster.Name
 		g.Spec.Replicas = ptr.To(replicas)
 		return g
 	}
 	a, b, other := group("a", 0), group("b", 1), group("other", 0)
 	other.Spec.Cluster.Name = "another"
-	r := Reconciler{Client: client.NewFakeClient(a, b, other)}
+	r := Reconciler{Client: client.NewFakeClient(cluster, a, b, other)}
 	requests := r.workerScaleRequests(t.Context(), kv)
 	require.Len(t, requests, 1)
 	require.Equal(t, "a", requests[0].Name)
+
+	cluster.Spec.FeatureGates = nil
+	r.Client = client.NewFakeClient(cluster, a, b, other)
+	require.Empty(t, r.workerScaleRequests(t.Context(), kv))
 }

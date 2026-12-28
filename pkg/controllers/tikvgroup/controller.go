@@ -34,9 +34,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tikvgroup/tasks"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/k8s"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -118,25 +121,28 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 }
 
 func (r *Reconciler) workerScaleRequests(ctx context.Context, obj client.Object) []reconcile.Request {
-	cluster := obj.(*v1alpha1.TiKVWorkerGroup).Spec.Cluster.Name
-	groups, err := apicall.ListGroups[scope.TiKVGroup](ctx, r.Client, obj.GetNamespace(), cluster)
+	cluster, err := apicall.GetCluster[scope.TiKVWorkerGroup](ctx, r.Client, obj.(*v1alpha1.TiKVWorkerGroup))
 	if err != nil {
-		r.Logger.Error(err, "cannot list TiKVGroup objects", "cluster", cluster)
+		r.Logger.Error(err, "cannot get cluster for TiKVWorkerGroup", "name", obj.GetName())
 		return nil
 	}
-	// Reconciliation resolves the declared references using the group's feature gates.
-	name := obj.GetName()
+	gates := features.NewFromCluster(cluster.Spec.FeatureGates)
+	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !gates.Enabled(metav1alpha1.FeatureModification) {
+		return nil
+	}
+	groups, err := apicall.ListGroups[scope.TiKVGroup](ctx, r.Client, cluster.Namespace, cluster.Name)
+	if err != nil {
+		r.Logger.Error(err, "cannot list TiKVGroup objects", "cluster", cluster.Name)
+		return nil
+	}
 	var requests []reconcile.Request
 	for _, g := range groups {
 		refs := g.Spec.Template.Spec.RemoteWorkers
-		if refs == nil {
+		fg := features.ForObject[scope.TiKVGroup](g, gates)
+		if refs == nil || !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || !tikvcfg.ResolveWorkerGroups(refs, fg).Has(obj.GetName()) {
 			continue
 		}
-		if refs.Worker.Name == name ||
-			(refs.Coprocessor != nil && refs.Coprocessor.Name == name) ||
-			(refs.Compactor != nil && refs.Compactor.Name == name) {
-			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(g)})
-		}
+		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(g)})
 	}
 	return requests
 }
