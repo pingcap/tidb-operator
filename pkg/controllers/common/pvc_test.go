@@ -29,8 +29,6 @@ import (
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/volumes"
@@ -39,7 +37,7 @@ import (
 type mockTaskPVCState struct {
 	cluster *v1alpha1.Cluster
 	obj     *v1alpha1.PD
-	stateutil.WithScope[scope.PD]
+	fg      features.Gates
 }
 
 func (m *mockTaskPVCState) Cluster() *v1alpha1.Cluster {
@@ -48,6 +46,10 @@ func (m *mockTaskPVCState) Cluster() *v1alpha1.Cluster {
 
 func (m *mockTaskPVCState) Object() *v1alpha1.PD {
 	return m.obj
+}
+
+func (m *mockTaskPVCState) FeatureGates() features.Gates {
+	return m.fg
 }
 
 type mockPVCBuilder struct {
@@ -128,10 +130,14 @@ func TestTaskPVC(t *testing.T) {
 			cluster := fake.FakeObj[v1alpha1.Cluster]("test-cluster")
 			obj := fake.FakeObj[v1alpha1.PD]("test-pd")
 
-			cluster.Spec.FeatureGates = []meta.FeatureGate{{Name: meta.VolumeAttributesClass, Enabled: &c.enableVAC}}
+			fg := features.NewFromFeatures(nil)
+			if c.enableVAC {
+				fg = features.NewFromFeatures([]meta.Feature{meta.VolumeAttributesClass})
+			}
 			state := &mockTaskPVCState{
 				cluster: cluster,
 				obj:     obj,
+				fg:      fg,
 			}
 
 			fc := client.NewFakeClient()

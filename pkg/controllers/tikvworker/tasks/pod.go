@@ -48,7 +48,7 @@ func TaskPod(state State, c client.Client, recorder ...record.EventRecorder) tas
 		ck := state.Cluster()
 		obj := state.Object()
 		logger := logr.FromContextOrDiscard(ctx)
-		expected := newPod(ck, obj, features.ForObject[scope.TiKVWorker](ck, obj))
+		expected := newPod(ck, obj, state.FeatureGates())
 		pod := state.Pod()
 		if pod == nil {
 			if err := c.Apply(ctx, expected); err != nil {

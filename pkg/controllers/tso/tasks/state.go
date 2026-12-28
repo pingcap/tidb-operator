@@ -38,6 +38,7 @@ type state struct {
 	isPodTerminating bool
 
 	statusChanged bool
+	stateutil.WithFeatureGates
 }
 
 type State interface {
@@ -49,6 +50,7 @@ type State interface {
 	stateutil.RWPod
 	stateutil.Health
 	stateutil.RWInstanceSlice[*v1alpha1.TSO]
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {

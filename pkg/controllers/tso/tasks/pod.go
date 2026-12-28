@@ -51,7 +51,7 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 		ck := state.Cluster()
 		obj := state.Object()
 		logger := logr.FromContextOrDiscard(ctx)
-		expected := newPod(ck, obj, features.ForObject[scope.TSO](ck, obj))
+		expected := newPod(ck, obj, state.FeatureGates())
 		pod := state.Pod()
 		if pod == nil {
 			if err := c.Apply(ctx, expected); err != nil {

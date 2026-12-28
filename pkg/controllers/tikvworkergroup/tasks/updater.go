@@ -48,7 +48,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 
 		consumers := state.TiKV()
 		for _, kv := range consumers.InstanceSlice() {
-			if !workerDetached(kv, obj.Name, features.ForObject[scope.TiKV](state.Cluster(), kv)) {
+			if !workerDetached(kv, obj.Name, consumers.FeatureGates(kv)) {
 				return task.Wait().With("waiting for TiKV %s to sync without worker group %s", kv.Name, obj.Name)
 			}
 		}
@@ -112,7 +112,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(maxSurge).
 			WithMaxUnavailable(maxUnavailable).
 			WithRevision(updateRevision).
-			WithNewFactory(TiKVWorkerNewer(obj, updateRevision, features.ForObject[scope.TiKVWorkerGroup](state.Cluster(), obj))).
+			WithNewFactory(TiKVWorkerNewer(obj, updateRevision, state.FeatureGates())).
 			WithAddHooks(
 				updater.AllocateName[scope.TiKVWorker](allocator),
 				topoPolicy,

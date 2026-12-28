@@ -126,7 +126,7 @@ func (r *Reconciler) workerScaleRequests(ctx context.Context, obj client.Object)
 		r.Logger.Error(err, "cannot get cluster for TiKVWorkerGroup", "name", obj.GetName())
 		return nil
 	}
-	gates := features.ForCluster(cluster)
+	gates := features.NewFromCluster(cluster.Spec.FeatureGates)
 	// Group gates may lag behind the cluster during a feature rollout.
 	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !gates.Enabled(metav1alpha1.FeatureModification) {
 		return nil

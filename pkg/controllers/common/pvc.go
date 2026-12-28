@@ -32,24 +32,20 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/volumes"
 )
 
-type taskPVCState[S scope.Scheme, F client.Object] interface {
+type taskPVCState[F client.Object] interface {
 	stateutil.Cluster
-	stateutil.ScopedObject[S, F]
+	stateutil.Object[F]
+	stateutil.FeatureGates
 }
 
-func TaskPVC[
-	S scope.Object[F, T],
-	F client.Object,
-	T runtime.Object,
-](state taskPVCState[S, F], c client.Client, vm volumes.ModifierFactory, builder PVCBuilder[F]) task.Task {
+func TaskPVC[F client.Object](state taskPVCState[F], c client.Client, vm volumes.ModifierFactory, builder PVCBuilder[F]) task.Task {
 	return task.NameTaskFunc("PVC", func(ctx context.Context) task.Result {
 		cluster := state.Cluster()
 		obj := state.Object()
 
-		fg := features.ForObject[S](cluster, obj)
-		pvcs := builder.NewPVCs(cluster, obj, fg)
+		pvcs := builder.NewPVCs(cluster, obj, state.FeatureGates())
 
-		if fg.Enabled(meta.VolumeAttributesClass) {
+		if state.FeatureGates().Enabled(meta.VolumeAttributesClass) {
 			if err := volumes.SyncPVCs(ctx, c, pvcs); err != nil {
 				if task.IsWaitError(err) {
 					return task.Wait().With("%v", err)

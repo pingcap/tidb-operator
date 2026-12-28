@@ -20,7 +20,7 @@ import (
 )
 
 func TestGeneratedFeatureLog(t *testing.T) {
-	entries := logs
+	entries := FeatureLogs()
 	if len(entries) == 0 {
 		t.Fatal("empty log")
 	}
@@ -33,7 +33,7 @@ func TestGeneratedFeatureLog(t *testing.T) {
 			t.Fatalf("invalid revision index %d", rev)
 		}
 		seen[rev] = true
-		definitions, err := definitionsAt(hash)
+		definitions, err := DefinitionsAt(hash)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -45,20 +45,21 @@ func TestGeneratedFeatureLog(t *testing.T) {
 		t.Fatal("current hash is stale")
 	}
 	prev := CurrentFeatureGateDefinitionHash
-	definitions, err := definitionsAt(prev)
+	definitions, err := DefinitionsAt(prev)
 	if err != nil {
 		t.Fatal(err)
 	}
 	name := definitions[0].Name
 	definitions[0].Name = "Mutated"
-	again, err := definitionsAt(prev)
+	entries[len(entries)-1][0].Name = "Mutated"
+	again, err := DefinitionsAt(prev)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if again[0].Name != name {
 		t.Fatal("caller mutated shared snapshot")
 	}
-	if _, err := definitionsAt("unknown"); err == nil {
+	if _, err := DefinitionsAt("unknown"); err == nil {
 		t.Fatal("unknown hash accepted")
 	}
 }

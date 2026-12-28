@@ -56,8 +56,7 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 	return task.NameTaskFunc("Pod", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
 
-		cluster, obj := state.Cluster(), state.Object()
-		expected := newPod(cluster, obj, features.ForObject[scope.TiCDC](cluster, obj))
+		expected := newPod(state.Cluster(), state.Object(), state.FeatureGates())
 		pod := state.Pod()
 		if pod == nil {
 			// Pod needs PD address as a parameter

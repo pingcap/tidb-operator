@@ -24,6 +24,18 @@
 // type from their argument. WithScope supplies the method even before the
 // object has been loaded.
 //
+// Consumers embed FeatureGates for reads or RWFeatureGates for both reads
+// and writes. Controller structs embed WithFeatureGates to provide the methods.
+//
+//	type controllerState struct {
+//	    state.WithScope[scope.PD]
+//	    state.WithFeatureGates
+//	}
+//
+// TaskContextFeatureGates runs immediately after TaskContextCluster. It
+// stores the effective gates once per reconciliation. FeatureGates returns
+// nil until that task runs.
+//
 // Store groups related metrics under a single read interface and WStore
 // groups their setters. The revision task writes its result through WRevision.
 // Status tasks read it through Revision before persisting the group status.

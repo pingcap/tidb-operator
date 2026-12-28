@@ -236,7 +236,7 @@ func (r *Reconciler) enqueueWorkerConsumers(
 		return
 	}
 	// With FeatureModification enabled the instance gates can lag behind the cluster.
-	gates := features.ForCluster(cluster)
+	gates := features.NewFromCluster(cluster.Spec.FeatureGates)
 	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !gates.Enabled(metav1alpha1.FeatureModification) {
 		return
 	}
@@ -249,7 +249,7 @@ func (r *Reconciler) enqueueWorkerConsumers(
 		if kv.Spec.RemoteWorkers == nil {
 			continue
 		}
-		fg := features.ForObject[scope.TiKV](cluster, kv)
+		fg := features.ForObject[scope.TiKV](kv, gates)
 		if !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
 			continue
 		}

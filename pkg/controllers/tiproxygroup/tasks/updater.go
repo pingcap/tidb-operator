@@ -112,7 +112,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(maxSurge).
 			WithMaxUnavailable(maxUnavailable).
 			WithRevision(updateRevision).
-			WithNewFactory(TiProxyNewer(proxyg, updateRevision, features.ForObject[scope.TiProxyGroup](state.Cluster(), proxyg))).
+			WithNewFactory(TiProxyNewer(proxyg, updateRevision, state.FeatureGates())).
 			WithAddHooks(
 				updater.AllocateName[scope.TiProxy](allocator),
 				topoPolicy,

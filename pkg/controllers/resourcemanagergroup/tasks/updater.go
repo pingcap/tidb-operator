@@ -89,7 +89,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(ResourceManagerNewer(obj, updateRevision, features.ForObject[scope.ResourceManagerGroup](state.Cluster(), obj))).
+			WithNewFactory(ResourceManagerNewer(obj, updateRevision, state.FeatureGates())).
 			WithAddHooks(
 				updater.AllocateName[scope.ResourceManager](allocator),
 				topoPolicy,

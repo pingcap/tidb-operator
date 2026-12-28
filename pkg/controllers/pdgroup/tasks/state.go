@@ -40,6 +40,8 @@ type state struct {
 
 	statusChanged     bool
 	modeSwitchBlocked bool
+
+	stateutil.WithFeatureGates
 }
 
 type State interface {
@@ -50,6 +52,7 @@ type State interface {
 	stateutil.RWStatusChanged
 	stateutil.RWInstanceSlice[*v1alpha1.PD]
 	stateutil.RWRevision
+	stateutil.RWFeatureGates
 
 	SetModeSwitchBlocked(bool)
 	ModeSwitchBlocked() bool

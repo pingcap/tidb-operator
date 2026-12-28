@@ -346,7 +346,7 @@ func TestConfigHotReloadReconcileFlow(t *testing.T) {
 	assert.Equal(t, v1alpha1.ConfigFile(`log.level = "debug"`), last.Spec.Config)
 	restart := latest.DeepCopy()
 	restart.Spec.UpdateStrategy.Config = v1alpha1.ConfigUpdateStrategyRestart
-	assert.False(t, reloadable.CheckTiKVPod(cluster, restart, &pod), "switching only the strategy must trigger recreation")
+	assert.False(t, reloadable.CheckTiKVPod(restart, &pod, nil), "switching only the strategy must trigger recreation")
 
 	require.NoError(t, c.Get(t.Context(), key, &latest))
 	_, cached = reloadCache.Get(key)

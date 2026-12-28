@@ -21,7 +21,6 @@ import (
 
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/tiflashapi/v1"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
@@ -92,7 +91,7 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager, fcm 
 		state.SetRegionCount(s.RegionCount)
 		state.SetStoreBusy(s.IsBusy)
 
-		if features.ForObject[scope.TiFlash](state.Cluster(), state.Object()).Enabled(metav1alpha1.UseTiFlashReadyAPI) {
+		if state.FeatureGates().Enabled(metav1alpha1.UseTiFlashReadyAPI) {
 			state.SetHealthy()
 		} else {
 			pod := state.Pod()

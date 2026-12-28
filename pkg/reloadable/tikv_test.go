@@ -25,6 +25,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 )
 
 func TestCheckTiKVPlacementIsReloadable(t *testing.T) {
@@ -48,7 +49,7 @@ func TestCheckTiKVPlacementIsReloadable(t *testing.T) {
 		},
 	}
 
-	assert.True(t, CheckTiKV(&v1alpha1.Cluster{}, group, instance))
+	assert.True(t, CheckTiKV(group, instance, nil))
 }
 
 func TestCheckTiKVPodPlacementIsReloadable(t *testing.T) {
@@ -67,7 +68,7 @@ func TestCheckTiKVPodPlacementIsReloadable(t *testing.T) {
 		Exclusive: ptr.To(true),
 	}
 
-	assert.True(t, CheckTiKVPod(&v1alpha1.Cluster{}, currentInstance, pod))
+	assert.True(t, CheckTiKVPod(currentInstance, pod, nil))
 }
 
 func TestCheckTiKVCacheTTLSecondsIsReloadable(t *testing.T) {
@@ -89,7 +90,7 @@ func TestCheckTiKVCacheTTLSecondsIsReloadable(t *testing.T) {
 		},
 	}
 
-	assert.True(t, CheckTiKV(&v1alpha1.Cluster{}, group, instance))
+	assert.True(t, CheckTiKV(group, instance, nil))
 }
 
 func TestCheckTiKVPodCacheTTLSecondsIsReloadable(t *testing.T) {
@@ -106,7 +107,7 @@ func TestCheckTiKVPodCacheTTLSecondsIsReloadable(t *testing.T) {
 	currentInstance := lastInstance.DeepCopy()
 	currentInstance.Spec.CacheTTLSeconds = ptr.To[int64](600)
 
-	assert.True(t, CheckTiKVPod(&v1alpha1.Cluster{}, currentInstance, pod))
+	assert.True(t, CheckTiKVPod(currentInstance, pod, nil))
 }
 
 func TestCheckTiKVMinReadyForLeaderSecondsIsReloadable(t *testing.T) {
@@ -128,7 +129,7 @@ func TestCheckTiKVMinReadyForLeaderSecondsIsReloadable(t *testing.T) {
 		},
 	}
 
-	assert.True(t, CheckTiKV(&v1alpha1.Cluster{}, group, instance))
+	assert.True(t, CheckTiKV(group, instance, nil))
 }
 
 func TestCheckTiKVPodMinReadyForLeaderSecondsIsReloadable(t *testing.T) {
@@ -145,7 +146,7 @@ func TestCheckTiKVPodMinReadyForLeaderSecondsIsReloadable(t *testing.T) {
 	currentInstance := lastInstance.DeepCopy()
 	currentInstance.Spec.MinReadyForLeaderSeconds = ptr.To[int64](60)
 
-	assert.True(t, CheckTiKVPod(&v1alpha1.Cluster{}, currentInstance, pod))
+	assert.True(t, CheckTiKVPod(currentInstance, pod, nil))
 }
 
 func TestCheckTiKVRemoteCoprocessorChanges(t *testing.T) {
@@ -195,13 +196,13 @@ func TestCheckTiKVRemoteCoprocessorChanges(t *testing.T) {
 					},
 				},
 			}
-			assert.Equal(t, tc.reloadable, CheckTiKV(&v1alpha1.Cluster{}, group, lastInstance))
+			assert.Equal(t, tc.reloadable, CheckTiKV(group, lastInstance, nil))
 
 			pod := &corev1.Pod{}
 			require.NoError(t, EncodeLastTiKVTemplate(lastInstance, pod))
 			currentInstance := lastInstance.DeepCopy()
 			currentInstance.Spec.RemoteWorkers.Coprocessor.Enabled = tc.newEnabled
-			assert.Equal(t, tc.reloadable, CheckTiKVPod(&v1alpha1.Cluster{}, currentInstance, pod))
+			assert.Equal(t, tc.reloadable, CheckTiKVPod(currentInstance, pod, nil))
 		})
 	}
 }
@@ -220,7 +221,7 @@ func TestCheckTiKVPodVersionChangeIsNotReloadable(t *testing.T) {
 	currentInstance := lastInstance.DeepCopy()
 	currentInstance.Spec.Version = "v1.3.3"
 
-	assert.False(t, CheckTiKVPod(&v1alpha1.Cluster{}, currentInstance, pod))
+	assert.False(t, CheckTiKVPod(currentInstance, pod, nil))
 }
 
 func TestVolumeRequestDecreaseIsReloadable(t *testing.T) {
@@ -231,9 +232,9 @@ func TestVolumeRequestDecreaseIsReloadable(t *testing.T) {
 	group := &v1alpha1.TiKVGroup{}
 	group.Spec.Template.Spec = *instance.Spec.TiKVTemplateSpec.DeepCopy()
 	group.Spec.Template.Spec.Volumes[0].Storage = resource.MustParse("50Gi")
-	require.True(t, CheckTiKV(&v1alpha1.Cluster{}, group, instance))
+	require.True(t, CheckTiKV(group, instance, nil))
 	instance.Spec.TiKVTemplateSpec = *group.Spec.Template.Spec.DeepCopy()
-	require.True(t, CheckTiKVPod(&v1alpha1.Cluster{}, instance, pod))
+	require.True(t, CheckTiKVPod(instance, pod, nil))
 	require.Zero(t, instance.Spec.Volumes[0].Storage.Cmp(resource.MustParse("50Gi")))
 }
 
@@ -267,21 +268,20 @@ func TestTiKVScaleInAnnotationsAreReloadable(t *testing.T) {
 				beforeCheck := current.DeepCopy()
 
 				group := &v1alpha1.TiKVGroup{}
-				assert.True(t, CheckTiKV(&v1alpha1.Cluster{}, group, current))
-				assert.True(t, CheckTiKVPod(&v1alpha1.Cluster{}, current, pod))
+				assert.True(t, CheckTiKV(group, current, nil))
+				assert.True(t, CheckTiKVPod(current, pod, nil))
 				assert.Equal(t, beforeCheck, current, "comparison must not remove annotations from the instance")
 
 				current.Annotations["example.com/restart"] = "changed"
-				assert.False(t, CheckTiKV(&v1alpha1.Cluster{}, group, current))
-				assert.False(t, CheckTiKVPod(&v1alpha1.Cluster{}, current, pod))
+				assert.False(t, CheckTiKV(group, current, nil))
+				assert.False(t, CheckTiKVPod(current, pod, nil))
 			})
 		}
 	}
 }
 
 func TestWorkerSwitchesAreReloadable(t *testing.T) {
-	cluster := &v1alpha1.Cluster{}
-	cluster.Spec.FeatureGates = []meta.FeatureGate{{Name: meta.TiKVWorkerScaleToZero}, {Name: meta.TiKVConfigHotReload}, {Name: meta.IndependentKVEngineWorker}}
+	fg := features.NewFromFeatures([]meta.Feature{meta.TiKVWorkerScaleToZero, meta.TiKVConfigHotReload, meta.IndependentKVEngineWorker})
 	kv := &v1alpha1.TiKV{}
 	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
 		Worker:      v1alpha1.WorkerReference{Name: "worker"},
@@ -295,37 +295,16 @@ func TestWorkerSwitchesAreReloadable(t *testing.T) {
 	refs := kv.Spec.RemoteWorkers
 	for _, enabled := range []**bool{&refs.Worker.Enabled, &refs.Coprocessor.Enabled, &refs.Compactor.Enabled} {
 		*enabled = ptr.To(true)
-		require.True(t, CheckTiKVPod(&v1alpha1.Cluster{}, kv, pod))
+		require.True(t, CheckTiKVPod(kv, pod, nil))
 		*enabled = ptr.To(false)
-		require.False(t, CheckTiKVPod(&v1alpha1.Cluster{}, kv, pod))
-		require.True(t, CheckTiKV(cluster, group, kv))
-		require.True(t, CheckTiKVPod(cluster, kv, pod))
+		require.False(t, CheckTiKVPod(kv, pod, nil))
+		require.True(t, CheckTiKV(group, kv, fg))
+		require.True(t, CheckTiKVPod(kv, pod, fg))
 		require.NoError(t, EncodeLastTiKVTemplate(kv, pod))
 		*enabled = nil
-		require.True(t, CheckTiKVPod(cluster, kv, pod))
+		require.True(t, CheckTiKVPod(kv, pod, fg))
 		require.NoError(t, EncodeLastTiKVTemplate(kv, pod))
 	}
 	refs.Worker.Name = "other"
-	require.False(t, CheckTiKVPod(cluster, kv, pod))
-}
-
-func TestWorkerReloadUsesTargetFeatures(t *testing.T) {
-	cluster := &v1alpha1.Cluster{}
-	group := &v1alpha1.TiKVGroup{}
-	kv := &v1alpha1.TiKV{}
-	kv.Spec.Features = []meta.Feature{meta.FeatureModification, meta.IndependentKVEngineWorker}
-	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{Worker: v1alpha1.WorkerReference{Name: "worker"}}
-	pod := &corev1.Pod{}
-	require.NoError(t, EncodeLastTiKVTemplate(kv, pod))
-
-	group.Spec.Features = []meta.Feature{meta.FeatureModification, meta.IndependentKVEngineWorker, meta.TiKVConfigHotReload, meta.TiKVWorkerScaleToZero}
-	group.Spec.Template.Spec = *kv.Spec.TiKVTemplateSpec.DeepCopy()
-	group.Spec.Template.Spec.RemoteWorkers.Worker.Enabled = ptr.To(false)
-	require.True(t, CheckTiKV(cluster, group, kv))
-
-	// The Pod check follows the instance's own gates until it receives the new features.
-	kv.Spec.TiKVTemplateSpec = *group.Spec.Template.Spec.DeepCopy()
-	require.False(t, CheckTiKVPod(cluster, kv, pod))
-	kv.Spec.Features = group.Spec.Features
-	require.True(t, CheckTiKVPod(cluster, kv, pod))
+	require.False(t, CheckTiKVPod(kv, pod, fg))
 }

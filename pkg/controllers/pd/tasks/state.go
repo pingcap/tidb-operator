@@ -40,6 +40,8 @@ type state struct {
 	statusChanged bool
 
 	healthy bool
+
+	stateutil.WithFeatureGates
 }
 
 type State interface {
@@ -51,6 +53,7 @@ type State interface {
 	stateutil.RWPod
 	stateutil.RWHealth
 	stateutil.RWInstanceSlice[*v1alpha1.PD]
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {

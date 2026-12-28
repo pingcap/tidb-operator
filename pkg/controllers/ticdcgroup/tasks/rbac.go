@@ -24,14 +24,12 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
 func TaskRBAC(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("RBAC", func(ctx context.Context) task.Result {
-		fg := features.ForObject[scope.TiCDCGroup](state.Cluster(), state.Object())
+		fg := state.FeatureGates()
 		if !fg.Enabled(metav1alpha1.TiCDCDynamicSecretSyncer) {
 			return task.Complete().With("feature TiCDCDynamicSecretSyncer is not enabled")
 		}

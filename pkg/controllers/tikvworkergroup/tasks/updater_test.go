@@ -25,7 +25,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
@@ -126,7 +125,7 @@ func TestWorkerScaleInDuringFeatureRollout(t *testing.T) {
 			s.SetCluster(cluster)
 			s.SetObject(wg)
 			// The worker group may still have its previous gates during rollout.
-			wg.Spec.Features = []metav1alpha1.Feature{modification, reload, independent, scale}
+			s.SetFeatureGates(features.NewFromFeatures([]metav1alpha1.Feature{modification, reload, independent, scale}))
 			s.SetInstanceSlice([]*v1alpha1.TiKVWorker{{}})
 			require.True(t, CondNeedsTiKVs(s).Satisfy())
 
@@ -151,8 +150,8 @@ func TestWorkerScaleInDuringFeatureRollout(t *testing.T) {
 				peer.Spec.RemoteWorkers.Coprocessor.Enabled = ptr.To(false)
 			}
 			s.TiKV().SetInstanceSlice([]*v1alpha1.TiKV{peer, kv})
-			require.True(t, workerDetached(peer, wg.Name, features.ForObject[scope.TiKV](cluster, peer)))
-			require.False(t, workerDetached(kv, wg.Name, features.ForObject[scope.TiKV](cluster, kv)))
+			require.True(t, workerDetached(peer, wg.Name, s.TiKV().FeatureGates(peer)))
+			require.False(t, workerDetached(kv, wg.Name, s.TiKV().FeatureGates(kv)))
 			res, _ := task.RunTask(t.Context(), TaskUpdater(s, nil, nil))
 			require.Equal(t, task.SWait, res.Status(), res.Message())
 			require.Contains(t, res.Message(), "TiKV old ")

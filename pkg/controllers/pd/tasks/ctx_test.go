@@ -15,6 +15,7 @@
 package tasks
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,6 +26,7 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	pdapi "github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
@@ -60,6 +62,7 @@ func TestContextInfoValidatesNameBeforeReadyAPI(t *testing.T) {
 			st := NewState(client.ObjectKeyFromObject(pd))
 			st.SetObject(pd)
 			st.SetCluster(cluster)
+			task.RunTask(context.Background(), common.TaskContextFeatureGates(st))
 			state := &ReconcileContext{State: st}
 			controller := gomock.NewController(t)
 			pc := pdm.NewMockPDClient(controller)

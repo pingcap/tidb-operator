@@ -24,7 +24,6 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	tidbcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tidb"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/toml"
@@ -37,8 +36,7 @@ func TaskConfigMap(state *ReconcileContext, c client.Client) task.Task {
 		if err := decoder.Decode([]byte(state.Object().Spec.Config), &cfg); err != nil {
 			return task.Fail().With("tidb config cannot be decoded: %v", err)
 		}
-		cluster, obj := state.Cluster(), state.Object()
-		if err := cfg.Overlay(cluster, obj, features.ForObject[scope.TiDB](cluster, obj)); err != nil {
+		if err := cfg.Overlay(state.Cluster(), state.Object(), state.FeatureGates()); err != nil {
 			return task.Fail().With("cannot generate tidb config: %v", err)
 		}
 

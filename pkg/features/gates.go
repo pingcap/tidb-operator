@@ -33,10 +33,10 @@ func (g gates) Enabled(feat meta.Feature) bool {
 }
 
 // Current defaults are constructed once and shared as a read-only fallback.
-var defaultGates = newFromLogs(logs[len(logs)-1])
+var defaultGates = NewFromLogs(logs[len(logs)-1])
 
-// newFromLogs constructs default gates from a complete feature log snapshot.
-func newFromLogs(definitions []FeatureLog) Gates {
+// NewFromLogs constructs default gates from a complete feature log snapshot.
+func NewFromLogs(definitions []FeatureLog) Gates {
 	defaults := make(gates, len(definitions))
 	for _, definition := range definitions {
 		defaults[definition.Name] = definition.Default
@@ -44,17 +44,17 @@ func newFromLogs(definitions []FeatureLog) Gates {
 	return defaults
 }
 
-// newFromHash reconstructs the default gates at hash.
+// NewFromHash reconstructs the default gates at hash.
 // Unknown hashes, including an empty hash, return an error.
-func newFromHash(hash string) (Gates, error) {
-	definitions, err := definitionsAt(hash)
+func NewFromHash(hash string) (Gates, error) {
+	definitions, err := DefinitionsAt(hash)
 	if err != nil {
 		return nil, err
 	}
 	if hash == CurrentFeatureGateDefinitionHash {
 		return defaultGates, nil
 	}
-	return newFromLogs(definitions), nil
+	return NewFromLogs(definitions), nil
 }
 
 // NewFromObject constructs gates using only the Group/Instance features field.
@@ -64,6 +64,15 @@ func NewFromObject[
 	T runtime.Object,
 ](obj F) Gates {
 	return NewFromFeatures(scope.From[S](obj).Features())
+}
+
+// ForObject uses the features applied to an object during a feature rollout.
+func ForObject[S scope.Object[F, T], F client.Object, T runtime.Object](obj F, cluster Gates) Gates {
+	gates := NewFromObject[S](obj)
+	if gates.Enabled(meta.FeatureModification) {
+		return gates
+	}
+	return cluster
 }
 
 // NewFromFeatures builds Group/Instance gates from their complete feature list.
@@ -89,23 +98,23 @@ func (g *clusterGates) Enabled(feat meta.Feature) bool {
 	return g.defaults.Enabled(feat)
 }
 
-// newFromCluster applies Cluster spec overrides over the current default gates.
+// NewFromCluster applies Cluster spec overrides over the current default gates.
 // An omitted Enabled means true; an omitted feature uses its default.
-func newFromCluster(fs []meta.FeatureGate) Gates {
-	return newFromClusterWithDefaults(fs, defaultGates)
+func NewFromCluster(fs []meta.FeatureGate) Gates {
+	return NewFromClusterWithDefaults(fs, defaultGates)
 }
 
-// newFromClusterWithHash applies Cluster spec overrides over historical defaults.
-func newFromClusterWithHash(fs []meta.FeatureGate, hash string) (Gates, error) {
-	defaults, err := newFromHash(hash)
+// NewFromClusterWithHash applies Cluster spec overrides over historical defaults.
+func NewFromClusterWithHash(fs []meta.FeatureGate, hash string) (Gates, error) {
+	defaults, err := NewFromHash(hash)
 	if err != nil {
 		return nil, err
 	}
-	return newFromClusterWithDefaults(fs, defaults), nil
+	return NewFromClusterWithDefaults(fs, defaults), nil
 }
 
-// newFromClusterWithDefaults applies Cluster spec overrides over the supplied default gates.
-func newFromClusterWithDefaults(fs []meta.FeatureGate, defaults Gates) Gates {
+// NewFromClusterWithDefaults applies Cluster spec overrides over the supplied default gates.
+func NewFromClusterWithDefaults(fs []meta.FeatureGate, defaults Gates) Gates {
 	overrides := make(gates, len(fs))
 	for _, feature := range fs {
 		overrides[feature.Name] = feature.Enabled == nil || *feature.Enabled

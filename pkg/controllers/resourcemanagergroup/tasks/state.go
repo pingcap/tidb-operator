@@ -36,6 +36,7 @@ type state struct {
 	collisionCount  int32
 
 	statusChanged bool
+	stateutil.WithFeatureGates
 }
 
 type State interface {
@@ -46,6 +47,7 @@ type State interface {
 	stateutil.RWStatusChanged
 	stateutil.RWInstanceSlice[*v1alpha1.ResourceManager]
 	stateutil.RWRevision
+	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {

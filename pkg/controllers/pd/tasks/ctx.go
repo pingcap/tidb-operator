@@ -24,7 +24,6 @@ import (
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/compatibility"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
@@ -78,7 +77,7 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager) task
 		ready := true // default to true for backward compatibility
 
 		// Only call GetMemberReady if the feature gate is enabled and version supports it
-		if features.ForObject[scope.PD](state.Cluster(), state.Object()).Enabled(metav1alpha1.UsePDReadyAPI) {
+		if state.FeatureGates().Enabled(metav1alpha1.UsePDReadyAPI) {
 			version := semver.MustParse(pd.Spec.Version)
 			if compatibility.Check(version, compatibility.PDReadyAPI) {
 				if err := coreutil.ValidateInstanceName(pd.Name); err != nil {

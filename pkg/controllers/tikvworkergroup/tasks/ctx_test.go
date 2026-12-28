@@ -26,6 +26,7 @@ import (
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -48,7 +49,7 @@ func TestTiKVContextForScaleToZero(t *testing.T) {
 	wg.Spec.Replicas = ptr.To[int32](0)
 	s.SetObject(wg)
 	s.SetCluster(cluster)
-	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVWorkerScaleToZero}}
+	s.SetFeatureGates(features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero}))
 	require.False(t, needs.Satisfy())
 	worker := fake.FakeObj[v1alpha1.TiKVWorker]("wg-0")
 	s.SetInstanceSlice([]*v1alpha1.TiKVWorker{worker})
@@ -67,6 +68,6 @@ func TestTiKVContextForScaleToZero(t *testing.T) {
 	wg.Spec.Replicas = ptr.To[int32](1)
 	require.False(t, needs.Satisfy())
 	wg.Spec.Replicas = ptr.To[int32](0)
-	cluster.Spec.FeatureGates = nil
+	s.SetFeatureGates(features.NewFromFeatures(nil))
 	require.False(t, needs.Satisfy())
 }
