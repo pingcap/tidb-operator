@@ -89,7 +89,7 @@ spec:
               drainingWorkerGroups:
                 description: |-
                   DrainingWorkerGroups lists referenced worker groups with zero desired replicas.
-                  TiKVGroup manages this field so routing changes advance the instance generation.
+                  The operator derives this list when reconciling TiKVGroup and copies it to each TiKV.
                 items:
                   type: string
                 type: array

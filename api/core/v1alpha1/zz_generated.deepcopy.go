@@ -5292,11 +5292,6 @@ func (in *TiKVSpec) DeepCopyInto(out *TiKVSpec) {
 			(*out)[key] = val
 		}
 	}
-	if in.DrainingWorkerGroups != nil {
-		in, out := &in.DrainingWorkerGroups, &out.DrainingWorkerGroups
-		*out = make([]string, len(*in))
-		copy(*out, *in)
-	}
 	if in.Offline != nil {
 		in, out := &in.Offline, &out.Offline
 		*out = new(bool)
@@ -5425,6 +5420,11 @@ func (in *TiKVTemplateSpec) DeepCopyInto(out *TiKVTemplateSpec) {
 		in, out := &in.RemoteWorkers, &out.RemoteWorkers
 		*out = new(TiKVRemoteWorkers)
 		(*in).DeepCopyInto(*out)
+	}
+	if in.DrainingWorkerGroups != nil {
+		in, out := &in.DrainingWorkerGroups, &out.DrainingWorkerGroups
+		*out = make([]string, len(*in))
+		copy(*out, *in)
 	}
 	if in.Overlay != nil {
 		in, out := &in.Overlay, &out.Overlay

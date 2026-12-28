@@ -283,6 +283,7 @@ func TestCheckTiKVPodWorkerDrainIsReloadable(t *testing.T) {
 	pod := &corev1.Pod{}
 	require.NoError(t, EncodeLastTiKVTemplate(kv, pod))
 	kv.Spec.DrainingWorkerGroups = []string{"worker"}
+	require.True(t, CheckTiKV(&v1alpha1.TiKVGroup{}, kv))
 	require.True(t, CheckTiKVPod(kv, pod))
 	require.NoError(t, EncodeLastTiKVTemplate(kv, pod))
 	kv.Spec.DrainingWorkerGroups = nil

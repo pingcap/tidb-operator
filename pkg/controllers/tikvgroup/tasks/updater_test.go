@@ -346,7 +346,7 @@ func TestTiKVNewerCopiesTemplateCacheTTLSeconds(t *testing.T) {
 		return obj
 	})
 
-	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil), nil).New()
+	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New()
 	require.NotNil(t, tikv.Spec.CacheTTLSeconds)
 	assert.Equal(t, int64(600), *tikv.Spec.CacheTTLSeconds)
 }
@@ -357,14 +357,14 @@ func TestTiKVNewerCopiesTemplateMinReadyForLeaderSeconds(t *testing.T) {
 		return obj
 	})
 
-	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil), nil).New()
+	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New()
 	require.NotNil(t, tikv.Spec.MinReadyForLeaderSeconds)
 	assert.Equal(t, int64(60), *tikv.Spec.MinReadyForLeaderSeconds)
 }
 
 func fakeAvailableTiKV(name string, kvg *v1alpha1.TiKVGroup, rev string, changes ...fake.ChangeFunc[v1alpha1.TiKV, *v1alpha1.TiKV]) *v1alpha1.TiKV {
 	base := func(obj *v1alpha1.TiKV) *v1alpha1.TiKV {
-		tikv := TiKVNewer(kvg, rev, features.NewFromFeatures(nil), nil).New()
+		tikv := TiKVNewer(kvg, rev, features.NewFromFeatures(nil)).New()
 		tikv.Name = ""
 		tikv.Status.Conditions = append(tikv.Status.Conditions, metav1.Condition{
 			Type:               v1alpha1.CondReady,
@@ -411,27 +411,22 @@ func TestWorkerGroupRevision(t *testing.T) {
 			c.WithError("list", "tikvworkergroups", fmt.Errorf("unexpected worker group query"))
 		}
 		s.SetFeatureGates(features.NewFromFeatures(fs))
-		res, _ := task.RunTask(t.Context(), common.TaskRevisionWithInstanceSpec(s, c, s.ResolveInstanceSpec))
-		require.Same(t, group, s.Object())
+		res, _ := task.RunTask(t.Context(), task.Block(
+			task.If(CondNeedsWorkerGroups(s), TaskResolveWorkerGroups(s, c)),
+			common.TaskRevision(s, c),
+		))
+		require.Equal(t, want, s.Object().Spec.Template.Spec.DrainingWorkerGroups)
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 		rev, _, _ := s.Revision()
-		kv := TiKVNewer(s.Object(), rev, s.FeatureGates(), s.drainingWorkerGroups).New()
+		kv := TiKVNewer(s.Object(), rev, s.FeatureGates()).New()
 		require.Equal(t, want, kv.Spec.DrainingWorkerGroups)
 		var revisions appsv1.ControllerRevisionList
 		require.NoError(t, c.List(t.Context(), &revisions))
 		require.Len(t, revisions.Items, 1)
-		var data struct {
-			Spec         v1alpha1.TiKVGroupSpec
-			InstanceSpec *v1alpha1.TiKVSpec
-		}
+		var data v1alpha1.TiKVGroup
 		require.NoError(t, json.Unmarshal(revisions.Items[0].Data.Raw, &data))
+		require.Equal(t, want, data.Spec.Template.Spec.DrainingWorkerGroups)
 		require.Equal(t, original.Spec.Template.Annotations, data.Spec.Template.Annotations)
-		if len(want) == 0 {
-			require.Nil(t, data.InstanceSpec)
-		} else {
-			require.NotNil(t, data.InstanceSpec)
-			require.Equal(t, want, data.InstanceSpec.DrainingWorkerGroups)
-		}
 		require.Equal(t, original, group)
 		return rev
 	}
@@ -443,6 +438,11 @@ func TestWorkerGroupRevision(t *testing.T) {
 	both := revision(true, []string{"a", "z"}, worker("z", 0), worker("a", 0))
 	assert.NotEqual(t, single, both)
 	assert.Equal(t, both, revision(true, []string{"a", "z"}, worker("a", 0), worker("z", 0)))
+
+	// Explicit template values cannot override the current worker replica counts.
+	group.Spec.Template.Spec.DrainingWorkerGroups = []string{"z"}
+	original = group.DeepCopy()
+	assert.Equal(t, base, revision(true, nil, worker("z", 1)))
 }
 
 func TestWorkerGroupRevisionLookupFailure(t *testing.T) {
@@ -452,7 +452,10 @@ func TestWorkerGroupRevisionLookupFailure(t *testing.T) {
 	s.SetFeatureGates(features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero}))
 	c := client.NewFakeClient()
 	c.WithError("list", "tikvworkergroups", fmt.Errorf("worker groups unavailable"))
-	run := common.TaskRevisionWithInstanceSpec(s, c, s.ResolveInstanceSpec)
+	run := task.Block(
+		task.If(CondNeedsWorkerGroups(s), TaskResolveWorkerGroups(s, c)),
+		common.TaskRevision(s, c),
+	)
 
 	// A group without references does not need a worker lookup.
 	res, _ := task.RunTask(t.Context(), run)

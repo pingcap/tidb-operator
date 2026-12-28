@@ -116,6 +116,9 @@ func convertTiKVTemplate(tmpl *v1alpha1.TiKVTemplate) *v1alpha1.TiKVTemplate {
 		newTmpl.Spec.PreStop.Image = nil
 	}
 
+	// Worker routing changes are applied by the config reload task.
+	newTmpl.Spec.DrainingWorkerGroups = nil
+
 	// server labels can be updated dynamically
 	newTmpl.Spec.Server.Labels = nil
 

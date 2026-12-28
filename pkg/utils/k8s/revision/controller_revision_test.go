@@ -38,14 +38,14 @@ func TestProgressingDoesNotChangeRevision(t *testing.T) {
 	group := fake.FakeObj[v1alpha1.TiKVGroup]("aaa")
 	gvk, err := apiutil.GVKForObject(group, scheme.Scheme)
 	require.NoError(t, err)
-	before, err := getPatch(group, gvk, nil)
+	before, err := getPatch(group, gvk)
 	require.NoError(t, err)
 	group.Spec.Progressing = ptr.To(false)
-	paused, err := getPatch(group, gvk, nil)
+	paused, err := getPatch(group, gvk)
 	require.NoError(t, err)
 	assert.Equal(t, before, paused)
 	group.Spec.Progressing = ptr.To(true)
-	resumed, err := getPatch(group, gvk, nil)
+	resumed, err := getPatch(group, gvk)
 	require.NoError(t, err)
 	assert.Equal(t, before, resumed)
 }
@@ -229,17 +229,17 @@ func TestGetCurrentAndUpdate(t *testing.T) {
 	gvk, err := apiutil.GVKForObject(pdg, scheme.Scheme)
 	require.NoError(t, err)
 
-	rev1, err := newRevision(pdg, "pd", nil, gvk, 0, ptr.To[int32](0), nil)
+	rev1, err := newRevision(pdg, "pd", nil, gvk, 0, ptr.To[int32](0))
 	require.NoError(t, err)
 
 	pdg2 := pdg.DeepCopy()
 	pdg2.Spec.Replicas = ptr.To[int32](3)
-	rev2, err := newRevision(pdg2, "pd", nil, gvk, 1, ptr.To[int32](0), nil)
+	rev2, err := newRevision(pdg2, "pd", nil, gvk, 1, ptr.To[int32](0))
 	require.NoError(t, err)
 
 	pdg3 := pdg.DeepCopy()
 	pdg3.Spec.Template.Spec.Version = "xxx"
-	rev3, err := newRevision(pdg3, "pd", nil, gvk, 2, ptr.To[int32](0), nil)
+	rev3, err := newRevision(pdg3, "pd", nil, gvk, 2, ptr.To[int32](0))
 	require.NoError(t, err)
 
 	require.Equal(t, rev1.Name, rev2.Name)
@@ -291,7 +291,7 @@ func TestGetCurrentAndUpdate(t *testing.T) {
 					return revision, nil
 				},
 			}
-			curRev, updRev, _, err := GetCurrentAndUpdate(context.TODO(), tt.group, "pd", nil, tt.revisions, cli, tt.accessor.Status.CurrentRevision, tt.accessor.Status.CollisionCount, nil)
+			curRev, updRev, _, err := GetCurrentAndUpdate(context.TODO(), tt.group, "pd", nil, tt.revisions, cli, tt.accessor.Status.CurrentRevision, tt.accessor.Status.CollisionCount)
 			if tt.expectedErr {
 				require.Error(t, err)
 			} else {

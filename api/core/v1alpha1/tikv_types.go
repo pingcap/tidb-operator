@@ -243,6 +243,11 @@ type TiKVTemplateSpec struct {
 	// It only works for nextgen
 	RemoteWorkers *TiKVRemoteWorkers `json:"remoteWorkers,omitempty"`
 
+	// DrainingWorkerGroups lists referenced worker groups with zero desired replicas.
+	// The operator derives this list when reconciling TiKVGroup and copies it to each TiKV.
+	// +optional
+	DrainingWorkerGroups []string `json:"drainingWorkerGroups,omitempty"`
+
 	// Overlay defines a k8s native resource template patch
 	// All resources(pod, pvcs, ...) managed by TiKV can be overlayed by this field
 	Overlay *Overlay `json:"overlay,omitempty"`
@@ -338,11 +343,6 @@ type TiKVSpec struct {
 	// A same tikv group will use a same subdomain
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="subdomain is immutable"
 	Subdomain string `json:"subdomain"`
-
-	// DrainingWorkerGroups lists referenced worker groups with zero desired replicas.
-	// TiKVGroup manages this field so routing changes advance the instance generation.
-	// +optional
-	DrainingWorkerGroups []string `json:"drainingWorkerGroups,omitempty"`
 
 	// Offline marks the store as offline in PD to begin data migration.
 	// When true, the store will be marked as offline in PD.

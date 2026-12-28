@@ -239,6 +239,13 @@ spec:
                       config:
                         description: Config defines config file of TiKV
                         type: string
+                      drainingWorkerGroups:
+                        description: |-
+                          DrainingWorkerGroups lists referenced worker groups with zero desired replicas.
+                          The operator derives this list when reconciling TiKVGroup and copies it to each TiKV.
+                        items:
+                          type: string
+                        type: array
                       image:
                         description: |-
                           Image is tikv's image
