@@ -52,5 +52,13 @@ func TestWorkerScaleRequests(t *testing.T) {
 	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.FeatureModification}}
 	a.Spec.Features = append(a.Spec.Features, metav1alpha1.TiKVWorkerScaleToZero)
 	r.Client = client.NewFakeClient(cluster, a, b, other)
+	require.Equal(t, requests, r.workerScaleRequests(t.Context(), wg))
+
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVWorkerScaleToZero}}
+	r.Client = client.NewFakeClient(cluster, a, b, other)
+	require.Equal(t, requests, r.workerScaleRequests(t.Context(), wg))
+
+	cluster.Spec.FeatureGates = nil
+	r.Client = client.NewFakeClient(cluster, a, b, other)
 	require.Empty(t, r.workerScaleRequests(t.Context(), wg))
 }

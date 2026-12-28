@@ -126,7 +126,8 @@ func (r *Reconciler) workerScaleRequests(ctx context.Context, obj client.Object)
 		return nil
 	}
 	gates := features.NewFromCluster(cluster.Spec.FeatureGates)
-	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
+	// Group gates may lag behind the cluster during a feature rollout.
+	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !gates.Enabled(metav1alpha1.FeatureModification) {
 		return nil
 	}
 	groups, err := apicall.ListGroups[scope.TiKVWorkerGroup](ctx, r.Client, cluster.Namespace, cluster.Name)
