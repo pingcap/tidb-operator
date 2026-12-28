@@ -126,7 +126,7 @@ func (r *Reconciler) workerScaleRequests(ctx context.Context, obj client.Object)
 		return nil
 	}
 	gates := features.NewFromCluster(cluster.Spec.FeatureGates)
-	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !gates.Enabled(metav1alpha1.FeatureModification) {
+	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
 		return nil
 	}
 	groups, err := apicall.ListGroups[scope.TiKVWorkerGroup](ctx, r.Client, cluster.Namespace, cluster.Name)
@@ -137,8 +137,7 @@ func (r *Reconciler) workerScaleRequests(ctx context.Context, obj client.Object)
 	var requests []reconcile.Request
 	for _, g := range groups {
 		// An unrelated TiKV becoming synced can unblock any group draining in this cluster.
-		if coreutil.Replicas[scope.TiKVWorkerGroup](g) != 0 ||
-			!features.ForObject[scope.TiKVWorkerGroup](g, gates).Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
+		if coreutil.Replicas[scope.TiKVWorkerGroup](g) != 0 {
 			continue
 		}
 		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(g)})

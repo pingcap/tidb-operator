@@ -27,7 +27,10 @@ import (
 
 func TestWorkerScaleRequests(t *testing.T) {
 	cluster := fake.FakeObj[v1alpha1.Cluster]("cluster")
-	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVWorkerScaleToZero}}
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{
+		{Name: metav1alpha1.FeatureModification},
+		{Name: metav1alpha1.TiKVWorkerScaleToZero},
+	}
 
 	wg := fake.FakeObj[v1alpha1.TiKVWorkerGroup]("worker")
 	wg.Spec.Cluster.Name = cluster.Name
@@ -38,13 +41,16 @@ func TestWorkerScaleRequests(t *testing.T) {
 		return g
 	}
 	a, b, other := group("a", wg.Name), group("b", wg.Name), group("other", "unrelated")
+	// The group may still have the previous gates during a feature rollout.
+	a.Spec.Features = []metav1alpha1.Feature{metav1alpha1.FeatureModification}
 	r := Reconciler{Client: client.NewFakeClient(cluster, a, b, other)}
 	requests := r.workerScaleRequests(t.Context(), wg)
 	require.Len(t, requests, 2)
 	require.Equal(t, "a", requests[0].Name)
 	require.Equal(t, "b", requests[1].Name)
 
-	cluster.Spec.FeatureGates = nil
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.FeatureModification}}
+	a.Spec.Features = append(a.Spec.Features, metav1alpha1.TiKVWorkerScaleToZero)
 	r.Client = client.NewFakeClient(cluster, a, b, other)
 	require.Empty(t, r.workerScaleRequests(t.Context(), wg))
 }

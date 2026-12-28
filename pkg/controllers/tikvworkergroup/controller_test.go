@@ -28,7 +28,10 @@ import (
 
 func TestWorkerScaleRequests(t *testing.T) {
 	cluster := fake.FakeObj[v1alpha1.Cluster]("cluster")
-	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVWorkerScaleToZero}}
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{
+		{Name: metav1alpha1.FeatureModification},
+		{Name: metav1alpha1.TiKVWorkerScaleToZero},
+	}
 
 	// A sync event must wake draining groups even after all references have gone.
 	kv := fake.FakeObj[v1alpha1.TiKV]("kv-0")
@@ -41,12 +44,15 @@ func TestWorkerScaleRequests(t *testing.T) {
 	}
 	a, b, other := group("a", 0), group("b", 1), group("other", 0)
 	other.Spec.Cluster.Name = "another"
+	// The group may still have the previous gates during a feature rollout.
+	a.Spec.Features = []metav1alpha1.Feature{metav1alpha1.FeatureModification}
 	r := Reconciler{Client: client.NewFakeClient(cluster, a, b, other)}
 	requests := r.workerScaleRequests(t.Context(), kv)
 	require.Len(t, requests, 1)
 	require.Equal(t, "a", requests[0].Name)
 
-	cluster.Spec.FeatureGates = nil
+	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.FeatureModification}}
+	a.Spec.Features = append(a.Spec.Features, metav1alpha1.TiKVWorkerScaleToZero)
 	r.Client = client.NewFakeClient(cluster, a, b, other)
 	require.Empty(t, r.workerScaleRequests(t.Context(), kv))
 }

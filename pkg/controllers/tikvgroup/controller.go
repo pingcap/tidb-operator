@@ -127,7 +127,7 @@ func (r *Reconciler) workerScaleRequests(ctx context.Context, obj client.Object)
 		return nil
 	}
 	gates := features.NewFromCluster(cluster.Spec.FeatureGates)
-	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !gates.Enabled(metav1alpha1.FeatureModification) {
+	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
 		return nil
 	}
 	groups, err := apicall.ListGroups[scope.TiKVGroup](ctx, r.Client, cluster.Namespace, cluster.Name)
@@ -138,8 +138,7 @@ func (r *Reconciler) workerScaleRequests(ctx context.Context, obj client.Object)
 	var requests []reconcile.Request
 	for _, g := range groups {
 		refs := g.Spec.Template.Spec.RemoteWorkers
-		fg := features.ForObject[scope.TiKVGroup](g, gates)
-		if refs == nil || !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || !tikvcfg.ResolveWorkerGroups(refs, fg).Has(obj.GetName()) {
+		if refs == nil || !tikvcfg.ResolveWorkerGroups(refs, gates).Has(obj.GetName()) {
 			continue
 		}
 		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(g)})
