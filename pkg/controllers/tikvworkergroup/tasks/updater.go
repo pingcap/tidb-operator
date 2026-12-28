@@ -46,12 +46,9 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 		logger := logr.FromContextOrDiscard(ctx)
 		obj := state.Object()
 
-		if kvs := state.TiKV().InstanceSlice(); len(kvs) > 0 {
-			clusterGates := features.NewFromCluster(state.Cluster().Spec.FeatureGates)
-			for _, kv := range kvs {
-				if !workerDetached(kv, obj.Name, clusterGates) {
-					return task.Wait().With("waiting for TiKV %s to sync without worker group %s", kv.Name, obj.Name)
-				}
+		for _, kv := range state.TiKV().InstanceSlice() {
+			if !workerDetached(kv, obj.Name, state.FeatureGates()) {
+				return task.Wait().With("waiting for TiKV %s to sync without worker group %s", kv.Name, obj.Name)
 			}
 		}
 
@@ -193,7 +190,7 @@ func TiKVWorkerNewer(wg *v1alpha1.TiKVWorkerGroup, rev string, fg features.Gates
 	})
 }
 
-func workerDetached(kv *v1alpha1.TiKV, group string, clusterGates features.Gates) bool {
+func workerDetached(kv *v1alpha1.TiKV, group string, fg features.Gates) bool {
 	// Annotation-only changes leave generation unchanged. Check the applied revision too.
 	if !scope.From[scope.TiKV](kv).IsUpToDate() || !coreutil.IsSynced[scope.TiKV](kv) {
 		return false
@@ -201,7 +198,6 @@ func workerDetached(kv *v1alpha1.TiKV, group string, clusterGates features.Gates
 	if kv.Spec.RemoteWorkers == nil {
 		return true
 	}
-	fg := features.ForObject[scope.TiKV](kv, clusterGates)
 	if !tikvcfg.ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg).Has(group) {
 		return true
 	}

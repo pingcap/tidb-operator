@@ -42,6 +42,8 @@ func TestWorkerDetached(t *testing.T) {
 	kv.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = "new"
 	require.False(t, workerDetached(kv, "worker", gates))
 	kv.Status.CurrentRevision = "new"
+	// During a rollout TiKV may carry different gates from the worker group.
+	kv.Spec.Features = []metav1alpha1.Feature{metav1alpha1.FeatureModification}
 	require.True(t, workerDetached(kv, "worker", gates))
 	require.False(t, workerDetached(kv, "worker", features.NewFromFeatures(nil)))
 
