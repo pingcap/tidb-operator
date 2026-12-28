@@ -32,13 +32,17 @@ type ReconcileContext struct {
 	State
 }
 
+func CondNeedsWorkerGroups(state State) task.Condition {
+	return task.CondFunc(func() bool {
+		return state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) &&
+			state.Object().Spec.Template.Spec.RemoteWorkers != nil
+	})
+}
+
 func TaskResolveWorkerGroups(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("ResolveWorkerGroups", func(ctx context.Context) task.Result {
 		group := state.Object()
 		refs := group.Spec.Template.Spec.RemoteWorkers
-		if refs == nil || !state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) {
-			return task.Complete().With("worker groups resolved")
-		}
 		workers, err := apicall.ListGroups[scope.TiKVWorkerGroup](ctx, c, group.Namespace, group.Spec.Cluster.Name)
 		if err != nil {
 			return task.Fail().With("cannot list TiKV worker groups: %v", err)

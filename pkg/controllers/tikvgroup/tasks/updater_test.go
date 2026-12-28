@@ -405,9 +405,17 @@ func TestWorkerGroupRevision(t *testing.T) {
 		var fs []metav1alpha1.Feature
 		if enabled {
 			fs = append(fs, metav1alpha1.TiKVWorkerScaleToZero)
+		} else {
+			c.WithError("list", "tikvworkergroups", fmt.Errorf("unexpected worker group query"))
 		}
 		s.SetFeatureGates(features.NewFromFeatures(fs))
-		res, _ := task.RunTask(t.Context(), task.Block(TaskResolveWorkerGroups(s, c), common.TaskRevision(s, c)))
+		res, _ := task.RunTask(t.Context(), task.Block(
+			task.If(CondNeedsWorkerGroups(s), TaskResolveWorkerGroups(s, c)),
+			common.TaskRevision(s, c),
+		))
+		if !enabled {
+			require.Same(t, group, s.Object())
+		}
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 		rev, _, _ := s.Revision()
 		kv := TiKVNewer(s.Object(), rev, s.FeatureGates()).New()

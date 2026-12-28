@@ -56,7 +56,9 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		),
 
 		// Resolve after finalizer updates, which persist the entire group.
-		tasks.TaskResolveWorkerGroups(state, r.Client),
+		task.If(tasks.CondNeedsWorkerGroups(state),
+			tasks.TaskResolveWorkerGroups(state, r.Client),
+		),
 		common.TaskRevision(state, r.Client),
 		tasks.TaskService(state, r.Client),
 		tasks.TaskUpdater(state, r.Client, r.AllocateFactory),
