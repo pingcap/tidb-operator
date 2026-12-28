@@ -18,7 +18,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
@@ -27,6 +26,9 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
+
+// This key is only used in the revision template. TiKVNewer moves its value into the instance spec.
+const zeroReplicaWorkerGroupsKey = "tikv.core.pingcap.com/zero-replica-worker-groups"
 
 type ReconcileContext struct {
 	State
@@ -59,12 +61,12 @@ func TaskResolveWorkerGroups(state *ReconcileContext, c client.Client) task.Task
 		// and instance creation read it through state.Object().
 		group = group.DeepCopy()
 		tmpl := &group.Spec.Template
-		delete(tmpl.Annotations, v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups)
+		delete(tmpl.Annotations, zeroReplicaWorkerGroupsKey)
 		if len(zero) > 0 {
 			if tmpl.Annotations == nil {
 				tmpl.Annotations = map[string]string{}
 			}
-			tmpl.Annotations[v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups] = strings.Join(zero, ",")
+			tmpl.Annotations[zeroReplicaWorkerGroupsKey] = strings.Join(zero, ",")
 		}
 		state.SetObject(group)
 		return task.Complete().With("worker groups resolved")

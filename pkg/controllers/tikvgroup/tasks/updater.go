@@ -16,6 +16,7 @@ package tasks
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -142,6 +143,12 @@ func TiKVNewer(kvg *v1alpha1.TiKVGroup, rev string, fg features.Gates) updater.N
 				Offline:          ptr.To(false),
 			},
 		}
+		// A return to a previous revision must still advance generation so an old
+		// Synced condition cannot authorize scale-in before this reload completes.
+		if zero := tikv.Annotations[zeroReplicaWorkerGroupsKey]; zero != "" {
+			tikv.Spec.ZeroReplicaWorkerGroups = strings.Split(zero, ",")
+		}
+		delete(tikv.Annotations, zeroReplicaWorkerGroupsKey)
 		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
 			tikv.Spec.Subdomain = coreutil.ClusterSubdomain(kvg.Spec.Cluster.Name)
 		}

@@ -8669,6 +8669,13 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              zeroReplicaWorkerGroups:
+                description: |-
+                  ZeroReplicaWorkerGroups lists referenced worker groups with zero desired replicas.
+                  TiKVGroup manages this field so routing changes advance the instance generation.
+                items:
+                  type: string
+                type: array
             required:
             - cluster
             - subdomain

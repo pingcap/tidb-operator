@@ -398,7 +398,7 @@ func TestWorkerGroupRevision(t *testing.T) {
 		wg.Spec.Replicas = ptr.To(replicas)
 		return wg
 	}
-	revision := func(enabled bool, want string, workers ...client.Object) string {
+	revision := func(enabled bool, want []string, workers ...client.Object) string {
 		t.Helper()
 		c := client.NewFakeClient(workers...)
 		s := &ReconcileContext{State: &state{kvg: group}}
@@ -419,16 +419,17 @@ func TestWorkerGroupRevision(t *testing.T) {
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 		rev, _, _ := s.Revision()
 		kv := TiKVNewer(s.Object(), rev, s.FeatureGates()).New()
-		require.Equal(t, want, kv.Annotations[v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups])
+		require.Equal(t, want, kv.Spec.ZeroReplicaWorkerGroups)
+		require.NotContains(t, kv.Annotations, zeroReplicaWorkerGroupsKey)
 		require.Equal(t, original, group)
 		return rev
 	}
-	base := revision(true, "")
-	assert.Equal(t, base, revision(true, "", worker("z", 1), worker("a", 2), worker("other", 0)))
-	assert.Equal(t, base, revision(false, "", worker("z", 0)))
-	single := revision(true, "z", worker("z", 0))
+	base := revision(true, nil)
+	assert.Equal(t, base, revision(true, nil, worker("z", 1), worker("a", 2), worker("other", 0)))
+	assert.Equal(t, base, revision(false, nil, worker("z", 0)))
+	single := revision(true, []string{"z"}, worker("z", 0))
 	assert.NotEqual(t, base, single)
-	both := revision(true, "a,z", worker("z", 0), worker("a", 0))
+	both := revision(true, []string{"a", "z"}, worker("z", 0), worker("a", 0))
 	assert.NotEqual(t, single, both)
-	assert.Equal(t, both, revision(true, "a,z", worker("a", 0), worker("z", 0)))
+	assert.Equal(t, both, revision(true, []string{"a", "z"}, worker("a", 0), worker("z", 0)))
 }

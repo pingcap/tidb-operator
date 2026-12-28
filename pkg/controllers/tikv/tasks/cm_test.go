@@ -1017,6 +1017,14 @@ prefix = "data"
 	check(6, []string{"worker", "coprocessor"}, b, copr, compact)
 	check(6, []string{"worker", "coprocessor"}, b, copr)
 
+	// A worker stays Ready while draining. Reversing a scale operation must reload both transitions.
+	kv.Spec.ZeroReplicaWorkerGroups = []string{"default"}
+	check(7, []string{"coprocessor"}, b, copr)
+	kv.Spec.ZeroReplicaWorkerGroups = nil
+	check(8, []string{"worker", "coprocessor"}, b, copr)
+	kv.Spec.ZeroReplicaWorkerGroups = []string{"default"}
+	check(9, []string{"coprocessor"}, b, copr)
+
 	fc := client.NewFakeClient(cluster, kv)
 	fc.WithError("list", "tikvworkers", stderrors.New("list failed"))
 	run := func() task.Result {
@@ -1030,7 +1038,7 @@ prefix = "data"
 	res := run()
 	require.Equal(t, task.SFail, res.Status())
 	require.Contains(t, res.Message(), "list failed")
-	require.Equal(t, 6, cli.called)
+	require.Equal(t, 9, cli.called)
 
 	// TiKV instances without worker references do not need a worker list.
 	refs := kv.Spec.RemoteWorkers

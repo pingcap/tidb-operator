@@ -16,6 +16,7 @@ package tasks
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -191,7 +192,8 @@ func TiKVWorkerNewer(wg *v1alpha1.TiKVWorkerGroup, rev string, fg features.Gates
 }
 
 func workerDetached(kv *v1alpha1.TiKV, group string, fg features.Gates) bool {
-	// Annotation-only changes leave generation unchanged. Check the applied revision too.
+	// A 0 -> 1 -> 0 transition can reuse the first revision. IsUpToDate also
+	// checks that TiKV has observed the latest spec generation.
 	if !scope.From[scope.TiKV](kv).IsUpToDate() || !coreutil.IsSynced[scope.TiKV](kv) {
 		return false
 	}
@@ -201,5 +203,5 @@ func workerDetached(kv *v1alpha1.TiKV, group string, fg features.Gates) bool {
 	if !tikvcfg.ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg).Has(group) {
 		return true
 	}
-	return fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && tikvcfg.ZeroReplicaWorkerGroups(kv).Has(group)
+	return fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && slices.Contains(kv.Spec.ZeroReplicaWorkerGroups, group)
 }

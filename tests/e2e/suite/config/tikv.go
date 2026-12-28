@@ -327,6 +327,8 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 			pod := pods[0]
 			copr := coreutil.TiKVWorkerCoprocessorURLFromRef(f.Cluster, wg.Name)
 			compact := coreutil.TiKVWorkerCompactorURLFromRef(f.Cluster, wg.Name)
+			var generation int64
+			var zeroRevision string
 			check := func(available bool) {
 				ginkgo.GinkgoHelper()
 				wantWorker, wantCompactor := "", ""
@@ -353,6 +355,22 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 					g.Expect(runtimeCfg.KVEngine.Coprocessor).To(gomega.Equal(wantWorker))
 					g.Expect(runtimeCfg.DFS.Compactor).To(gomega.Equal(wantCompactor))
 				}).WithContext(ctx).WithTimeout(waiter.LongTaskTimeout).WithPolling(3 * time.Second).Should(gomega.Succeed())
+				kvs, err := apicall.ListInstances[scope.TiKVGroup](ctx, f.Client, kvg)
+				f.Must(err)
+				gomega.Expect(kvs).To(gomega.HaveLen(1))
+				kv := kvs[0]
+				gomega.Expect(kv.Generation).To(gomega.BeNumerically(">", generation))
+				generation = kv.Generation
+				if available {
+					gomega.Expect(kv.Spec.ZeroReplicaWorkerGroups).To(gomega.BeEmpty())
+				} else {
+					gomega.Expect(kv.Spec.ZeroReplicaWorkerGroups).To(gomega.Equal([]string{wg.Name}))
+					revision := coreutil.UpdateRevision[scope.TiKV](kv)
+					if zeroRevision == "" {
+						zeroRevision = revision
+					}
+					gomega.Expect(revision).To(gomega.Equal(zeroRevision))
+				}
 				current, err := apicall.Get[corev1.Pod](ctx, f.Client, pod.Namespace, pod.Name)
 				f.Must(err)
 				gomega.Expect(current.UID).To(gomega.Equal(pod.UID))
@@ -363,7 +381,7 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 			ginkgo.By("Starting TiKV with no ready workers")
 			currentGroup, err := apicall.Get[v1alpha1.TiKVGroup](ctx, f.Client, kvg.Namespace, kvg.Name)
 			f.Must(err)
-			gomega.Expect(currentGroup.Spec.Template.Annotations).NotTo(gomega.HaveKey(v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups))
+			gomega.Expect(currentGroup.Spec.Template.Annotations).To(gomega.Equal(kvg.Spec.Template.Annotations))
 			check(false)
 			scale := func(replicas int32) {
 				ginkgo.GinkgoHelper()
@@ -395,7 +413,7 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 				kvs, err := apicall.ListInstances[scope.TiKVGroup](ctx, f.Client, kvg)
 				g.Expect(err).NotTo(gomega.HaveOccurred())
 				g.Expect(kvs).To(gomega.HaveLen(1))
-				g.Expect(kvs[0].Annotations).To(gomega.HaveKeyWithValue(v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups, wg.Name))
+				g.Expect(kvs[0].Spec.ZeroReplicaWorkerGroups).To(gomega.Equal([]string{wg.Name}))
 				g.Expect(coreutil.IsSynced[scope.TiKV](kvs[0])).To(gomega.BeFalse())
 				workers, err := apicall.ListInstances[scope.TiKVWorkerGroup](ctx, f.Client, wg)
 				g.Expect(err).NotTo(gomega.HaveOccurred())
