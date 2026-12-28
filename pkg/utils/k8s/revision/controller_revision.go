@@ -58,6 +58,7 @@ func GetCurrentAndUpdate(
 	cli history.Interface,
 	currentRevisionName string,
 	currentCollisionCount *int32,
+	instanceSpec map[string]any,
 ) (
 	currentRevision *appsv1.ControllerRevision,
 	updateRevision *appsv1.ControllerRevision,
@@ -73,7 +74,7 @@ func GetCurrentAndUpdate(
 		return nil, nil, collisionCount, fmt.Errorf("cannot get gvk of group: %w", err)
 	}
 	// create a new revision from the current object
-	updateRevision, err = newRevision(group, component, labels, gvk, statefulset.NextRevision(revisions), &collisionCount)
+	updateRevision, err = newRevision(group, component, labels, gvk, statefulset.NextRevision(revisions), &collisionCount, instanceSpec)
 	if err != nil {
 		return nil, nil, collisionCount, fmt.Errorf("failed to new a revision: %w", err)
 	}
@@ -119,9 +120,9 @@ func GetCurrentAndUpdate(
 
 // newRevision creates a new ControllerRevision containing a patch that reapplies the target state of CR.
 func newRevision(obj client.Object, component string, labels map[string]string, gvk schema.GroupVersionKind,
-	revision int64, collisionCount *int32,
+	revision int64, collisionCount *int32, instanceSpec map[string]any,
 ) (*appsv1.ControllerRevision, error) {
-	patch, err := getPatch(obj, gvk)
+	patch, err := getPatch(obj, gvk, instanceSpec)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get patch: %w", err)
 	}
@@ -136,8 +137,8 @@ func newRevision(obj client.Object, component string, labels map[string]string, 
 }
 
 // getPatch returns a merge patch that can be applied to restore a CR to a previous version.
-// The current state that we save is just the spec.
-func getPatch(obj client.Object, gvk schema.GroupVersionKind) ([]byte, error) {
+// Derived instance fields live outside the group spec and participate in the revision hash.
+func getPatch(obj client.Object, gvk schema.GroupVersionKind, instanceSpec map[string]any) ([]byte, error) {
 	var encoder kuberuntime.Encoder
 	val, ok := encoderMap.Load(gvk.GroupVersion())
 	if !ok {
@@ -178,6 +179,9 @@ func getPatch(obj client.Object, gvk schema.GroupVersionKind) ([]byte, error) {
 	}
 	template["$patch"] = "replace"
 	objCopy["spec"] = specCopy
+	if len(instanceSpec) > 0 {
+		objCopy["instanceSpec"] = instanceSpec
+	}
 	patch, err := json.Marshal(objCopy)
 
 	return patch, err

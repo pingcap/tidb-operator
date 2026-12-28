@@ -16,7 +16,7 @@ package tasks
 
 import (
 	"context"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -93,7 +93,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(TiKVNewer(kvg, updateRevision, state.FeatureGates())).
+			WithNewFactory(TiKVNewer(kvg, updateRevision, state.FeatureGates(), state.drainingWorkerGroups)).
 			WithAddHooks(
 				updater.AllocateName[scope.TiKV](allocator),
 				topoPolicy,
@@ -120,7 +120,7 @@ func needVersionUpgrade(kvg *v1alpha1.TiKVGroup) bool {
 	return kvg.Spec.Template.Spec.Version != kvg.Status.Version && kvg.Status.Version != ""
 }
 
-func TiKVNewer(kvg *v1alpha1.TiKVGroup, rev string, fg features.Gates) updater.NewFactory[*v1alpha1.TiKV] {
+func TiKVNewer(kvg *v1alpha1.TiKVGroup, rev string, fg features.Gates, draining []string) updater.NewFactory[*v1alpha1.TiKV] {
 	return updater.NewFunc[*v1alpha1.TiKV](func() *v1alpha1.TiKV {
 		spec := kvg.Spec.Template.Spec.DeepCopy()
 
@@ -136,19 +136,14 @@ func TiKVNewer(kvg *v1alpha1.TiKVGroup, rev string, fg features.Gates) updater.N
 				},
 			},
 			Spec: v1alpha1.TiKVSpec{
-				Cluster:          kvg.Spec.Cluster,
-				Features:         kvg.Spec.Features,
-				Subdomain:        coreutil.HeadlessServiceName[scope.TiKVGroup](kvg),
-				TiKVTemplateSpec: *spec,
-				Offline:          ptr.To(false),
+				Cluster:              kvg.Spec.Cluster,
+				Features:             kvg.Spec.Features,
+				Subdomain:            coreutil.HeadlessServiceName[scope.TiKVGroup](kvg),
+				TiKVTemplateSpec:     *spec,
+				Offline:              ptr.To(false),
+				DrainingWorkerGroups: slices.Clone(draining),
 			},
 		}
-		// A return to a previous revision must still advance generation so an old
-		// Synced condition cannot authorize scale-in before this reload completes.
-		if draining := tikv.Annotations[drainingWorkerGroupsKey]; draining != "" {
-			tikv.Spec.DrainingWorkerGroups = strings.Split(draining, ",")
-		}
-		delete(tikv.Annotations, drainingWorkerGroupsKey)
 		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
 			tikv.Spec.Subdomain = coreutil.ClusterSubdomain(kvg.Spec.Cluster.Name)
 		}

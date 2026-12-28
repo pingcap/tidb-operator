@@ -16,12 +16,14 @@ package tasks
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
@@ -344,7 +346,7 @@ func TestTiKVNewerCopiesTemplateCacheTTLSeconds(t *testing.T) {
 		return obj
 	})
 
-	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New()
+	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil), nil).New()
 	require.NotNil(t, tikv.Spec.CacheTTLSeconds)
 	assert.Equal(t, int64(600), *tikv.Spec.CacheTTLSeconds)
 }
@@ -355,14 +357,14 @@ func TestTiKVNewerCopiesTemplateMinReadyForLeaderSeconds(t *testing.T) {
 		return obj
 	})
 
-	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil)).New()
+	tikv := TiKVNewer(kvg, newRevision, features.NewFromFeatures(nil), nil).New()
 	require.NotNil(t, tikv.Spec.MinReadyForLeaderSeconds)
 	assert.Equal(t, int64(60), *tikv.Spec.MinReadyForLeaderSeconds)
 }
 
 func fakeAvailableTiKV(name string, kvg *v1alpha1.TiKVGroup, rev string, changes ...fake.ChangeFunc[v1alpha1.TiKV, *v1alpha1.TiKV]) *v1alpha1.TiKV {
 	base := func(obj *v1alpha1.TiKV) *v1alpha1.TiKV {
-		tikv := TiKVNewer(kvg, rev, features.NewFromFeatures(nil)).New()
+		tikv := TiKVNewer(kvg, rev, features.NewFromFeatures(nil), nil).New()
 		tikv.Name = ""
 		tikv.Status.Conditions = append(tikv.Status.Conditions, metav1.Condition{
 			Type:               v1alpha1.CondReady,
@@ -409,18 +411,27 @@ func TestWorkerGroupRevision(t *testing.T) {
 			c.WithError("list", "tikvworkergroups", fmt.Errorf("unexpected worker group query"))
 		}
 		s.SetFeatureGates(features.NewFromFeatures(fs))
-		res, _ := task.RunTask(t.Context(), task.Block(
-			task.If(CondNeedsWorkerGroups(s), TaskResolveWorkerGroups(s, c)),
-			common.TaskRevision(s, c),
-		))
-		if !enabled {
-			require.Same(t, group, s.Object())
-		}
+		res, _ := task.RunTask(t.Context(), common.TaskRevisionWithInstanceSpec(s, c, s.ResolveInstanceSpec))
+		require.Same(t, group, s.Object())
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 		rev, _, _ := s.Revision()
-		kv := TiKVNewer(s.Object(), rev, s.FeatureGates()).New()
+		kv := TiKVNewer(s.Object(), rev, s.FeatureGates(), s.drainingWorkerGroups).New()
 		require.Equal(t, want, kv.Spec.DrainingWorkerGroups)
-		require.NotContains(t, kv.Annotations, drainingWorkerGroupsKey)
+		var revisions appsv1.ControllerRevisionList
+		require.NoError(t, c.List(t.Context(), &revisions))
+		require.Len(t, revisions.Items, 1)
+		var data struct {
+			Spec         v1alpha1.TiKVGroupSpec
+			InstanceSpec *v1alpha1.TiKVSpec
+		}
+		require.NoError(t, json.Unmarshal(revisions.Items[0].Data.Raw, &data))
+		require.Equal(t, original.Spec.Template.Annotations, data.Spec.Template.Annotations)
+		if len(want) == 0 {
+			require.Nil(t, data.InstanceSpec)
+		} else {
+			require.NotNil(t, data.InstanceSpec)
+			require.Equal(t, want, data.InstanceSpec.DrainingWorkerGroups)
+		}
 		require.Equal(t, original, group)
 		return rev
 	}
@@ -432,4 +443,27 @@ func TestWorkerGroupRevision(t *testing.T) {
 	both := revision(true, []string{"a", "z"}, worker("z", 0), worker("a", 0))
 	assert.NotEqual(t, single, both)
 	assert.Equal(t, both, revision(true, []string{"a", "z"}, worker("a", 0), worker("z", 0)))
+}
+
+func TestWorkerGroupRevisionLookupFailure(t *testing.T) {
+	group := fake.FakeObj[v1alpha1.TiKVGroup]("kv")
+	group.Spec.Cluster.Name = "cluster"
+	s := &ReconcileContext{State: &state{kvg: group}}
+	s.SetFeatureGates(features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero}))
+	c := client.NewFakeClient()
+	c.WithError("list", "tikvworkergroups", fmt.Errorf("worker groups unavailable"))
+	run := common.TaskRevisionWithInstanceSpec(s, c, s.ResolveInstanceSpec)
+
+	// A group without references does not need a worker lookup.
+	res, _ := task.RunTask(t.Context(), run)
+	require.Equal(t, task.SComplete, res.Status(), res.Message())
+	group.Spec.Template.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker: v1alpha1.WorkerReference{Name: "worker"},
+	}
+	res, _ = task.RunTask(t.Context(), run)
+	require.Equal(t, task.SFail, res.Status(), res.Message())
+	require.Contains(t, res.Message(), "worker groups unavailable")
+	var revisions appsv1.ControllerRevisionList
+	require.NoError(t, c.List(t.Context(), &revisions))
+	require.Len(t, revisions.Items, 1)
 }

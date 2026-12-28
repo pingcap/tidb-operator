@@ -16,7 +16,7 @@ package tasks
 
 import (
 	"context"
-	"strings"
+	"fmt"
 
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
@@ -24,51 +24,34 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
-
-// This key is only used in the revision template. TiKVNewer moves its value into the instance spec.
-const drainingWorkerGroupsKey = "tikv.core.pingcap.com/draining-worker-groups"
 
 type ReconcileContext struct {
 	State
+	drainingWorkerGroups []string
 }
 
-func CondNeedsWorkerGroups(state State) task.Condition {
-	return task.CondFunc(func() bool {
-		return state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) &&
-			state.Object().Spec.Template.Spec.RemoteWorkers != nil
-	})
-}
-
-func TaskResolveWorkerGroups(state *ReconcileContext, c client.Client) task.Task {
-	return task.NameTaskFunc("ResolveWorkerGroups", func(ctx context.Context) task.Result {
-		group := state.Object()
-		refs := group.Spec.Template.Spec.RemoteWorkers
-		workers, err := apicall.ListGroups[scope.TiKVWorkerGroup](ctx, c, group.Namespace, group.Spec.Cluster.Name)
-		if err != nil {
-			return task.Fail().With("cannot list TiKV worker groups: %v", err)
+// ResolveInstanceSpec snapshots the same worker routes for revision hashing and TiKVNewer.
+func (s *ReconcileContext) ResolveInstanceSpec(ctx context.Context, c client.Client) (map[string]any, error) {
+	s.drainingWorkerGroups = nil
+	group := s.Object()
+	refs := group.Spec.Template.Spec.RemoteWorkers
+	if !s.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) || refs == nil {
+		return nil, nil
+	}
+	workers, err := apicall.ListGroups[scope.TiKVWorkerGroup](ctx, c, group.Namespace, group.Spec.Cluster.Name)
+	if err != nil {
+		return nil, fmt.Errorf("cannot list TiKV worker groups: %w", err)
+	}
+	routes := tikvcfg.ResolveWorkerGroups(refs, s.FeatureGates())
+	// ListGroups returns groups in name order, keeping the revision deterministic.
+	for _, wg := range workers {
+		if routes.Has(wg.Name) && coreutil.Replicas[scope.TiKVWorkerGroup](wg) == 0 {
+			s.drainingWorkerGroups = append(s.drainingWorkerGroups, wg.Name)
 		}
-		routes := tikvcfg.ResolveWorkerGroups(refs, state.FeatureGates())
-		// ListGroups returns groups in name order, keeping the revision deterministic.
-		var draining []string
-		for _, wg := range workers {
-			if routes.Has(wg.Name) && coreutil.Replicas[scope.TiKVWorkerGroup](wg) == 0 {
-				draining = append(draining, wg.Name)
-			}
-		}
-		// Keep the derived template local to this reconcile. Both revision hashing
-		// and instance creation read it through state.Object().
-		group = group.DeepCopy()
-		tmpl := &group.Spec.Template
-		delete(tmpl.Annotations, drainingWorkerGroupsKey)
-		if len(draining) > 0 {
-			if tmpl.Annotations == nil {
-				tmpl.Annotations = map[string]string{}
-			}
-			tmpl.Annotations[drainingWorkerGroupsKey] = strings.Join(draining, ",")
-		}
-		state.SetObject(group)
-		return task.Complete().With("worker groups resolved")
-	})
+	}
+	if len(s.drainingWorkerGroups) == 0 {
+		return nil, nil
+	}
+	return map[string]any{"drainingWorkerGroups": s.drainingWorkerGroups}, nil
 }
