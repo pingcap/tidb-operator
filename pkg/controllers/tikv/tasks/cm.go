@@ -271,7 +271,7 @@ func checkConfigReloadPreconditions(
 
 	// Use the same recreation decision as TaskPod. A switch to Restart alone
 	// can leave the Pod running with a reload still awaiting confirmation.
-	if !reloadable.CheckTiKVPod(tikv, pod) {
+	if !reloadable.CheckTiKVPod(tikv, pod, state.FeatureGates()) {
 		cache.Delete(state.Key())
 		return task.Complete().With("cm is synced; pod requires recreation, skip config reload"), true
 	}

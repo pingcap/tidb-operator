@@ -299,26 +299,18 @@ func TestWorkerGroupRoutingWhenOnlyDefaultGroupIsReady(t *testing.T) {
 		Worker:      v1alpha1.WorkerReference{Name: "default"},
 		Coprocessor: &v1alpha1.CoprocessorReference{Name: "copr"},
 	}
-	for _, independent := range []bool{false, true} {
-		fs := []metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload}
-		if independent {
-			fs = append(fs, metav1alpha1.IndependentKVEngineWorker)
-		}
-		fg := features.NewFromFeatures(fs)
-		decoder, encoder := toml.Codec[Config]()
-		cfg := &Config{}
-		require.NoError(t, decoder.Decode(nil, cfg))
-		require.NoError(t, cfg.Overlay(cluster, kv, fg, sets.New("default")))
-		data, err := encoder.Encode(cfg)
-		require.NoError(t, err)
-		assert.NotContains(t, string(data), "remote-coprocessor-addr")
-		assert.Contains(t, string(data), "remote-compactor-addr")
-		if independent {
-			assert.Contains(t, string(data), "remote-worker-addr")
-		} else {
-			assert.NotContains(t, string(data), "remote-worker-addr")
-		}
-	}
+	fg := features.NewFromFeatures([]metav1alpha1.Feature{
+		metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload, metav1alpha1.IndependentKVEngineWorker,
+	})
+	decoder, encoder := toml.Codec[Config]()
+	cfg := &Config{}
+	require.NoError(t, decoder.Decode(nil, cfg))
+	require.NoError(t, cfg.Overlay(cluster, kv, fg, sets.New("default")))
+	data, err := encoder.Encode(cfg)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "remote-coprocessor-addr")
+	assert.Contains(t, string(data), "remote-compactor-addr")
+	assert.Contains(t, string(data), "remote-worker-addr")
 }
 
 func TestWorkerAddressesWhenCoprocessorDisabled(t *testing.T) {
@@ -379,7 +371,7 @@ remote-compactor-addr = "compactor"
 	assert.Contains(t, string(data), "remote-compactor-addr = 'compactor'")
 }
 
-func TestOverlayWorkerScaleToZeroRequiresHotReload(t *testing.T) {
+func TestOverlayWorkerScaleToZeroDependencies(t *testing.T) {
 	cluster := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Namespace: "ns"}}
 	kv := &v1alpha1.TiKV{ObjectMeta: metav1.ObjectMeta{Name: "kv-0", Namespace: "ns"}}
 	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
@@ -388,24 +380,36 @@ func TestOverlayWorkerScaleToZeroRequiresHotReload(t *testing.T) {
 	fg := features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero})
 	cfg := &Config{}
 	require.ErrorContains(t, cfg.Overlay(cluster, kv, fg, nil), "TiKVWorkerScaleToZero requires TiKVConfigHotReload")
+	fg = features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload})
+	cfg = &Config{}
+	require.ErrorContains(t, cfg.Overlay(cluster, kv, fg, nil), "requires IndependentKVEngineWorker")
 }
 
-func TestOverlayDrainingWorkerGroup(t *testing.T) {
+func TestOverlayDisabledWorkerReferences(t *testing.T) {
 	kv := &v1alpha1.TiKV{}
 	kv.Name = "kv-0"
 	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
 		Worker:    v1alpha1.WorkerReference{Name: "default"},
 		Compactor: &v1alpha1.CompactorReference{Name: "compact"},
 	}
-	kv.Spec.DrainingWorkerGroups = []string{"compact"}
-	fg := features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload})
+	kv.Spec.RemoteWorkers.Compactor.Enabled = ptr.To(false)
+	fg := features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload, metav1alpha1.IndependentKVEngineWorker})
 	ready := sets.New("default", "compact")
 	cfg := &Config{DFS: &DFS{RemoteCompactorAddr: ptr.To("old")}}
 	require.NoError(t, cfg.Overlay(&v1alpha1.Cluster{}, kv, fg, ready))
 	require.Nil(t, cfg.DFS.RemoteCompactorAddr)
 	require.NotNil(t, cfg.KVEngine.RemoteWorkerAddr)
 	require.NotNil(t, cfg.KVEngine.RemoteCoprocessorAddr)
+	refs := kv.Spec.RemoteWorkers
+	refs.Worker.Enabled = ptr.To(false)
+	refs.Compactor = nil
+	require.Empty(t, ResolveWorkerGroups(refs, fg))
+	refs.Coprocessor = &v1alpha1.CoprocessorReference{Name: "copr"}
+	refs.Compactor = &v1alpha1.CompactorReference{Name: "compact"}
+	require.Equal(t, WorkerGroups{Coprocessor: "copr", Compactor: "compact"}, ResolveWorkerGroups(refs, fg))
+	// Explicit switches also apply when availability filtering is disabled.
 	cfg = &Config{}
 	require.NoError(t, cfg.Overlay(&v1alpha1.Cluster{}, kv, features.NewFromFeatures(nil), ready))
+	require.Nil(t, cfg.KVEngine.RemoteWorkerAddr)
 	require.NotNil(t, cfg.DFS.RemoteCompactorAddr)
 }

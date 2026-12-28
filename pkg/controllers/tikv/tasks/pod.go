@@ -98,7 +98,7 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 			return task.Wait().With("pod is deleting")
 		}
 
-		if !reloadable.CheckTiKVPod(state.Object(), pod) {
+		if !reloadable.CheckTiKVPod(state.Object(), pod, state.FeatureGates()) {
 			state.ShouldEvictLeader = true
 
 			pc, ok := pdm.GetSyncedClient(cm, state.Cluster())

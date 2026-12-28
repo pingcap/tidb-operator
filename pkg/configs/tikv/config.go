@@ -17,7 +17,6 @@ package tikv
 import (
 	"fmt"
 	"path"
-	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -87,12 +86,20 @@ func ResolveWorkerGroups(refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates) Wo
 	groups := WorkerGroups{Worker: name, Coprocessor: name, Compactor: name}
 	if refs.Compactor != nil {
 		groups.Compactor = refs.Compactor.Name
+		if !ptr.Deref(refs.Compactor.Enabled, true) {
+			groups.Compactor = ""
+		}
+	} else if !ptr.Deref(refs.Worker.Enabled, true) {
+		groups.Compactor = ""
 	}
 	if refs.Coprocessor != nil {
 		groups.Coprocessor = refs.Coprocessor.Name
 		if !fg.Enabled(metav1alpha1.IndependentKVEngineWorker) {
 			groups.Worker = groups.Coprocessor
 		}
+	}
+	if !ptr.Deref(refs.Worker.Enabled, true) {
+		groups.Worker = ""
 	}
 	// Legacy routing may still use this group for remote worker requests.
 	if !coreutil.TiKVRemoteCoprocessorEnabled(refs) {
@@ -137,7 +144,10 @@ func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg feat
 		if fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !fg.Enabled(metav1alpha1.TiKVConfigHotReload) {
 			return fmt.Errorf("TiKVWorkerScaleToZero requires TiKVConfigHotReload")
 		}
-		c.overlayWorkers(cluster, refs, fg, ready, tikv.Spec.DrainingWorkerGroups)
+		if fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !fg.Enabled(metav1alpha1.IndependentKVEngineWorker) {
+			return fmt.Errorf("TiKVWorkerScaleToZero requires IndependentKVEngineWorker")
+		}
+		c.overlayWorkers(cluster, refs, fg, ready)
 	}
 
 	return nil
@@ -148,18 +158,17 @@ func (c *Config) overlayWorkers(
 	refs *v1alpha1.TiKVRemoteWorkers,
 	fg features.Gates,
 	ready sets.Set[string],
-	draining []string,
 ) {
 	groups := ResolveWorkerGroups(refs, fg)
 	available := func(group string) bool {
-		return !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || (ready.Has(group) && !slices.Contains(draining, group))
+		return group != "" && (!fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || ready.Has(group))
 	}
 
 	var worker, coprocessor *string
 	if available(groups.Worker) {
 		worker = ptr.To(coreutil.TiKVWorkerCoprocessorURLFromRef(cluster, groups.Worker))
 	}
-	if groups.Coprocessor != "" && available(groups.Coprocessor) {
+	if available(groups.Coprocessor) {
 		coprocessor = ptr.To(coreutil.TiKVWorkerCoprocessorURLFromRef(cluster, groups.Coprocessor))
 	}
 

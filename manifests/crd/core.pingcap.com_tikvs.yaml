@@ -86,13 +86,6 @@ spec:
               config:
                 description: Config defines config file of TiKV
                 type: string
-              drainingWorkerGroups:
-                description: |-
-                  DrainingWorkerGroups lists referenced worker groups with zero desired replicas.
-                  The operator derives this list when reconciling TiKVGroup and copies it to each TiKV.
-                items:
-                  type: string
-                type: array
               features:
                 description: Features are enabled feature
                 items:
@@ -8420,23 +8413,22 @@ spec:
                   It only works for nextgen
                 properties:
                   compactor:
-                    description: Compactor worker reference, if it's not set, use
-                      worker ref by default
+                    description: Compactor inherits the default worker name and enabled
+                      state when omitted.
                     properties:
+                      enabled:
+                        description: Enabled controls remote compaction. Defaults
+                          to true.
+                        type: boolean
                       name:
                         default: ""
-                        description: |-
-                          Name of the referent.
-                          This field is effectively required, but due to backwards compatibility is
-                          allowed to be empty. Instances of this type with an empty value here are
-                          almost certainly wrong.
-                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        description: Name of the referenced TiKVWorkerGroup.
                         type: string
                     type: object
                     x-kubernetes-map-type: atomic
                   coprocessor:
-                    description: Coprocessor worker reference, if it's not set, use
-                      worker ref by default
+                    description: Coprocessor inherits the default worker name and
+                      enabled state when omitted.
                     properties:
                       enabled:
                         default: true
@@ -8457,14 +8449,14 @@ spec:
                     description: Default worker reference, if remote workers are enabled,
                       this default worker ref must be set
                     properties:
+                      enabled:
+                        description: |-
+                          Enabled controls remote worker requests and routes without an explicit reference.
+                          Defaults to true.
+                        type: boolean
                       name:
                         default: ""
-                        description: |-
-                          Name of the referent.
-                          This field is effectively required, but due to backwards compatibility is
-                          allowed to be empty. Instances of this type with an empty value here are
-                          almost certainly wrong.
-                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        description: Name of the referenced TiKVWorkerGroup.
                         type: string
                     type: object
                     x-kubernetes-map-type: atomic

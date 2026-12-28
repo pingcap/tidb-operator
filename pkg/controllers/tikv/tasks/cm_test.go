@@ -34,6 +34,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
@@ -1018,11 +1019,11 @@ prefix = "data"
 	check(6, []string{"worker", "coprocessor"}, b, copr)
 
 	// A worker stays Ready while draining. Reversing a scale operation must reload both transitions.
-	kv.Spec.DrainingWorkerGroups = []string{"default"}
+	kv.Spec.RemoteWorkers.Worker.Enabled = ptr.To(false)
 	check(7, []string{"coprocessor"}, b, copr)
-	kv.Spec.DrainingWorkerGroups = nil
+	kv.Spec.RemoteWorkers.Worker.Enabled = nil
 	check(8, []string{"worker", "coprocessor"}, b, copr)
-	kv.Spec.DrainingWorkerGroups = []string{"default"}
+	kv.Spec.RemoteWorkers.Worker.Enabled = ptr.To(false)
 	check(9, []string{"coprocessor"}, b, copr)
 
 	fc := client.NewFakeClient(cluster, kv)
@@ -1047,6 +1048,7 @@ prefix = "data"
 	kv.Spec.RemoteWorkers = refs
 
 	// A disabled gate must preserve static addresses without listing workers.
+	kv.Spec.RemoteWorkers.Worker.Enabled = nil
 	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVConfigHotReload}}
 	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
 	res = run()

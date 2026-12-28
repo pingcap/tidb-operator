@@ -400,13 +400,13 @@ func TestWorkerGroupRevision(t *testing.T) {
 		wg.Spec.Replicas = ptr.To(replicas)
 		return wg
 	}
-	revision := func(enabled bool, want []string, workers ...client.Object) string {
+	revision := func(enabled bool, wantWorker, wantCompactor bool, workers ...client.Object) string {
 		t.Helper()
 		c := client.NewFakeClient(workers...)
 		s := &ReconcileContext{State: &state{kvg: group}}
 		var fs []metav1alpha1.Feature
 		if enabled {
-			fs = append(fs, metav1alpha1.TiKVWorkerScaleToZero)
+			fs = append(fs, metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.IndependentKVEngineWorker, metav1alpha1.TiKVConfigHotReload)
 		} else {
 			c.WithError("list", "tikvworkergroups", fmt.Errorf("unexpected worker group query"))
 		}
@@ -415,41 +415,58 @@ func TestWorkerGroupRevision(t *testing.T) {
 			task.If(CondNeedsWorkerGroups(s), TaskResolveWorkerGroups(s, c)),
 			common.TaskRevision(s, c),
 		))
-		require.Equal(t, want, s.Object().Spec.Template.Spec.DrainingWorkerGroups)
+		refs := s.Object().Spec.Template.Spec.RemoteWorkers
+		require.Equal(t, wantWorker, ptr.Deref(refs.Worker.Enabled, true))
+		require.Equal(t, wantCompactor, ptr.Deref(refs.Compactor.Enabled, true))
+		require.Equal(t, group.Spec.Template.Spec.RemoteWorkers.Coprocessor == nil, refs.Coprocessor == nil)
+		if refs.Coprocessor != nil {
+			require.Equal(t, wantWorker, ptr.Deref(refs.Coprocessor.Enabled, true))
+		}
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 		rev, _, _ := s.Revision()
 		kv := TiKVNewer(s.Object(), rev, s.FeatureGates()).New()
-		require.Equal(t, want, kv.Spec.DrainingWorkerGroups)
+		require.Equal(t, refs, kv.Spec.RemoteWorkers)
 		var revisions appsv1.ControllerRevisionList
 		require.NoError(t, c.List(t.Context(), &revisions))
 		require.Len(t, revisions.Items, 1)
 		var data v1alpha1.TiKVGroup
 		require.NoError(t, json.Unmarshal(revisions.Items[0].Data.Raw, &data))
-		require.Equal(t, want, data.Spec.Template.Spec.DrainingWorkerGroups)
+		require.Equal(t, refs, data.Spec.Template.Spec.RemoteWorkers)
 		require.Equal(t, original.Spec.Template.Annotations, data.Spec.Template.Annotations)
 		require.Equal(t, original, group)
 		return rev
 	}
-	base := revision(true, nil)
-	assert.Equal(t, base, revision(true, nil, worker("z", 1), worker("a", 2), worker("other", 0)))
-	assert.Equal(t, base, revision(false, nil, worker("z", 0)))
-	single := revision(true, []string{"z"}, worker("z", 0))
+	base := revision(true, true, true)
+	assert.Equal(t, base, revision(true, true, true, worker("z", 1), worker("a", 2), worker("other", 0)))
+	assert.Equal(t, base, revision(false, true, true, worker("z", 0)))
+	single := revision(true, false, true, worker("z", 0))
 	assert.NotEqual(t, base, single)
-	both := revision(true, []string{"a", "z"}, worker("z", 0), worker("a", 0))
+	both := revision(true, false, false, worker("z", 0), worker("a", 0))
 	assert.NotEqual(t, single, both)
-	assert.Equal(t, both, revision(true, []string{"a", "z"}, worker("a", 0), worker("z", 0)))
+	assert.Equal(t, both, revision(true, false, false, worker("a", 0), worker("z", 0)))
 
-	// Explicit template values cannot override the current worker replica counts.
-	group.Spec.Template.Spec.DrainingWorkerGroups = []string{"z"}
+	// A user-disabled reference stays disabled when its group scales back up.
+	group.Spec.Template.Spec.RemoteWorkers.Worker.Enabled = ptr.To(false)
 	original = group.DeepCopy()
-	assert.Equal(t, base, revision(true, nil, worker("z", 1)))
+	assert.Equal(t, single, revision(true, false, true, worker("z", 1)))
+
+	// Each explicit reference to the same group must be turned off.
+	group.Spec.Template.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker:      v1alpha1.WorkerReference{Name: "z"},
+		Coprocessor: &v1alpha1.CoprocessorReference{Name: "z", Enabled: ptr.To(true)},
+		Compactor:   &v1alpha1.CompactorReference{Name: "z"},
+	}
+	original = group.DeepCopy()
+	on := revision(true, true, true, worker("z", 1))
+	assert.NotEqual(t, on, revision(true, false, false, worker("z", 0)))
+	assert.Equal(t, on, revision(true, true, true, worker("z", 1)))
 }
 
 func TestWorkerGroupRevisionLookupFailure(t *testing.T) {
 	group := fake.FakeObj[v1alpha1.TiKVGroup]("kv")
 	group.Spec.Cluster.Name = "cluster"
 	s := &ReconcileContext{State: &state{kvg: group}}
-	s.SetFeatureGates(features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero}))
+	s.SetFeatureGates(features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.IndependentKVEngineWorker, metav1alpha1.TiKVConfigHotReload}))
 	c := client.NewFakeClient()
 	c.WithError("list", "tikvworkergroups", fmt.Errorf("worker groups unavailable"))
 	run := task.Block(

@@ -17,11 +17,12 @@ package tasks
 import (
 	"context"
 
+	"k8s.io/utils/ptr"
+
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -40,23 +41,28 @@ func CondNeedsWorkerGroups(state State) task.Condition {
 func TaskResolveWorkerGroups(state *ReconcileContext, c client.Client) task.Task {
 	return task.NameTaskFunc("ResolveWorkerGroups", func(ctx context.Context) task.Result {
 		group := state.Object()
-		refs := group.Spec.Template.Spec.RemoteWorkers
 		workers, err := apicall.ListGroups[scope.TiKVWorkerGroup](ctx, c, group.Namespace, group.Spec.Cluster.Name)
 		if err != nil {
 			return task.Fail().With("cannot list TiKV worker groups: %v", err)
 		}
-		routes := tikvcfg.ResolveWorkerGroups(refs, state.FeatureGates())
-		// ListGroups returns groups in name order, keeping the revision deterministic.
-		var draining []string
+		// Revision hashing and TiKVNewer share this copy. Restore user settings on
+		// scale-out by starting each reconcile from the persisted template.
+		group = group.DeepCopy()
+		refs := group.Spec.Template.Spec.RemoteWorkers
 		for _, wg := range workers {
-			if routes.Has(wg.Name) && coreutil.Replicas[scope.TiKVWorkerGroup](wg) == 0 {
-				draining = append(draining, wg.Name)
+			if coreutil.Replicas[scope.TiKVWorkerGroup](wg) != 0 {
+				continue
+			}
+			if refs.Worker.Name == wg.Name {
+				refs.Worker.Enabled = ptr.To(false)
+			}
+			if refs.Coprocessor != nil && refs.Coprocessor.Name == wg.Name {
+				refs.Coprocessor.Enabled = ptr.To(false)
+			}
+			if refs.Compactor != nil && refs.Compactor.Name == wg.Name {
+				refs.Compactor.Enabled = ptr.To(false)
 			}
 		}
-		// Keep the derived template local to this reconcile. Both revision hashing
-		// and instance creation read it through state.Object().
-		group = group.DeepCopy()
-		group.Spec.Template.Spec.DrainingWorkerGroups = draining
 		state.SetObject(group)
 		return task.Complete().With("worker groups resolved")
 	})

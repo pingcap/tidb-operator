@@ -15,13 +15,18 @@
 package coreutil
 
 import (
+	"k8s.io/utils/ptr"
+
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 )
 
 // TiKVRemoteCoprocessorEnabled returns whether configured remote workers route coprocessor requests remotely.
-// An absent coprocessor reference or unset Enabled defaults to true. rw must be non-nil.
+// An absent coprocessor reference inherits the default worker switch.
 func TiKVRemoteCoprocessorEnabled(rw *v1alpha1.TiKVRemoteWorkers) bool {
-	return rw.Coprocessor == nil || rw.Coprocessor.Enabled == nil || *rw.Coprocessor.Enabled
+	if rw.Coprocessor == nil {
+		return ptr.Deref(rw.Worker.Enabled, true)
+	}
+	return ptr.Deref(rw.Coprocessor.Enabled, true)
 }
 
 func TiKVGroupClientPort(kvg *v1alpha1.TiKVGroup) int32 {

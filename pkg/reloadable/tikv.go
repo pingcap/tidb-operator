@@ -22,7 +22,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
-	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 )
 
@@ -31,11 +30,11 @@ import (
 // Instance copies the template spec from group directly,
 // so we can use the template of instance directly as the last template.
 // This function is used in the group controller.
-func CheckTiKV(group *v1alpha1.TiKVGroup, instance *v1alpha1.TiKV) bool {
+func CheckTiKV(group *v1alpha1.TiKVGroup, instance *v1alpha1.TiKV, fg features.Gates) bool {
 	groupTmpl := &group.Spec.Template
 	instanceTmpl := templateFromTiKV(instance)
 
-	return equalTiKVTemplate(groupTmpl, instanceTmpl) &&
+	return equalTiKVTemplate(groupTmpl, instanceTmpl, fg) &&
 		features.Reloadable(meta.ComponentTiKV, group.Spec.Features, instance.Spec.Features)
 }
 
@@ -43,7 +42,7 @@ func CheckTiKV(group *v1alpha1.TiKVGroup, instance *v1alpha1.TiKV) bool {
 // Pod records the last template in annotation.
 // We use a same way to check whether changes are reloadable.
 // This function is used in the instance controller.
-func CheckTiKVPod(instance *v1alpha1.TiKV, pod *corev1.Pod) bool {
+func CheckTiKVPod(instance *v1alpha1.TiKV, pod *corev1.Pod, fg features.Gates) bool {
 	tmpl, ok := LastTiKVTemplate(pod)
 	if !ok {
 		// last template is not found or unexpectedly changed
@@ -53,7 +52,7 @@ func CheckTiKVPod(instance *v1alpha1.TiKV, pod *corev1.Pod) bool {
 	lastFeatures := pod.Annotations[v1alpha1.AnnoKeyFeatures]
 	instanceTmpl := templateFromTiKV(instance)
 
-	return equalTiKVTemplate(instanceTmpl, tmpl) &&
+	return equalTiKVTemplate(instanceTmpl, tmpl, fg) &&
 		features.Reloadable(meta.ComponentTiKV, instance.Spec.Features, decodeFeatures(lastFeatures))
 }
 
@@ -101,23 +100,33 @@ func templateFromTiKV(kv *v1alpha1.TiKV) *v1alpha1.TiKVTemplate {
 
 // convertTiKVTemplate will ignore some fields
 // TODO: set default for some empty fields
-func convertTiKVTemplate(tmpl *v1alpha1.TiKVTemplate) *v1alpha1.TiKVTemplate {
+func convertTiKVTemplate(tmpl *v1alpha1.TiKVTemplate, reloadWorkers bool) *v1alpha1.TiKVTemplate {
 	newTmpl := tmpl.DeepCopy()
 
 	newTmpl.Labels = convertLabels(newTmpl.Labels)
 	newTmpl.Annotations = convertAnnotations(newTmpl.Annotations)
 
-	// Treat the CRD default as unset so old pod templates do not trigger a restart.
-	if rw := newTmpl.Spec.RemoteWorkers; rw != nil && rw.Coprocessor != nil && coreutil.TiKVRemoteCoprocessorEnabled(rw) {
-		rw.Coprocessor.Enabled = nil
+	// Unset and true are equivalent. Only ignore false when routing changes
+	// are handled by config hot reload. Reference names still require restart.
+	if rw := newTmpl.Spec.RemoteWorkers; rw != nil {
+		normalize := func(enabled *bool) *bool {
+			if reloadWorkers || enabled == nil || *enabled {
+				return nil
+			}
+			return enabled
+		}
+		rw.Worker.Enabled = normalize(rw.Worker.Enabled)
+		if rw.Coprocessor != nil {
+			rw.Coprocessor.Enabled = normalize(rw.Coprocessor.Enabled)
+		}
+		if rw.Compactor != nil {
+			rw.Compactor.Enabled = normalize(rw.Compactor.Enabled)
+		}
 	}
 
 	if newTmpl.Spec.PreStop != nil {
 		newTmpl.Spec.PreStop.Image = nil
 	}
-
-	// Worker routing changes are applied by the config reload task.
-	newTmpl.Spec.DrainingWorkerGroups = nil
 
 	// server labels can be updated dynamically
 	newTmpl.Spec.Server.Labels = nil
@@ -135,9 +144,10 @@ func convertTiKVTemplate(tmpl *v1alpha1.TiKVTemplate) *v1alpha1.TiKVTemplate {
 	return newTmpl
 }
 
-func equalTiKVTemplate(c, p *v1alpha1.TiKVTemplate) bool {
-	p = convertTiKVTemplate(p)
-	c = convertTiKVTemplate(c)
+func equalTiKVTemplate(c, p *v1alpha1.TiKVTemplate, fg features.Gates) bool {
+	reloadWorkers := fg != nil && fg.Enabled(meta.TiKVWorkerScaleToZero) && fg.Enabled(meta.TiKVConfigHotReload)
+	p = convertTiKVTemplate(p, reloadWorkers)
+	c = convertTiKVTemplate(c, reloadWorkers)
 	// Under Restart, compare against the config recorded at creation or after a successful reload.
 	if c.Spec.UpdateStrategy.Config == v1alpha1.ConfigUpdateStrategyRestart && p.Spec.Config != c.Spec.Config {
 		return false

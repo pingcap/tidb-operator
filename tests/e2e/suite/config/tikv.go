@@ -27,6 +27,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
@@ -361,10 +362,11 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 				kv := kvs[0]
 				gomega.Expect(kv.Generation).To(gomega.BeNumerically(">", generation))
 				generation = kv.Generation
-				if available {
-					gomega.Expect(kv.Spec.DrainingWorkerGroups).To(gomega.BeEmpty())
-				} else {
-					gomega.Expect(kv.Spec.DrainingWorkerGroups).To(gomega.Equal([]string{wg.Name}))
+				refs := kv.Spec.RemoteWorkers
+				gomega.Expect(ptr.Deref(refs.Worker.Enabled, true)).To(gomega.Equal(available))
+				gomega.Expect(ptr.Deref(refs.Coprocessor.Enabled, true)).To(gomega.Equal(available))
+				gomega.Expect(refs.Compactor).To(gomega.BeNil())
+				if !available {
 					revision := coreutil.UpdateRevision[scope.TiKV](kv)
 					if drainingRevision == "" {
 						drainingRevision = revision
@@ -381,7 +383,8 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 			ginkgo.By("Starting TiKV with no ready workers")
 			currentGroup, err := apicall.Get[v1alpha1.TiKVGroup](ctx, f.Client, kvg.Namespace, kvg.Name)
 			f.Must(err)
-			gomega.Expect(currentGroup.Spec.Template.Spec.DrainingWorkerGroups).To(gomega.BeEmpty())
+			gomega.Expect(ptr.Deref(currentGroup.Spec.Template.Spec.RemoteWorkers.Worker.Enabled, true)).To(gomega.BeTrue())
+			gomega.Expect(ptr.Deref(currentGroup.Spec.Template.Spec.RemoteWorkers.Coprocessor.Enabled, true)).To(gomega.BeTrue())
 			check(false)
 			scale := func(replicas int32) {
 				ginkgo.GinkgoHelper()
@@ -413,7 +416,8 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 				kvs, err := apicall.ListInstances[scope.TiKVGroup](ctx, f.Client, kvg)
 				g.Expect(err).NotTo(gomega.HaveOccurred())
 				g.Expect(kvs).To(gomega.HaveLen(1))
-				g.Expect(kvs[0].Spec.DrainingWorkerGroups).To(gomega.Equal([]string{wg.Name}))
+				g.Expect(kvs[0].Spec.RemoteWorkers.Worker.Enabled).To(gomega.HaveValue(gomega.BeFalse()))
+				g.Expect(kvs[0].Spec.RemoteWorkers.Coprocessor.Enabled).To(gomega.HaveValue(gomega.BeFalse()))
 				g.Expect(coreutil.IsSynced[scope.TiKV](kvs[0])).To(gomega.BeFalse())
 				workers, err := apicall.ListInstances[scope.TiKVWorkerGroup](ctx, f.Client, wg)
 				g.Expect(err).NotTo(gomega.HaveOccurred())
@@ -426,5 +430,5 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 			action.MustUpdate[scope.TiKVGroup](ctx, f, kvg, data.WithTiKVConfig(original))
 			waitForScale(false)
 		})
-	}, []desc.Option{desc.Features(metav1alpha1.TiKVConfigHotReload, metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.UseTiKVReadyAPI)})
+	}, []desc.Option{desc.Features(metav1alpha1.IndependentKVEngineWorker, metav1alpha1.TiKVConfigHotReload, metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.UseTiKVReadyAPI)})
 })

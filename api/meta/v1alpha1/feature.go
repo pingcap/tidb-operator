@@ -147,8 +147,8 @@ const (
 	_TiKVConfigHotReload
 
 	// TiKVWorkerScaleToZero removes remote addresses for worker groups without
-	// ready, non-terminating instances. Requires TiKVConfigHotReload and a TiKV
-	// version that supports hot reloading all three remote addresses.
+	// ready, non-terminating instances. Requires TiKVConfigHotReload, IndependentKVEngineWorker,
+	// and a TiKV version that supports hot reloading all three remote addresses.
 	//
 	// +feature:unreloadable=
 	// +feature:log=rev=3,stage=ALPHA,default=false

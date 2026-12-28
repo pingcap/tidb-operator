@@ -567,7 +567,7 @@ func TestTaskPod(t *testing.T) {
 
 				shouldQueryDownPeer := c.state.Pod() != nil &&
 					c.state.Pod().GetDeletionTimestamp().IsZero() &&
-					!reloadable.CheckTiKVPod(c.state.Object(), c.state.Pod())
+					!reloadable.CheckTiKVPod(c.state.Object(), c.state.Pod(), c.state.FeatureGates())
 				if shouldQueryDownPeer {
 					mockUnderlay.EXPECT().
 						GetDownPeerRegions(gomock.Any()).

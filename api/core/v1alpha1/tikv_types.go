@@ -15,7 +15,6 @@
 package v1alpha1
 
 import (
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
@@ -243,11 +242,6 @@ type TiKVTemplateSpec struct {
 	// It only works for nextgen
 	RemoteWorkers *TiKVRemoteWorkers `json:"remoteWorkers,omitempty"`
 
-	// DrainingWorkerGroups lists referenced worker groups with zero desired replicas.
-	// The operator derives this list when reconciling TiKVGroup and copies it to each TiKV.
-	// +optional
-	DrainingWorkerGroups []string `json:"drainingWorkerGroups,omitempty"`
-
 	// Overlay defines a k8s native resource template patch
 	// All resources(pod, pvcs, ...) managed by TiKV can be overlayed by this field
 	Overlay *Overlay `json:"overlay,omitempty"`
@@ -274,18 +268,40 @@ type (
 		// +kubebuilder:default=true
 		Enabled *bool `json:"enabled,omitempty"`
 	}
-	CompactorReference corev1.LocalObjectReference
-	WorkerReference    corev1.LocalObjectReference
+	// WorkerReference selects the default remote worker.
+	// +structType=atomic
+	WorkerReference struct {
+		// Name of the referenced TiKVWorkerGroup.
+		// +optional
+		// +kubebuilder:default=""
+		Name string `json:"name,omitempty"`
+		// Enabled controls remote worker requests and routes without an explicit reference.
+		// Defaults to true.
+		// +optional
+		Enabled *bool `json:"enabled,omitempty"`
+	}
+
+	// CompactorReference selects the remote compactor.
+	// +structType=atomic
+	CompactorReference struct {
+		// Name of the referenced TiKVWorkerGroup.
+		// +optional
+		// +kubebuilder:default=""
+		Name string `json:"name,omitempty"`
+		// Enabled controls remote compaction. Defaults to true.
+		// +optional
+		Enabled *bool `json:"enabled,omitempty"`
+	}
 )
 
 type TiKVRemoteWorkers struct {
 	// Default worker reference, if remote workers are enabled, this default worker ref must be set
 	Worker WorkerReference `json:"worker"`
 
-	// Coprocessor worker reference, if it's not set, use worker ref by default
+	// Coprocessor inherits the default worker name and enabled state when omitted.
 	Coprocessor *CoprocessorReference `json:"coprocessor,omitempty"`
 
-	// Compactor worker reference, if it's not set, use worker ref by default
+	// Compactor inherits the default worker name and enabled state when omitted.
 	Compactor *CompactorReference `json:"compactor,omitempty"`
 }
 
