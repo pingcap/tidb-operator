@@ -24,7 +24,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/action"
-	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
@@ -47,12 +46,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 		logger := logr.FromContextOrDiscard(ctx)
 		obj := state.Object()
 
-		if state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) &&
-			coreutil.Replicas[scope.TiKVWorkerGroup](obj) == 0 && len(state.InstanceSlice()) > 0 {
-			kvs, err := apicall.ListClusterInstances[scope.TiKV](ctx, c, obj.Namespace, obj.Spec.Cluster.Name)
-			if err != nil {
-				return task.Fail().With("cannot list TiKV instances: %v", err)
-			}
+		if kvs := state.TiKV().InstanceSlice(); len(kvs) > 0 {
 			clusterGates := features.NewFromCluster(state.Cluster().Spec.FeatureGates)
 			for _, kv := range kvs {
 				if !workerDetached(kv, obj.Name, clusterGates) {

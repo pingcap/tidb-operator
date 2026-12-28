@@ -24,6 +24,17 @@ import (
 
 type ReconcileContext struct {
 	State
+	tikvs stateutil.WithInstanceSlice[*v1alpha1.TiKV]
+}
+
+type TiKVState struct {
+	stateutil.RWCluster
+	*stateutil.WithInstanceSlice[*v1alpha1.TiKV]
+}
+
+func (s *ReconcileContext) TiKV() TiKVState {
+	// The cluster is populated after the runner is built.
+	return TiKVState{RWCluster: s.State, WithInstanceSlice: &s.tikvs}
 }
 
 type state struct {

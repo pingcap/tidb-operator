@@ -17,6 +17,7 @@ package tikvworkergroup
 import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tikvworkergroup/tasks"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
@@ -55,6 +56,9 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 			common.TaskStatusPersister(state, r.Client),
 		),
 
+		task.If(tasks.CondNeedsTiKVs(state),
+			common.TaskContextClusterInstanceSlice[scope.TiKV](state.TiKV(), r.Client),
+		),
 		common.TaskRevision(state, r.Client),
 		tasks.TaskService(state, r.Client),
 		tasks.TaskUpdater(state, r.Client, r.AllocateFactory),
