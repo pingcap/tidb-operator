@@ -29,6 +29,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
@@ -607,6 +608,34 @@ func TestTaskPod(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTaskPodPreservesWorkerSwitchAfterFailedReload(t *testing.T) {
+	cluster := fake.FakeObj[v1alpha1.Cluster]("aaa")
+	kv := newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload,
+		meta.FeatureModification, meta.IndependentKVEngineWorker, meta.TiKVConfigHotReload, meta.TiKVWorkerScaleToZero)
+	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker: v1alpha1.WorkerReference{Name: "default", Enabled: ptr.To(true)},
+	}
+	pod := readyPodForTiKV(cluster, kv)
+
+	kv.Spec.RemoteWorkers.Worker.Enabled = ptr.To(false)
+	kv.Status.Conditions = []metav1.Condition{{Type: v1alpha1.CondConfigReloaded, Status: metav1.ConditionFalse}}
+	rtx := &ReconcileContext{State: &state{tikv: kv, cluster: cluster, pod: pod}}
+	rtx.SetFeatureGates(features.NewFromFeatures(kv.Spec.Features))
+	fc := client.NewFakeClient(cluster, kv, pod)
+	res, _ := task.RunTask(t.Context(), TaskPod(rtx, fc, nil))
+	require.Equal(t, task.SComplete, res.Status(), res.Message())
+
+	last, ok := reloadable.LastTiKVTemplate(rtx.Pod())
+	require.True(t, ok)
+	require.NotNil(t, last.Spec.RemoteWorkers)
+	assert.Equal(t, ptr.To(true), last.Spec.RemoteWorkers.Worker.Enabled)
+	assert.Equal(t, ptr.To(false), kv.Spec.RemoteWorkers.Worker.Enabled)
+
+	// Disabling hot reload must restart the Pod to apply the pending switch.
+	kv.Spec.Features = []meta.Feature{meta.FeatureModification, meta.IndependentKVEngineWorker}
+	assert.False(t, reloadable.CheckTiKVPod(kv, rtx.Pod(), features.NewFromFeatures(kv.Spec.Features)))
 }
 
 func fakePod(c *v1alpha1.Cluster, tikv *v1alpha1.TiKV) *corev1.Pod {

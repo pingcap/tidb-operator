@@ -132,12 +132,13 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 
 		logger.Info("will update the pod in place")
 		tikv := state.Object()
-		// Keep the last applied config in the template while still updating other
-		// fields. A later switch to Restart must see the unapplied config change.
+		// Keep the last applied config and worker references in the template while updating other
+		// fields. Disabling hot reload must still detect pending changes.
 		if meta.IsStatusConditionFalse(tikv.Status.Conditions, v1alpha1.CondConfigReloaded) {
 			if last, ok := reloadable.LastTiKVTemplate(pod); ok {
 				tikv = tikv.DeepCopy()
 				tikv.Spec.Config = last.Spec.Config
+				tikv.Spec.RemoteWorkers = last.Spec.RemoteWorkers.DeepCopy()
 			}
 		}
 		expected := newPod(state.Cluster(), tikv, state.Store, state.FeatureGates())
