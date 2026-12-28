@@ -15,8 +15,8 @@
 // Package features resolves feature gates for controllers.
 //
 // Use ForCluster for cluster-wide decisions and ForObject for a group or instance.
-// Both read the supplied objects directly. Use the NewFrom constructors for
-// independent snapshots or historical defaults.
+// Both read the supplied objects directly. Use NewFromObject or NewFromFeatures
+// for an independent snapshot of a complete feature list.
 package features
 
 import (
@@ -53,7 +53,7 @@ func (g objectGates) Enabled(feat meta.Feature) bool {
 type clusterOverrides []meta.FeatureGate
 
 func (g clusterOverrides) Enabled(feat meta.Feature) bool {
-	// Match NewFromCluster when a feature appears more than once.
+	// Match newFromCluster when a feature appears more than once.
 	for i := len(g) - 1; i >= 0; i-- {
 		if g[i].Name == feat {
 			return g[i].Enabled == nil || *g[i].Enabled

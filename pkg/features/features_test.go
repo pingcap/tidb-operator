@@ -34,7 +34,7 @@ func TestClusterFeatures(t *testing.T) {
 		{Name: "Beta", Enabled: &disabled},
 		{Name: "Explicit", Enabled: &enabled},
 	}
-	configured := NewFromCluster(spec)
+	configured := newFromCluster(spec)
 	cluster := &v1alpha1.Cluster{}
 	cluster.Spec.FeatureGates = spec
 	view := ForCluster(cluster)

@@ -87,7 +87,8 @@ The generated `logs = [][]FeatureLog` stores the complete snapshot at every revi
 `hashToRev` maps each hash to its snapshot index. Previous hashes and the JSON hash
 input structure are used only by the generator. Stage values reference fixed meta
 stage constants, preserving historical stages independently of the current stage.
-`features.DefinitionsAt(hash)` returns an isolated copy and rejects unknown hashes.
+The internal helper `definitionsAt(hash)` returns an isolated copy and rejects
+unknown hashes.
 `features.CurrentFeatureGateDefinitionHash` identifies the latest revision.
 Generation alone does not change the operator's runtime feature resolution.
 
@@ -154,23 +155,25 @@ to the next index. Re-run CI against the latest target commit before merging.
 
 ## Constructing feature gates
 
-`NewFromHash(hash)` reconstructs the default-enabled gates at the requested
-revision. Empty and unknown hashes return errors, rather than falling back to the
-current defaults.
+Controllers use `ForCluster(cluster)` for cluster-wide decisions and
+`ForObject(cluster, obj)` for groups and instances. Once an object has
+`FeatureModification`, its complete feature list determines its gates.
+Until then, it follows the cluster. Both queries read the supplied objects
+directly.
 
-There are three gate configurations:
+The package also supports independent snapshots for testing and historical replay.
 
-- Group/Instance gates (`NewFromObject` and `NewFromFeatures`) use only their complete
-  `spec.features` lists. They never read defaults.
-- Default gates are constructed once in `defaultGates`. Historical defaults are
-  available through `NewFromHash(hash)`.
-- Cluster gates (`NewFromCluster`) use `spec.featureGates` as overrides over current
-  defaults. `NewFromClusterWithHash` uses the defaults from a specific historical hash.
+- `NewFromObject` and `NewFromFeatures` use only the complete feature list.
+- The package constructs current defaults once in `defaultGates`. The internal
+  helper `newFromHash(hash)` reconstructs historical defaults and rejects empty
+  or unknown hashes.
+- The internal helpers `newFromCluster` and `newFromClusterWithHash` apply cluster
+  overrides to current or historical defaults, respectively.
 
 Cluster feature entries have an optional `enabled` field with default true.
 Omitting an entire feature uses its default; including `{name: FeatureA}` enables
-it, and `{name: FeatureA, enabled: false}` disables it. Overrides are copied by
-value so caller mutations cannot affect constructed gates or shared defaults.
+it, and `{name: FeatureA, enabled: false}` disables it. Snapshot constructors copy
+overrides by value so caller mutations cannot affect the snapshot.
 
 `ClusterFeatures` materializes the effective enabled list for propagation to
 Groups/Instances, including default-enabled features and excluding explicit false

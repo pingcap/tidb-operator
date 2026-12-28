@@ -43,7 +43,7 @@ func installTestDefaults(t *testing.T) {
 		},
 	}
 	hashToRev = map[string]int{"old": 0, "new": 1}
-	defaultGates = NewFromLogs(logs[1])
+	defaultGates = newFromLogs(logs[1])
 }
 
 func TestGroupInstanceGatesIgnoreDefaults(t *testing.T) {
@@ -64,11 +64,11 @@ func TestGroupInstanceGatesIgnoreDefaults(t *testing.T) {
 
 func TestHistoricalDefaultGates(t *testing.T) {
 	installTestDefaults(t)
-	old, err := NewFromHash("old")
+	old, err := newFromHash("old")
 	if err != nil {
 		t.Fatal(err)
 	}
-	latest, err := NewFromHash("new")
+	latest, err := newFromHash("new")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,10 +76,10 @@ func TestHistoricalDefaultGates(t *testing.T) {
 		t.Fatal("defaults were not reconstructed at the requested revision")
 	}
 	for _, hash := range []string{"", "unknown"} {
-		if got, err := NewFromHash(hash); err == nil || got != nil {
+		if got, err := newFromHash(hash); err == nil || got != nil {
 			t.Fatal("invalid hash accepted")
 		}
-		if got, err := NewFromClusterWithHash(nil, hash); err == nil || got != nil {
+		if got, err := newFromClusterWithHash(nil, hash); err == nil || got != nil {
 			t.Fatal("invalid cluster hash accepted")
 		}
 	}
@@ -94,7 +94,7 @@ func TestClusterOverrides(t *testing.T) {
 		{Name: "Beta", Enabled: &disabled},
 		{Name: "Explicit", Enabled: &enabled},
 	}
-	configured := NewFromCluster(spec)
+	configured := newFromCluster(spec)
 	if !configured.Enabled("Alpha") || configured.Enabled("Beta") || !configured.Enabled("NewBeta") || !configured.Enabled("Explicit") {
 		t.Fatal("nil means true, explicit false overrides default, absent features use defaults")
 	}
@@ -111,20 +111,20 @@ func TestClusterOverrides(t *testing.T) {
 func TestHistoricalClusterGates(t *testing.T) {
 	installTestDefaults(t)
 	disabled := false
-	historical, err := NewFromClusterWithHash([]meta.FeatureGate{{Name: "Beta", Enabled: &disabled}}, "old")
+	historical, err := newFromClusterWithHash([]meta.FeatureGate{{Name: "Beta", Enabled: &disabled}}, "old")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if historical.Enabled("Beta") || historical.Enabled("NewBeta") {
 		t.Fatal("historical overrides or defaults are incorrect")
 	}
-	if !NewFromCluster(nil).Enabled("NewBeta") {
+	if !newFromCluster(nil).Enabled("NewBeta") {
 		t.Fatal("empty cluster spec must use defaults")
 	}
 }
 
 func TestCurrentDefaultFeatureGates(t *testing.T) {
-	defaults, err := NewFromHash(CurrentFeatureGateDefinitionHash)
+	defaults, err := newFromHash(CurrentFeatureGateDefinitionHash)
 	if err != nil {
 		t.Fatal(err)
 	}

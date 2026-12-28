@@ -28,21 +28,12 @@ type FeatureLog struct {
 	Default bool              `json:"default"`
 }
 
-// DefinitionsAt returns a copy of the definitions referenced by hash.
+// definitionsAt returns a copy of the definitions referenced by hash.
 // Unknown hashes are never interpreted as the current definitions.
-func DefinitionsAt(hash string) ([]FeatureLog, error) {
+func definitionsAt(hash string) ([]FeatureLog, error) {
 	rev, ok := hashToRev[hash]
 	if !ok {
 		return nil, fmt.Errorf("unknown feature gate definition hash %q", hash)
 	}
 	return slices.Clone(logs[rev]), nil
-}
-
-// FeatureLogs returns a copy of the complete history, indexed by revision.
-func FeatureLogs() [][]FeatureLog {
-	entries := slices.Clone(logs)
-	for i := range entries {
-		entries[i] = slices.Clone(entries[i])
-	}
-	return entries
 }
