@@ -1018,11 +1018,11 @@ prefix = "data"
 	check(6, []string{"worker", "coprocessor"}, b, copr)
 
 	// A worker stays Ready while draining. Reversing a scale operation must reload both transitions.
-	kv.Spec.ZeroReplicaWorkerGroups = []string{"default"}
+	kv.Spec.DrainingWorkerGroups = []string{"default"}
 	check(7, []string{"coprocessor"}, b, copr)
-	kv.Spec.ZeroReplicaWorkerGroups = nil
+	kv.Spec.DrainingWorkerGroups = nil
 	check(8, []string{"worker", "coprocessor"}, b, copr)
-	kv.Spec.ZeroReplicaWorkerGroups = []string{"default"}
+	kv.Spec.DrainingWorkerGroups = []string{"default"}
 	check(9, []string{"coprocessor"}, b, copr)
 
 	fc := client.NewFakeClient(cluster, kv)

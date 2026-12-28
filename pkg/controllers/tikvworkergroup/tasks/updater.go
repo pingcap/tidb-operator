@@ -204,5 +204,5 @@ func workerDetached(kv *v1alpha1.TiKV, group string, fg features.Gates) bool {
 	if !tikvcfg.ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg).Has(group) {
 		return true
 	}
-	return fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && slices.Contains(kv.Spec.ZeroReplicaWorkerGroups, group)
+	return fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && slices.Contains(kv.Spec.DrainingWorkerGroups, group)
 }

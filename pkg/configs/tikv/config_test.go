@@ -397,7 +397,7 @@ func TestOverlayDrainingWorkerGroup(t *testing.T) {
 		Worker:    v1alpha1.WorkerReference{Name: "default"},
 		Compactor: &v1alpha1.CompactorReference{Name: "compact"},
 	}
-	kv.Spec.ZeroReplicaWorkerGroups = []string{"compact"}
+	kv.Spec.DrainingWorkerGroups = []string{"compact"}
 	fg := features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload})
 	ready := sets.New("default", "compact")
 	cfg := &Config{DFS: &DFS{RemoteCompactorAddr: ptr.To("old")}}

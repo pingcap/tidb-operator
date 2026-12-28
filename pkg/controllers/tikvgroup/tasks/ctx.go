@@ -28,7 +28,7 @@ import (
 )
 
 // This key is only used in the revision template. TiKVNewer moves its value into the instance spec.
-const zeroReplicaWorkerGroupsKey = "tikv.core.pingcap.com/zero-replica-worker-groups"
+const drainingWorkerGroupsKey = "tikv.core.pingcap.com/draining-worker-groups"
 
 type ReconcileContext struct {
 	State
@@ -51,22 +51,22 @@ func TaskResolveWorkerGroups(state *ReconcileContext, c client.Client) task.Task
 		}
 		routes := tikvcfg.ResolveWorkerGroups(refs, state.FeatureGates())
 		// ListGroups returns groups in name order, keeping the revision deterministic.
-		var zero []string
+		var draining []string
 		for _, wg := range workers {
 			if routes.Has(wg.Name) && coreutil.Replicas[scope.TiKVWorkerGroup](wg) == 0 {
-				zero = append(zero, wg.Name)
+				draining = append(draining, wg.Name)
 			}
 		}
 		// Keep the derived template local to this reconcile. Both revision hashing
 		// and instance creation read it through state.Object().
 		group = group.DeepCopy()
 		tmpl := &group.Spec.Template
-		delete(tmpl.Annotations, zeroReplicaWorkerGroupsKey)
-		if len(zero) > 0 {
+		delete(tmpl.Annotations, drainingWorkerGroupsKey)
+		if len(draining) > 0 {
 			if tmpl.Annotations == nil {
 				tmpl.Annotations = map[string]string{}
 			}
-			tmpl.Annotations[zeroReplicaWorkerGroupsKey] = strings.Join(zero, ",")
+			tmpl.Annotations[drainingWorkerGroupsKey] = strings.Join(draining, ",")
 		}
 		state.SetObject(group)
 		return task.Complete().With("worker groups resolved")

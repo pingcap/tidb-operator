@@ -328,7 +328,7 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 			copr := coreutil.TiKVWorkerCoprocessorURLFromRef(f.Cluster, wg.Name)
 			compact := coreutil.TiKVWorkerCompactorURLFromRef(f.Cluster, wg.Name)
 			var generation int64
-			var zeroRevision string
+			var drainingRevision string
 			check := func(available bool) {
 				ginkgo.GinkgoHelper()
 				wantWorker, wantCompactor := "", ""
@@ -362,14 +362,14 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 				gomega.Expect(kv.Generation).To(gomega.BeNumerically(">", generation))
 				generation = kv.Generation
 				if available {
-					gomega.Expect(kv.Spec.ZeroReplicaWorkerGroups).To(gomega.BeEmpty())
+					gomega.Expect(kv.Spec.DrainingWorkerGroups).To(gomega.BeEmpty())
 				} else {
-					gomega.Expect(kv.Spec.ZeroReplicaWorkerGroups).To(gomega.Equal([]string{wg.Name}))
+					gomega.Expect(kv.Spec.DrainingWorkerGroups).To(gomega.Equal([]string{wg.Name}))
 					revision := coreutil.UpdateRevision[scope.TiKV](kv)
-					if zeroRevision == "" {
-						zeroRevision = revision
+					if drainingRevision == "" {
+						drainingRevision = revision
 					}
-					gomega.Expect(revision).To(gomega.Equal(zeroRevision))
+					gomega.Expect(revision).To(gomega.Equal(drainingRevision))
 				}
 				current, err := apicall.Get[corev1.Pod](ctx, f.Client, pod.Namespace, pod.Name)
 				f.Must(err)
@@ -413,7 +413,7 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 				kvs, err := apicall.ListInstances[scope.TiKVGroup](ctx, f.Client, kvg)
 				g.Expect(err).NotTo(gomega.HaveOccurred())
 				g.Expect(kvs).To(gomega.HaveLen(1))
-				g.Expect(kvs[0].Spec.ZeroReplicaWorkerGroups).To(gomega.Equal([]string{wg.Name}))
+				g.Expect(kvs[0].Spec.DrainingWorkerGroups).To(gomega.Equal([]string{wg.Name}))
 				g.Expect(coreutil.IsSynced[scope.TiKV](kvs[0])).To(gomega.BeFalse())
 				workers, err := apicall.ListInstances[scope.TiKVWorkerGroup](ctx, f.Client, wg)
 				g.Expect(err).NotTo(gomega.HaveOccurred())

@@ -86,6 +86,13 @@ spec:
               config:
                 description: Config defines config file of TiKV
                 type: string
+              drainingWorkerGroups:
+                description: |-
+                  DrainingWorkerGroups lists referenced worker groups with zero desired replicas.
+                  TiKVGroup manages this field so routing changes advance the instance generation.
+                items:
+                  type: string
+                type: array
               features:
                 description: Features are enabled feature
                 items:
@@ -8669,13 +8676,6 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
-              zeroReplicaWorkerGroups:
-                description: |-
-                  ZeroReplicaWorkerGroups lists referenced worker groups with zero desired replicas.
-                  TiKVGroup manages this field so routing changes advance the instance generation.
-                items:
-                  type: string
-                type: array
             required:
             - cluster
             - subdomain

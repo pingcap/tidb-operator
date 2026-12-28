@@ -145,10 +145,10 @@ func TiKVNewer(kvg *v1alpha1.TiKVGroup, rev string, fg features.Gates) updater.N
 		}
 		// A return to a previous revision must still advance generation so an old
 		// Synced condition cannot authorize scale-in before this reload completes.
-		if zero := tikv.Annotations[zeroReplicaWorkerGroupsKey]; zero != "" {
-			tikv.Spec.ZeroReplicaWorkerGroups = strings.Split(zero, ",")
+		if draining := tikv.Annotations[drainingWorkerGroupsKey]; draining != "" {
+			tikv.Spec.DrainingWorkerGroups = strings.Split(draining, ",")
 		}
-		delete(tikv.Annotations, zeroReplicaWorkerGroupsKey)
+		delete(tikv.Annotations, drainingWorkerGroupsKey)
 		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
 			tikv.Spec.Subdomain = coreutil.ClusterSubdomain(kvg.Spec.Cluster.Name)
 		}

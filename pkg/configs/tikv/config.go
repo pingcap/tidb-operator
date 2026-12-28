@@ -137,7 +137,7 @@ func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg feat
 		if fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !fg.Enabled(metav1alpha1.TiKVConfigHotReload) {
 			return fmt.Errorf("TiKVWorkerScaleToZero requires TiKVConfigHotReload")
 		}
-		c.overlayWorkers(cluster, refs, fg, ready, tikv.Spec.ZeroReplicaWorkerGroups)
+		c.overlayWorkers(cluster, refs, fg, ready, tikv.Spec.DrainingWorkerGroups)
 	}
 
 	return nil
@@ -148,11 +148,11 @@ func (c *Config) overlayWorkers(
 	refs *v1alpha1.TiKVRemoteWorkers,
 	fg features.Gates,
 	ready sets.Set[string],
-	zero []string,
+	draining []string,
 ) {
 	groups := ResolveWorkerGroups(refs, fg)
 	available := func(group string) bool {
-		return !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || (ready.Has(group) && !slices.Contains(zero, group))
+		return !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || (ready.Has(group) && !slices.Contains(draining, group))
 	}
 
 	var worker, coprocessor *string

@@ -5292,8 +5292,8 @@ func (in *TiKVSpec) DeepCopyInto(out *TiKVSpec) {
 			(*out)[key] = val
 		}
 	}
-	if in.ZeroReplicaWorkerGroups != nil {
-		in, out := &in.ZeroReplicaWorkerGroups, &out.ZeroReplicaWorkerGroups
+	if in.DrainingWorkerGroups != nil {
+		in, out := &in.DrainingWorkerGroups, &out.DrainingWorkerGroups
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}

@@ -419,8 +419,8 @@ func TestWorkerGroupRevision(t *testing.T) {
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 		rev, _, _ := s.Revision()
 		kv := TiKVNewer(s.Object(), rev, s.FeatureGates()).New()
-		require.Equal(t, want, kv.Spec.ZeroReplicaWorkerGroups)
-		require.NotContains(t, kv.Annotations, zeroReplicaWorkerGroupsKey)
+		require.Equal(t, want, kv.Spec.DrainingWorkerGroups)
+		require.NotContains(t, kv.Annotations, drainingWorkerGroupsKey)
 		require.Equal(t, original, group)
 		return rev
 	}

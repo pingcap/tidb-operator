@@ -42,7 +42,7 @@ func TestWorkerDetached(t *testing.T) {
 
 	kv.Generation++
 	kv.Status.ObservedGeneration = kv.Generation
-	kv.Spec.ZeroReplicaWorkerGroups = []string{"other", "worker"}
+	kv.Spec.DrainingWorkerGroups = []string{"other", "worker"}
 	kv.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = "new"
 	require.False(t, workerDetached(kv, "worker", gates))
 	kv.Status.CurrentRevision = "new"
@@ -65,7 +65,7 @@ func TestWorkerDetachedRejectsStaleSyncedOnRevisionReuse(t *testing.T) {
 	kv := &v1alpha1.TiKV{}
 	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{Worker: v1alpha1.WorkerReference{Name: "worker"}}
 	kv.Labels = map[string]string{v1alpha1.LabelKeyInstanceRevisionHash: "A"}
-	kv.Spec.ZeroReplicaWorkerGroups = []string{"worker"}
+	kv.Spec.DrainingWorkerGroups = []string{"worker"}
 	kv.Generation = 1
 	kv.Status.ObservedGeneration = 1
 	kv.Status.CurrentRevision = "A"
@@ -73,13 +73,13 @@ func TestWorkerDetachedRejectsStaleSyncedOnRevisionReuse(t *testing.T) {
 	require.True(t, workerDetached(kv, "worker", gates))
 
 	// TiKV has reloaded the worker address but hasn't persisted status for B yet.
-	kv.Spec.ZeroReplicaWorkerGroups = nil
+	kv.Spec.DrainingWorkerGroups = nil
 	kv.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = "B"
 	kv.Generation = 2
 	require.False(t, workerDetached(kv, "worker", gates))
 
 	// Scaling back to zero reuses A. Both the revision and Synced still match generation 1.
-	kv.Spec.ZeroReplicaWorkerGroups = []string{"worker"}
+	kv.Spec.DrainingWorkerGroups = []string{"worker"}
 	kv.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = "A"
 	kv.Generation = 3
 	require.False(t, workerDetached(kv, "worker", gates))
@@ -138,7 +138,7 @@ func TestWorkerScaleInDuringFeatureRollout(t *testing.T) {
 				Compactor:   &v1alpha1.CompactorReference{Name: "comp"},
 			}
 			if tc.draining {
-				kv.Spec.ZeroReplicaWorkerGroups = []string{wg.Name}
+				kv.Spec.DrainingWorkerGroups = []string{wg.Name}
 			}
 			kv.Spec.Features = tc.features
 			// A peer without FeatureModification falls back to the current cluster gates.
