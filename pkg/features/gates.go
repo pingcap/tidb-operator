@@ -15,6 +15,9 @@
 package features
 
 import (
+	"slices"
+
+	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
@@ -25,23 +28,25 @@ type Gates interface {
 	Enabled(feat meta.Feature) bool
 }
 
-// gates is a complete configuration: absent features are disabled.
-type gates map[meta.Feature]bool
+// Group and instance features are complete lists. Missing features are disabled.
+type objectGates []meta.Feature
 
-func (g gates) Enabled(feat meta.Feature) bool {
-	return g[feat]
+func (g objectGates) Enabled(feat meta.Feature) bool {
+	return slices.Contains(g, feat)
 }
 
-// Current defaults are constructed once and shared as a read-only fallback.
+// Current defaults are shared by all clusters.
 var defaultGates = NewFromLogs(logs[len(logs)-1])
 
 // NewFromLogs constructs default gates from a complete feature log snapshot.
 func NewFromLogs(definitions []FeatureLog) Gates {
-	defaults := make(gates, len(definitions))
+	var enabled objectGates
 	for _, definition := range definitions {
-		defaults[definition.Name] = definition.Default
+		if definition.Default {
+			enabled = append(enabled, definition.Name)
+		}
 	}
-	return defaults
+	return enabled
 }
 
 // NewFromHash reconstructs the default gates at hash.
@@ -66,40 +71,44 @@ func NewFromObject[
 	return NewFromFeatures(scope.From[S](obj).Features())
 }
 
-// ForObject uses the features applied to an object during a feature rollout.
-func ForObject[S scope.Object[F, T], F client.Object, T runtime.Object](obj F, cluster Gates) Gates {
-	gates := NewFromObject[S](obj)
-	if gates.Enabled(meta.FeatureModification) {
-		return gates
+// ForObject resolves gates for a group or instance. During feature rollouts
+// each object uses its own features once FeatureModification reaches it.
+// The returned view borrows the input slices for the duration of the task.
+func ForObject[S scope.Object[F, T], F client.Object, T runtime.Object](cluster *v1alpha1.Cluster, obj F) Gates {
+	fs := objectGates(scope.From[S](obj).Features())
+	if fs.Enabled(meta.FeatureModification) {
+		return fs
 	}
-	return cluster
+	return ForCluster(cluster)
 }
 
-// NewFromFeatures builds Group/Instance gates from their complete feature list.
-// It never consults default gates; an absent feature is disabled.
+// ForCluster resolves cluster-wide decisions and the fallback for ForObject.
+func ForCluster(cluster *v1alpha1.Cluster) Gates {
+	return clusterGates{overrides: cluster.Spec.FeatureGates, defaults: defaultGates}
+}
+
+// NewFromFeatures snapshots a complete list without applying cluster defaults.
 func NewFromFeatures(fs []meta.Feature) Gates {
-	enabled := make(gates, len(fs))
-	for _, feature := range fs {
-		enabled[feature] = true
-	}
-	return enabled
+	return objectGates(slices.Clone(fs))
 }
 
-// clusterGates contains spec overrides and a separate default configuration.
 type clusterGates struct {
-	overrides gates
+	overrides []meta.FeatureGate
 	defaults  Gates
 }
 
-func (g *clusterGates) Enabled(feat meta.Feature) bool {
-	if enabled, ok := g.overrides[feat]; ok {
-		return enabled
+func (g clusterGates) Enabled(feat meta.Feature) bool {
+	// Preserve last-entry precedence for duplicate overrides.
+	for i := len(g.overrides) - 1; i >= 0; i-- {
+		f := g.overrides[i]
+		if f.Name == feat {
+			return f.Enabled == nil || *f.Enabled
+		}
 	}
 	return g.defaults.Enabled(feat)
 }
 
-// NewFromCluster applies Cluster spec overrides over the current default gates.
-// An omitted Enabled means true; an omitted feature uses its default.
+// NewFromCluster snapshots cluster overrides with the current defaults.
 func NewFromCluster(fs []meta.FeatureGate) Gates {
 	return NewFromClusterWithDefaults(fs, defaultGates)
 }
@@ -115,9 +124,9 @@ func NewFromClusterWithHash(fs []meta.FeatureGate, hash string) (Gates, error) {
 
 // NewFromClusterWithDefaults applies Cluster spec overrides over the supplied default gates.
 func NewFromClusterWithDefaults(fs []meta.FeatureGate, defaults Gates) Gates {
-	overrides := make(gates, len(fs))
-	for _, feature := range fs {
-		overrides[feature.Name] = feature.Enabled == nil || *feature.Enabled
+	overrides := make([]meta.FeatureGate, len(fs))
+	for i := range fs {
+		fs[i].DeepCopyInto(&overrides[i])
 	}
-	return &clusterGates{overrides: overrides, defaults: defaults}
+	return clusterGates{overrides: overrides, defaults: defaults}
 }

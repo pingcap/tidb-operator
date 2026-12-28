@@ -93,7 +93,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(TSONewer(obj, updateRevision, state.FeatureGates())).
+			WithNewFactory(TSONewer(obj, updateRevision, features.ForObject[scope.TSOGroup](state.Cluster(), obj))).
 			WithAddHooks(
 				updater.AllocateName[scope.TSO](allocator),
 				topoPolicy,

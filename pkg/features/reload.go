@@ -17,32 +17,23 @@ package features
 import (
 	"slices"
 
-	"k8s.io/apimachinery/pkg/util/sets"
-
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 )
 
 func Reloadable(c meta.Component, update, current []meta.Feature) bool {
-	updateSet, currentSet := sets.New(update...), sets.New(current...)
+	desired, applied := objectGates(update), objectGates(current)
 
 	// If FeatureModification is not enabled, we assume that features cannot be changed.
 	// And we only allow to enable FeatureModification if it's not enabled.
 	// It means that changes are always reloadable.
-	if !currentSet.Has(meta.FeatureModification) {
+	if !applied.Enabled(meta.FeatureModification) {
 		return true
 	}
 
-	diff := updateSet.SymmetricDifference(currentSet).UnsortedList()
-
-	for _, f := range diff {
-		cs, ok := unreloadable[f]
-		if !ok {
-			continue
-		}
-		if slices.Contains(cs, c) {
+	for feature, components := range unreloadable {
+		if slices.Contains(components, c) && desired.Enabled(feature) != applied.Enabled(feature) {
 			return false
 		}
 	}
-
 	return true
 }

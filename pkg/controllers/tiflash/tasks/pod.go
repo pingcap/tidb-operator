@@ -49,7 +49,8 @@ const (
 func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventRecorder) task.Task {
 	return task.NameTaskFunc("Pod", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
-		expected := newPod(state.Cluster(), state.Object(), state.Store, state.FeatureGates())
+		cluster, obj := state.Cluster(), state.Object()
+		expected := newPod(cluster, obj, state.Store, features.ForObject[scope.TiFlash](cluster, obj))
 		pod := state.Pod()
 		if pod == nil {
 			if err := c.Apply(ctx, expected); err != nil {

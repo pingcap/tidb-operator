@@ -25,7 +25,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -46,7 +45,6 @@ func TestState(t *testing.T) {
 	res, done := task.RunTask(context.Background(), task.Block(
 		common.TaskContextObject(s, fc),
 		common.TaskContextCluster(s, fc),
-		common.TaskContextFeatureGates(s),
 		common.TaskContextPod(s, fc),
 	))
 
@@ -54,6 +52,5 @@ func TestState(t *testing.T) {
 	assert.False(t, done)
 	assert.Equal(t, dw, s.Object())
 	assert.Equal(t, cluster, s.Cluster())
-	assert.Equal(t, features.NewFromCluster(cluster.Spec.FeatureGates), s.FeatureGates())
 	assert.Equal(t, pod, s.Pod())
 }

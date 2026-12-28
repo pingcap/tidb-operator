@@ -26,7 +26,6 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 		task.IfBreak(common.CondObjectHasBeenDeleted(state)),
 
 		common.TaskContextCluster(state, r.Client),
-		common.TaskContextFeatureGates(state),
 		task.IfBreak(common.CondClusterIsPaused(state)),
 		task.IfBreak(common.CondGroupIsNotProgressing(state)),
 

@@ -28,9 +28,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
+
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	pdapi "github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
@@ -555,7 +556,6 @@ func TestTaskPod(t *testing.T) {
 			for _, obj := range c.objs {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
 			}
-			task.RunTask(ctx, common.TaskContextFeatureGates(c.state))
 
 			ctrl := gomock.NewController(tt)
 			var manager pdm.PDClientManager
@@ -567,7 +567,7 @@ func TestTaskPod(t *testing.T) {
 
 				shouldQueryDownPeer := c.state.Pod() != nil &&
 					c.state.Pod().GetDeletionTimestamp().IsZero() &&
-					!reloadable.CheckTiKVPod(c.state.Object(), c.state.Pod(), c.state.FeatureGates())
+					!reloadable.CheckTiKVPod(c.state.Cluster(), c.state.Object(), c.state.Pod())
 				if shouldQueryDownPeer {
 					mockUnderlay.EXPECT().
 						GetDownPeerRegions(gomock.Any()).
@@ -598,7 +598,7 @@ func TestTaskPod(t *testing.T) {
 			assert.Equal(tt, c.expectedShouldEvict, c.state.ShouldEvictLeader, c.desc)
 
 			if c.expectUpdatedPod {
-				expectedPod := newPod(c.state.Cluster(), c.state.Object(), nil, c.state.FeatureGates())
+				expectedPod := newPod(c.state.Cluster(), c.state.Object(), nil, features.ForObject[scope.TiKV](c.state.Cluster(), c.state.Object()))
 				actual := c.state.Pod().DeepCopy()
 				actual.Kind = ""
 				actual.APIVersion = ""

@@ -217,7 +217,7 @@ func registerTiProxyMySQLCerts(ctx context.Context, f *factory, ns, cluster stri
 	if err != nil {
 		return err
 	}
-	fg := features.NewFromFeatures(coreutil.EnabledFeatures(c))
+	fg := features.ForCluster(c)
 
 	gs, err := apicall.ListGroups[scope.TiProxyGroup](ctx, f.c, ns, cluster)
 	if err != nil {
@@ -272,7 +272,7 @@ func registerTiDBMySQLCerts(ctx context.Context, f *factory, ns, cluster string)
 	if err != nil {
 		return err
 	}
-	fg := features.NewFromFeatures(coreutil.EnabledFeatures(c))
+	fg := features.ForCluster(c)
 
 	gs, err := apicall.ListGroups[scope.TiDBGroup](ctx, f.c, ns, cluster)
 	if err != nil {
@@ -332,7 +332,7 @@ func registerCertsForComponents[
 	if err != nil {
 		return err
 	}
-	fg := features.NewFromFeatures(coreutil.EnabledFeatures(c))
+	fg := features.ForCluster(c)
 
 	gs, err := apicall.ListGroups[S](ctx, f.c, ns, cluster)
 	if err != nil {

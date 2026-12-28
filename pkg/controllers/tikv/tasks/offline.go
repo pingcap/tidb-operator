@@ -44,10 +44,11 @@ func TaskOfflineStore(state *ReconcileContext, m pdm.PDClientManager, c client.C
 
 		tikv := state.Object()
 		isOffline := coreutil.IsOffline[scope.TiKV](tikv)
+		sequential := features.ForCluster(state.Cluster()).Enabled(meta.TiKVSequentialScaleIn)
 
 		// If the store is nil, it means the store has been deleted or not created yet.
 		// No need to check if leaders are evicted.
-		if state.Store != nil && isOffline && !features.NewFromCluster(state.Cluster().Spec.FeatureGates).Enabled(meta.TiKVSequentialScaleIn) {
+		if state.Store != nil && isOffline && !sequential {
 			state.ShouldEvictLeader = true
 
 			if err := CheckTiKVLeadersEvictedOrTimeout(tikv, defaultLeaderEvictTimeout); err != nil {
@@ -61,7 +62,7 @@ func TaskOfflineStore(state *ReconcileContext, m pdm.PDClientManager, c client.C
 			return task.Wait().With("pd client is not registered")
 		}
 
-		isSelected := !features.NewFromCluster(state.Cluster().Spec.FeatureGates).Enabled(meta.TiKVSequentialScaleIn) ||
+		isSelected := !sequential ||
 			tikv.Annotations[v1alpha1.AnnoKeySelectedToDelete] == v1alpha1.AnnoValTrue
 
 		if err := common.TaskOfflineStore[scope.TiKV](

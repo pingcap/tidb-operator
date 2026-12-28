@@ -92,7 +92,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(TiKVNewer(kvg, updateRevision, state.FeatureGates())).
+			WithNewFactory(TiKVNewer(kvg, updateRevision, features.ForObject[scope.TiKVGroup](state.Cluster(), kvg))).
 			WithAddHooks(
 				updater.AllocateName[scope.TiKV](allocator),
 				topoPolicy,

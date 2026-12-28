@@ -104,7 +104,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(maxSurge).
 			WithMaxUnavailable(maxUnavailable).
 			WithRevision(updateRevision).
-			WithNewFactory(TiCDCNewer(cdcg, updateRevision, state.FeatureGates())).
+			WithNewFactory(TiCDCNewer(cdcg, updateRevision, features.ForObject[scope.TiCDCGroup](state.Cluster(), cdcg))).
 			WithAddHooks(
 				updater.AllocateName[scope.TiCDC](allocator),
 				topoPolicy,

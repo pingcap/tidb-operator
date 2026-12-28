@@ -36,6 +36,7 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	tikvapi "github.com/pingcap/tidb-operator/v2/pkg/tikvapi/v1"
@@ -124,7 +125,8 @@ func TaskConfigMap(
 			return task.Fail().With("tikv config cannot be decoded: %v", err)
 		}
 		ready := coreutil.ReadyTiKVWorkerGroups(state.TiKVWorker().InstanceSlice())
-		if err := cfg.Overlay(state.Cluster(), state.Object(), state.FeatureGates(), ready); err != nil {
+		cluster, obj := state.Cluster(), state.Object()
+		if err := cfg.Overlay(cluster, obj, features.ForObject[scope.TiKV](cluster, obj), ready); err != nil {
 			return task.Fail().With("cannot generate tikv config: %v", err)
 		}
 
@@ -247,7 +249,7 @@ func checkConfigReloadPreconditions(
 	tikv *v1alpha1.TiKV,
 	cache *ConfigReloadCache,
 ) (task.Result, bool) {
-	if !state.FeatureGates().Enabled(metav1alpha1.TiKVConfigHotReload) {
+	if !features.ForObject[scope.TiKV](state.Cluster(), tikv).Enabled(metav1alpha1.TiKVConfigHotReload) {
 		cache.Delete(state.Key())
 		if clearConfigReloadCond(tikv) {
 			state.SetStatusChanged()
@@ -271,7 +273,7 @@ func checkConfigReloadPreconditions(
 
 	// Use the same recreation decision as TaskPod. A switch to Restart alone
 	// can leave the Pod running with a reload still awaiting confirmation.
-	if !reloadable.CheckTiKVPod(tikv, pod, state.FeatureGates()) {
+	if !reloadable.CheckTiKVPod(state.Cluster(), tikv, pod) {
 		cache.Delete(state.Key())
 		return task.Complete().With("cm is synced; pod requires recreation, skip config reload"), true
 	}

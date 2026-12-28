@@ -27,8 +27,8 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -297,7 +297,6 @@ func TestTaskPod(t *testing.T) {
 			tt.Parallel()
 
 			state := c.setupState()
-			task.RunTask(context.Background(), common.TaskContextFeatureGates(state))
 			ctx := context.Background()
 			var objs []client.Object
 			objs = append(objs, state.Object(), state.Cluster())
@@ -322,7 +321,7 @@ func TestTaskPod(t *testing.T) {
 			assert.Equal(tt, c.expectedPodIsTerminating, state.IsPodTerminating(), c.desc)
 
 			if c.expectUpdatedPod {
-				expectedPod := newPod(state.Cluster(), state.Object(), nil, state.FeatureGates())
+				expectedPod := newPod(state.Cluster(), state.Object(), nil, features.ForObject[scope.TiFlash](state.Cluster(), state.Object()))
 				actual := state.Pod().DeepCopy()
 				actual.Kind = ""
 				actual.APIVersion = ""

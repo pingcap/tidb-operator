@@ -33,6 +33,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
@@ -311,8 +312,6 @@ func TestTaskUpdater(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			task.RunTask(context.Background(), common.TaskContextFeatureGates(c.state))
-
 			ctx := context.Background()
 			c.objs = append(c.objs, c.state.Object(), c.state.Cluster())
 			fc := client.NewFakeClient(c.objs...)
@@ -404,13 +403,17 @@ func TestWorkerGroupRevision(t *testing.T) {
 		t.Helper()
 		c := client.NewFakeClient(workers...)
 		s := &ReconcileContext{State: &state{kvg: group}}
-		var fs []metav1alpha1.Feature
+		cluster := &v1alpha1.Cluster{}
 		if enabled {
-			fs = append(fs, metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.IndependentKVEngineWorker, metav1alpha1.TiKVConfigHotReload)
+			cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{
+				{Name: metav1alpha1.TiKVWorkerScaleToZero},
+				{Name: metav1alpha1.IndependentKVEngineWorker},
+				{Name: metav1alpha1.TiKVConfigHotReload},
+			}
 		} else {
 			c.WithError("list", "tikvworkergroups", fmt.Errorf("unexpected worker group query"))
 		}
-		s.SetFeatureGates(features.NewFromFeatures(fs))
+		s.SetCluster(cluster)
 		res, _ := task.RunTask(t.Context(), task.Block(
 			task.If(CondNeedsWorkerGroups(s), TaskResolveWorkerGroups(s, c)),
 			common.TaskRevision(s, c),
@@ -424,7 +427,7 @@ func TestWorkerGroupRevision(t *testing.T) {
 		}
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 		rev, _, _ := s.Revision()
-		kv := TiKVNewer(s.Object(), rev, s.FeatureGates()).New()
+		kv := TiKVNewer(s.Object(), rev, features.ForObject[scope.TiKVGroup](s.Cluster(), s.Object())).New()
 		require.Equal(t, refs, kv.Spec.RemoteWorkers)
 		var revisions appsv1.ControllerRevisionList
 		require.NoError(t, c.List(t.Context(), &revisions))
@@ -466,7 +469,10 @@ func TestWorkerGroupRevisionLookupFailure(t *testing.T) {
 	group := fake.FakeObj[v1alpha1.TiKVGroup]("kv")
 	group.Spec.Cluster.Name = "cluster"
 	s := &ReconcileContext{State: &state{kvg: group}}
-	s.SetFeatureGates(features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.IndependentKVEngineWorker, metav1alpha1.TiKVConfigHotReload}))
+	group.Spec.Features = []metav1alpha1.Feature{
+		metav1alpha1.FeatureModification, metav1alpha1.TiKVWorkerScaleToZero,
+		metav1alpha1.IndependentKVEngineWorker, metav1alpha1.TiKVConfigHotReload,
+	}
 	c := client.NewFakeClient()
 	c.WithError("list", "tikvworkergroups", fmt.Errorf("worker groups unavailable"))
 	run := task.Block(

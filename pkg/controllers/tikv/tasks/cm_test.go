@@ -229,8 +229,6 @@ func TestTaskConfigMap(t *testing.T) {
 				fc.WithError("patch", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			task.RunTask(ctx, common.TaskContextFeatureGates(c.state))
-
 			res, done := task.RunTask(ctx, TaskConfigMap(c.state, fc, nil, nil))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), res.Message())
 			assert.False(tt, done, c.desc)
@@ -250,12 +248,10 @@ func TestTaskConfigMap(t *testing.T) {
 
 func renderedConfigSHA256(t *testing.T, cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV) string {
 	t.Helper()
-	st := &state{cluster: cluster, tikv: tikv}
-	task.RunTask(context.Background(), common.TaskContextFeatureGates(st))
 	cfg := tikvcfg.Config{}
 	decoder, encoder := toml.Codec[tikvcfg.Config]()
 	require.NoError(t, decoder.Decode([]byte(tikv.Spec.Config), &cfg))
-	require.NoError(t, cfg.Overlay(cluster, tikv, st.FeatureGates(), nil))
+	require.NoError(t, cfg.Overlay(cluster, tikv, features.ForObject[scope.TiKV](cluster, tikv), nil))
 	data, err := encoder.Encode(&cfg)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
@@ -711,7 +707,6 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 				tikv:    tc.tikv.DeepCopy(),
 				pod:     tc.pod.DeepCopy(),
 			}
-			task.RunTask(context.Background(), common.TaskContextFeatureGates(st))
 			rtx := &ReconcileContext{
 				State: st,
 			}
@@ -802,7 +797,6 @@ func TestConfigReloadAfterRollbackAndContainerRestart(t *testing.T) {
 	pod.UID = "first"
 	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: v1alpha1.ContainerNameTiKV, ContainerID: "container-1"}}
 	st := &state{key: client.ObjectKeyFromObject(kv), cluster: cluster, tikv: kv, pod: pod}
-	task.RunTask(context.Background(), common.TaskContextFeatureGates(st))
 
 	shaA := renderedConfigSHA256(t, cluster, kv)
 	mounted, running := shaA, shaA
@@ -884,7 +878,6 @@ func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 		tikv:    tikv.DeepCopy(),
 		pod:     pod.DeepCopy(),
 	}
-	task.RunTask(context.Background(), common.TaskContextFeatureGates(st1))
 	rtx1 := &ReconcileContext{State: st1}
 	res1, _ := task.RunTask(context.Background(), TaskConfigMap(rtx1, fc, kvcm, cache, rec))
 	assert.Equal(t, task.SRetry, res1.Status())
@@ -903,7 +896,6 @@ func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 		tikv:    rtx1.Object().DeepCopy(),
 		pod:     pod.DeepCopy(),
 	}
-	task.RunTask(context.Background(), common.TaskContextFeatureGates(st2))
 	rtx2 := &ReconcileContext{State: st2}
 	res2, _ := task.RunTask(context.Background(), TaskConfigMap(rtx2, fc, kvcm, cache, rec))
 	assert.Equal(t, task.SRetry, res2.Status())
@@ -958,7 +950,6 @@ prefix = "data"
 	}
 	pod := readyPodForTiKV(cluster, kv)
 	st := &state{key: client.ObjectKeyFromObject(kv), cluster: cluster, tikv: kv, pod: pod}
-	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
 	cli := &fakeTiKVClient{onReload: func(_ context.Context, want string) (*tikvapi.ReloadConfigResult, error) {
 		return &tikvapi.ReloadConfigResult{AppliedSHA256: want}, nil
 	}}
@@ -1050,7 +1041,6 @@ prefix = "data"
 	// A disabled gate must preserve static addresses without listing workers.
 	kv.Spec.RemoteWorkers.Worker.Enabled = nil
 	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVConfigHotReload}}
-	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
 	res = run()
 	require.Equal(t, task.SComplete, res.Status(), res.Message())
 	var cm corev1.ConfigMap

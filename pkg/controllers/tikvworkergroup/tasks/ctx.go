@@ -17,13 +17,14 @@ package tasks
 import (
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
 func CondNeedsTiKVs(state State) task.Condition {
 	return task.CondFunc(func() bool {
-		return state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) &&
+		return features.ForObject[scope.TiKVWorkerGroup](state.Cluster(), state.Object()).Enabled(metav1alpha1.TiKVWorkerScaleToZero) &&
 			coreutil.Replicas[scope.TiKVWorkerGroup](state.Object()) == 0 && len(state.InstanceSlice()) > 0
 	})
 }

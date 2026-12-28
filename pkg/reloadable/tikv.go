@@ -23,6 +23,7 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
 
 // CheckTiKV returns whether changes are reloadable. No change also means reloadable.
@@ -30,11 +31,11 @@ import (
 // Instance copies the template spec from group directly,
 // so we can use the template of instance directly as the last template.
 // This function is used in the group controller.
-func CheckTiKV(group *v1alpha1.TiKVGroup, instance *v1alpha1.TiKV, fg features.Gates) bool {
+func CheckTiKV(cluster *v1alpha1.Cluster, group *v1alpha1.TiKVGroup, instance *v1alpha1.TiKV) bool {
 	groupTmpl := &group.Spec.Template
 	instanceTmpl := templateFromTiKV(instance)
 
-	return equalTiKVTemplate(groupTmpl, instanceTmpl, fg) &&
+	return equalTiKVTemplate(groupTmpl, instanceTmpl, features.ForObject[scope.TiKVGroup](cluster, group)) &&
 		features.Reloadable(meta.ComponentTiKV, group.Spec.Features, instance.Spec.Features)
 }
 
@@ -42,7 +43,7 @@ func CheckTiKV(group *v1alpha1.TiKVGroup, instance *v1alpha1.TiKV, fg features.G
 // Pod records the last template in annotation.
 // We use a same way to check whether changes are reloadable.
 // This function is used in the instance controller.
-func CheckTiKVPod(instance *v1alpha1.TiKV, pod *corev1.Pod, fg features.Gates) bool {
+func CheckTiKVPod(cluster *v1alpha1.Cluster, instance *v1alpha1.TiKV, pod *corev1.Pod) bool {
 	tmpl, ok := LastTiKVTemplate(pod)
 	if !ok {
 		// last template is not found or unexpectedly changed
@@ -52,7 +53,7 @@ func CheckTiKVPod(instance *v1alpha1.TiKV, pod *corev1.Pod, fg features.Gates) b
 	lastFeatures := pod.Annotations[v1alpha1.AnnoKeyFeatures]
 	instanceTmpl := templateFromTiKV(instance)
 
-	return equalTiKVTemplate(instanceTmpl, tmpl, fg) &&
+	return equalTiKVTemplate(instanceTmpl, tmpl, features.ForObject[scope.TiKV](cluster, instance)) &&
 		features.Reloadable(meta.ComponentTiKV, instance.Spec.Features, decodeFeatures(lastFeatures))
 }
 
@@ -145,7 +146,7 @@ func convertTiKVTemplate(tmpl *v1alpha1.TiKVTemplate, reloadWorkers bool) *v1alp
 }
 
 func equalTiKVTemplate(c, p *v1alpha1.TiKVTemplate, fg features.Gates) bool {
-	reloadWorkers := fg != nil && fg.Enabled(meta.TiKVWorkerScaleToZero) && fg.Enabled(meta.TiKVConfigHotReload)
+	reloadWorkers := fg.Enabled(meta.TiKVWorkerScaleToZero) && fg.Enabled(meta.TiKVConfigHotReload)
 	p = convertTiKVTemplate(p, reloadWorkers)
 	c = convertTiKVTemplate(c, reloadWorkers)
 	// Under Restart, compare against the config recorded at creation or after a successful reload.

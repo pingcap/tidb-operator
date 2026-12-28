@@ -47,7 +47,7 @@ func (*TaskSelectTiKV) Name() string { return "SelectTiKV" }
 
 func (t *TaskSelectTiKV) Sync(ctx task.Context[ReconcileContext]) task.Result {
 	cluster := ctx.Self().Cluster
-	if !features.NewFromCluster(cluster.Spec.FeatureGates).Enabled(meta.TiKVSequentialScaleIn) {
+	if !features.ForCluster(cluster).Enabled(meta.TiKVSequentialScaleIn) {
 		return task.Complete().With("sequential scale-in is disabled")
 	}
 	if !cluster.DeletionTimestamp.IsZero() {

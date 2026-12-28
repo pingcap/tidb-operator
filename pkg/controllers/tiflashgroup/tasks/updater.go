@@ -91,7 +91,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(TiFlashNewer(fg, updateRevision, state.FeatureGates())).
+			WithNewFactory(TiFlashNewer(fg, updateRevision, features.ForObject[scope.TiFlashGroup](state.Cluster(), fg))).
 			WithAddHooks(
 				updater.AllocateName[scope.TiFlash](allocator),
 				topoPolicy,

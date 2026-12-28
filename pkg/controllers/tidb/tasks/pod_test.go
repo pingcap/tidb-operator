@@ -29,8 +29,8 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -307,7 +307,6 @@ func TestTaskPod(t *testing.T) {
 
 			ctx := context.Background()
 			testState := c.setupState()
-			task.RunTask(ctx, common.TaskContextFeatureGates(testState))
 			var objs []client.Object
 			objs = append(objs, testState.Object(), testState.Cluster())
 			if testState.Pod() != nil {
@@ -331,7 +330,7 @@ func TestTaskPod(t *testing.T) {
 			assert.Equal(tt, c.expectedPodIsTerminating, testState.IsPodTerminating(), c.desc)
 
 			if c.expectUpdatedPod {
-				expectedPod := newPod(testState.Cluster(), testState.Object(), testState.FeatureGates())
+				expectedPod := newPod(testState.Cluster(), testState.Object(), features.ForObject[scope.TiDB](testState.Cluster(), testState.Object()))
 				actual := testState.Pod().DeepCopy()
 				actual.Kind = ""
 				actual.APIVersion = ""
@@ -352,7 +351,6 @@ func TestTaskPodRecordsFailedCreateEvent(t *testing.T) {
 	cluster := fake.FakeObj[v1alpha1.Cluster]("aaa")
 	state.SetObject(tidb)
 	state.SetCluster(cluster)
-	task.RunTask(ctx, common.TaskContextFeatureGates(state))
 	rtx := &ReconcileContext{State: state}
 
 	fc := client.NewFakeClient(rtx.Object(), rtx.Cluster())

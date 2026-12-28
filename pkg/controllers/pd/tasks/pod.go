@@ -54,7 +54,8 @@ const (
 func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventRecorder) task.Task {
 	return task.NameTaskFunc("Pod", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
-		expected := newPod(state.Cluster(), state.Object(), state.FeatureGates(), state.ClusterID, state.MemberID)
+		cluster, obj := state.Cluster(), state.Object()
+		expected := newPod(cluster, obj, features.ForObject[scope.PD](cluster, obj), state.ClusterID, state.MemberID)
 		pod := state.Pod()
 		if pod == nil {
 			// We have to refresh cache of members to make sure a pd without pod is unhealthy.

@@ -18,7 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -35,15 +34,13 @@ type state struct {
 	cluster *v1alpha1.Cluster
 	wg      *v1alpha1.TiKVWorkerGroup
 	ws      []*v1alpha1.TiKVWorker
-	tikvs   TiKVState
+	tikvs   stateutil.WithInstanceSlice[*v1alpha1.TiKV]
 
 	updateRevision  string
 	currentRevision string
 	collisionCount  int32
 
 	statusChanged bool
-
-	stateutil.WithFeatureGates
 }
 
 type State interface {
@@ -54,44 +51,22 @@ type State interface {
 	stateutil.RWStatusChanged
 	stateutil.RWInstanceSlice[*v1alpha1.TiKVWorker]
 	stateutil.RWRevision
-	stateutil.RWFeatureGates
 
-	TiKV() *TiKVState
+	TiKV() TiKVState
 }
 
 type TiKVState struct {
-	stateutil.WithInstanceSlice[*v1alpha1.TiKV]
-	parent stateutil.Cluster
-	gates  map[string]features.Gates
+	stateutil.RWCluster
+	stateutil.RWInstanceSlice[*v1alpha1.TiKV]
 }
 
-func (s *TiKVState) Cluster() *v1alpha1.Cluster {
-	return s.parent.Cluster()
-}
-
-// SetInstanceSlice snapshots each consumer's routing gates when the context loads
-// the TiKVs. A rolling feature update can leave different stores on different routes.
-func (s *TiKVState) SetInstanceSlice(kvs []*v1alpha1.TiKV) {
-	s.WithInstanceSlice.SetInstanceSlice(kvs)
-	clusterGates := features.NewFromCluster(s.Cluster().Spec.FeatureGates)
-	s.gates = make(map[string]features.Gates, len(kvs))
-	for _, kv := range kvs {
-		s.gates[kv.Name] = features.ForObject[scope.TiKV](kv, clusterGates)
-	}
-}
-
-func (s *TiKVState) FeatureGates(kv *v1alpha1.TiKV) features.Gates {
-	return s.gates[kv.Name]
-}
-
-func (s *state) TiKV() *TiKVState {
-	return &s.tikvs
+func (s *state) TiKV() TiKVState {
+	// Tasks are built before TaskContextCluster populates the parent state.
+	return TiKVState{RWCluster: s, RWInstanceSlice: &s.tikvs}
 }
 
 func NewState(key types.NamespacedName) State {
-	s := &state{key: key}
-	s.tikvs.parent = s
-	return s
+	return &state{key: key}
 }
 
 func (s *state) Key() types.NamespacedName {

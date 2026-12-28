@@ -23,6 +23,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -33,7 +34,7 @@ type ReconcileContext struct {
 
 func CondNeedsWorkerGroups(state State) task.Condition {
 	return task.CondFunc(func() bool {
-		return state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero) &&
+		return features.ForObject[scope.TiKVGroup](state.Cluster(), state.Object()).Enabled(metav1alpha1.TiKVWorkerScaleToZero) &&
 			state.Object().Spec.Template.Spec.RemoteWorkers != nil
 	})
 }

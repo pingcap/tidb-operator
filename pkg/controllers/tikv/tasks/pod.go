@@ -79,7 +79,8 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 		logger := logr.FromContextOrDiscard(ctx)
 		pod := state.Pod()
 		if pod == nil {
-			expected := newPod(state.Cluster(), state.Object(), state.Store, state.FeatureGates())
+			cluster, obj := state.Cluster(), state.Object()
+			expected := newPod(cluster, obj, state.Store, features.ForObject[scope.TiKV](cluster, obj))
 			if err := c.Apply(ctx, expected); err != nil {
 				k8s.RecordFailedCreatePod(recorder, state.Object(), err)
 				return task.Fail().With("can't apply pod of tikv: %v", err)
@@ -98,7 +99,7 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 			return task.Wait().With("pod is deleting")
 		}
 
-		if !reloadable.CheckTiKVPod(state.Object(), pod, state.FeatureGates()) {
+		if !reloadable.CheckTiKVPod(state.Cluster(), state.Object(), pod) {
 			state.ShouldEvictLeader = true
 
 			pc, ok := pdm.GetSyncedClient(cm, state.Cluster())
@@ -140,7 +141,7 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 				tikv.Spec.Config = last.Spec.Config
 			}
 		}
-		expected := newPod(state.Cluster(), tikv, state.Store, state.FeatureGates())
+		expected := newPod(state.Cluster(), tikv, state.Store, features.ForObject[scope.TiKV](state.Cluster(), tikv))
 		if err := c.Apply(ctx, expected); err != nil {
 			return task.Fail().With("can't apply pod of tikv: %v", err)
 		}
