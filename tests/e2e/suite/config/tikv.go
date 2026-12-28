@@ -361,6 +361,9 @@ var _ = ginkgo.Describe("TiKV worker scale to zero", label.TiKV, label.P1, label
 				}
 			}
 			ginkgo.By("Starting TiKV with no ready workers")
+			currentGroup, err := apicall.Get[v1alpha1.TiKVGroup](ctx, f.Client, kvg.Namespace, kvg.Name)
+			f.Must(err)
+			gomega.Expect(currentGroup.Spec.Template.Annotations).NotTo(gomega.HaveKey(v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups))
 			check(false)
 			scale := func(replicas int32) {
 				ginkgo.GinkgoHelper()

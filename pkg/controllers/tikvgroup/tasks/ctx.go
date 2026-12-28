@@ -30,15 +30,6 @@ import (
 
 type ReconcileContext struct {
 	State
-	effective *v1alpha1.TiKVGroup
-}
-
-// EffectiveGroup supplies the same template snapshot to revision hashing and instance creation.
-func (s *ReconcileContext) EffectiveGroup(group *v1alpha1.TiKVGroup) *v1alpha1.TiKVGroup {
-	if s.effective != nil {
-		return s.effective
-	}
-	return group
 }
 
 func TaskResolveWorkerGroups(state *ReconcileContext, c client.Client) task.Task {
@@ -60,8 +51,10 @@ func TaskResolveWorkerGroups(state *ReconcileContext, c client.Client) task.Task
 				zero = append(zero, wg.Name)
 			}
 		}
-		state.effective = group.DeepCopy()
-		tmpl := &state.effective.Spec.Template
+		// Keep the derived template local to this reconcile. Both revision hashing
+		// and instance creation read it through state.Object().
+		group = group.DeepCopy()
+		tmpl := &group.Spec.Template
 		delete(tmpl.Annotations, v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups)
 		if len(zero) > 0 {
 			if tmpl.Annotations == nil {
@@ -69,6 +62,7 @@ func TaskResolveWorkerGroups(state *ReconcileContext, c client.Client) task.Task
 			}
 			tmpl.Annotations[v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups] = strings.Join(zero, ",")
 		}
+		state.SetObject(group)
 		return task.Complete().With("worker groups resolved")
 	})
 }

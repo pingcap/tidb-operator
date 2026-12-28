@@ -407,10 +407,10 @@ func TestWorkerGroupRevision(t *testing.T) {
 			fs = append(fs, metav1alpha1.TiKVWorkerScaleToZero)
 		}
 		s.SetFeatureGates(features.NewFromFeatures(fs))
-		res, _ := task.RunTask(t.Context(), task.Block(TaskResolveWorkerGroups(s, c), common.TaskRevision(s, c, s.EffectiveGroup)))
+		res, _ := task.RunTask(t.Context(), task.Block(TaskResolveWorkerGroups(s, c), common.TaskRevision(s, c)))
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 		rev, _, _ := s.Revision()
-		kv := TiKVNewer(s.EffectiveGroup(group), rev, s.FeatureGates()).New()
+		kv := TiKVNewer(s.Object(), rev, s.FeatureGates()).New()
 		require.Equal(t, want, kv.Annotations[v1alpha1.AnnoKeyTiKVZeroReplicaWorkerGroups])
 		require.Equal(t, original, group)
 		return rev
