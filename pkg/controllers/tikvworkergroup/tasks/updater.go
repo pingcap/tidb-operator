@@ -47,8 +47,9 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 		logger := logr.FromContextOrDiscard(ctx)
 		obj := state.Object()
 
-		for _, kv := range state.TiKV().InstanceSlice() {
-			if !workerDetached(kv, obj.Name, state.FeatureGates()) {
+		consumers := state.TiKV()
+		for _, kv := range consumers.InstanceSlice() {
+			if !workerDetached(kv, obj.Name, consumers.FeatureGates(kv)) {
 				return task.Wait().With("waiting for TiKV %s to sync without worker group %s", kv.Name, obj.Name)
 			}
 		}

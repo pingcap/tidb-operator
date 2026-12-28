@@ -19,10 +19,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
+	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
 func TestWorkerDetached(t *testing.T) {
@@ -43,8 +46,6 @@ func TestWorkerDetached(t *testing.T) {
 	kv.Labels[v1alpha1.LabelKeyInstanceRevisionHash] = "new"
 	require.False(t, workerDetached(kv, "worker", gates))
 	kv.Status.CurrentRevision = "new"
-	// During a rollout TiKV may carry different gates from the worker group.
-	kv.Spec.Features = []metav1alpha1.Feature{metav1alpha1.FeatureModification}
 	require.True(t, workerDetached(kv, "worker", gates))
 	require.False(t, workerDetached(kv, "worker", features.NewFromFeatures(nil)))
 
@@ -90,4 +91,66 @@ func TestWorkerDetachedRejectsStaleSyncedOnRevisionReuse(t *testing.T) {
 	require.False(t, workerDetached(kv, "worker", gates))
 	kv.Status.Conditions[0].Status = metav1.ConditionTrue
 	require.True(t, workerDetached(kv, "worker", gates))
+}
+
+func TestWorkerScaleInDuringFeatureRollout(t *testing.T) {
+	const (
+		modification = metav1alpha1.FeatureModification
+		independent  = metav1alpha1.IndependentKVEngineWorker
+		scale        = metav1alpha1.TiKVWorkerScaleToZero
+		reload       = metav1alpha1.TiKVConfigHotReload
+	)
+	for _, tc := range []struct {
+		name, group           string
+		features              []metav1alpha1.Feature
+		disableCopr, draining bool
+	}{
+		{name: "disabling independent routing", group: "w1", features: []metav1alpha1.Feature{modification, reload, scale, independent}},
+		{name: "enabling independent routing with coprocessor disabled", group: "c1", features: []metav1alpha1.Feature{modification, reload, scale}, disableCopr: true},
+		{name: "enabling scale to zero", group: "c1", features: []metav1alpha1.Feature{modification, reload}, draining: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cluster := &v1alpha1.Cluster{}
+			cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: modification}, {Name: reload}, {Name: scale}}
+			if tc.disableCopr {
+				cluster.Spec.FeatureGates = append(cluster.Spec.FeatureGates, metav1alpha1.FeatureGate{Name: independent})
+			}
+			wg := &v1alpha1.TiKVWorkerGroup{}
+			wg.Name = tc.group
+			wg.Spec.Replicas = ptr.To[int32](0)
+			s := &ReconcileContext{State: NewState(types.NamespacedName{Name: wg.Name})}
+			s.SetCluster(cluster)
+			s.SetObject(wg)
+			s.SetFeatureGates(features.NewFromCluster(cluster.Spec.FeatureGates))
+			s.SetInstanceSlice([]*v1alpha1.TiKVWorker{{}})
+			require.True(t, CondNeedsTiKVs(s).Satisfy())
+
+			kv := &v1alpha1.TiKV{}
+			kv.Name = "old"
+			kv.Generation = 1
+			kv.Labels = map[string]string{v1alpha1.LabelKeyInstanceRevisionHash: "old"}
+			kv.Status.CurrentRevision = "old"
+			kv.Status.ObservedGeneration = 1
+			kv.Status.Conditions = []metav1.Condition{{Type: v1alpha1.CondSynced, Status: metav1.ConditionTrue, ObservedGeneration: 1}}
+			kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+				Worker:      v1alpha1.WorkerReference{Name: "w1"},
+				Coprocessor: &v1alpha1.CoprocessorReference{Name: "c1", Enabled: ptr.To(!tc.disableCopr)},
+				Compactor:   &v1alpha1.CompactorReference{Name: "comp"},
+			}
+			if tc.draining {
+				kv.Spec.ZeroReplicaWorkerGroups = []string{wg.Name}
+			}
+			kv.Spec.Features = tc.features
+			// A peer without FeatureModification falls back to the current cluster gates.
+			peer := kv.DeepCopy()
+			peer.Name = "peer"
+			peer.Spec.Features = nil
+			s.TiKV().SetInstanceSlice([]*v1alpha1.TiKV{peer, kv})
+			require.True(t, workerDetached(peer, wg.Name, s.TiKV().FeatureGates(peer)))
+			require.False(t, workerDetached(kv, wg.Name, s.TiKV().FeatureGates(kv)))
+			res, _ := task.RunTask(t.Context(), TaskUpdater(s, nil, nil))
+			require.Equal(t, task.SWait, res.Status(), res.Message())
+			require.Contains(t, res.Message(), "TiKV old ")
+		})
+	}
 }
