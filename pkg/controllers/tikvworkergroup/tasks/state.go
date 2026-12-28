@@ -24,17 +24,6 @@ import (
 
 type ReconcileContext struct {
 	State
-	tikvs stateutil.WithInstanceSlice[*v1alpha1.TiKV]
-}
-
-type TiKVState struct {
-	stateutil.RWCluster
-	*stateutil.WithInstanceSlice[*v1alpha1.TiKV]
-}
-
-func (s *ReconcileContext) TiKV() TiKVState {
-	// The cluster is populated after the runner is built.
-	return TiKVState{RWCluster: s.State, WithInstanceSlice: &s.tikvs}
 }
 
 type state struct {
@@ -45,6 +34,7 @@ type state struct {
 	cluster *v1alpha1.Cluster
 	wg      *v1alpha1.TiKVWorkerGroup
 	ws      []*v1alpha1.TiKVWorker
+	tikvs   stateutil.WithInstanceSlice[*v1alpha1.TiKV]
 
 	updateRevision  string
 	currentRevision string
@@ -64,6 +54,18 @@ type State interface {
 	stateutil.RWInstanceSlice[*v1alpha1.TiKVWorker]
 	stateutil.RWRevision
 	stateutil.RWFeatureGates
+
+	TiKV() TiKVState
+}
+
+type TiKVState struct {
+	stateutil.RWCluster
+	*stateutil.WithInstanceSlice[*v1alpha1.TiKV]
+}
+
+func (s *state) TiKV() TiKVState {
+	// The cluster is populated after the runner is built.
+	return TiKVState{RWCluster: s, WithInstanceSlice: &s.tikvs}
 }
 
 func NewState(key types.NamespacedName) State {
