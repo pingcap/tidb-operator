@@ -34,17 +34,14 @@ func (f ticdcRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { 
 func TestTiCDCMaintenanceTargetPodForwarding(t *testing.T) {
 	t.Run("single-cluster non-owner drain via target pod", func(t *testing.T) {
 		tc := getTidbCluster()
-		cdc := defaultTiCDCControl{}
 		b := getCaptureAdvertiseAddressPrefix(tc, 0)
 		// Stale cached owner on target b must not prevent draining via target pod forwarding.
 		tc.Status.TiCDC.Captures = map[string]v1alpha1.TiCDCCapture{
 			TiCDCMemberName(tc.Name) + "-0": {ID: "b", Ready: true, IsOwner: true},
 			TiCDCMemberName(tc.Name) + "-1": {ID: "a", Ready: true},
 		}
-		original := http.DefaultTransport
-		t.Cleanup(func() { http.DefaultTransport = original })
 		var queries, drains int
-		http.DefaultTransport = ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
+		cdc := defaultTiCDCControl{transport: ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Hostname() != b {
 				t.Fatalf("maintenance request sent to %s, want target pod %s", r.URL.Hostname(), b)
 			}
@@ -68,7 +65,7 @@ func TestTiCDCMaintenanceTargetPodForwarding(t *testing.T) {
 				t.Errorf("unexpected request %s %s", r.URL.Hostname(), r.URL.Path)
 			}
 			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
-		})
+		})}
 		if count, retry, err := cdc.DrainCapture(tc, 0); err != nil || retry || count != 0 {
 			t.Fatalf("drain failed: %d, %v, %v", count, retry, err)
 		}
@@ -80,17 +77,14 @@ func TestTiCDCMaintenanceTargetPodForwarding(t *testing.T) {
 	t.Run("across-k8s non-owner drain via local target pod", func(t *testing.T) {
 		tc := getTidbClusterWithClusterDomain("cluster.2")
 		tc.Spec.TiCDC = &v1alpha1.TiCDCSpec{Replicas: 1}
-		cdc := defaultTiCDCControl{}
 		localTarget := getCaptureAdvertiseAddressPrefix(tc, 0)
 		remoteOwner := getCaptureAdvertiseAddressPrefix(getTidbClusterWithClusterDomain("cluster.1"), 0)
 		// Across-k8s status only tracks local pods; the real owner is in cluster.1.
 		tc.Status.TiCDC.Captures = map[string]v1alpha1.TiCDCCapture{
 			TiCDCMemberName(tc.Name) + "-0": {ID: "b", Ready: true},
 		}
-		original := http.DefaultTransport
-		t.Cleanup(func() { http.DefaultTransport = original })
 		var queries, drains int
-		http.DefaultTransport = ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
+		cdc := defaultTiCDCControl{transport: ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Hostname() != localTarget {
 				t.Fatalf("request sent to %s, want local target pod %s", r.URL.Hostname(), localTarget)
 			}
@@ -114,7 +108,7 @@ func TestTiCDCMaintenanceTargetPodForwarding(t *testing.T) {
 				t.Errorf("unexpected request %s %s", r.URL.Hostname(), r.URL.Path)
 			}
 			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
-		})
+		})}
 		if count, retry, err := cdc.DrainCapture(tc, 0); err != nil || retry || count != 2 {
 			t.Fatalf("across-k8s drain failed: count=%d retry=%v err=%v", count, retry, err)
 		}
@@ -125,13 +119,10 @@ func TestTiCDCMaintenanceTargetPodForwarding(t *testing.T) {
 
 	t.Run("owner pod resigns via target pod", func(t *testing.T) {
 		tc := getTidbCluster()
-		cdc := defaultTiCDCControl{}
 		a := getCaptureAdvertiseAddressPrefix(tc, 1)
 		b := getCaptureAdvertiseAddressPrefix(tc, 0)
-		original := http.DefaultTransport
-		t.Cleanup(func() { http.DefaultTransport = original })
 		var queries, resigns int
-		http.DefaultTransport = ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
+		cdc := defaultTiCDCControl{transport: ticdcRoundTripper(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Hostname() != b {
 				t.Fatalf("request sent to %s, want target pod %s", r.URL.Hostname(), b)
 			}
@@ -154,7 +145,7 @@ func TestTiCDCMaintenanceTargetPodForwarding(t *testing.T) {
 				t.Errorf("unexpected request %s %s", r.URL.Hostname(), r.URL.Path)
 			}
 			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
-		})
+		})}
 		if count, retry, err := cdc.DrainCapture(tc, 0); err != nil || !retry || count != 0 {
 			t.Fatalf("expected retry after resign, got count=%d retry=%v err=%v", count, retry, err)
 		}
@@ -165,7 +156,7 @@ func TestTiCDCMaintenanceTargetPodForwarding(t *testing.T) {
 }
 
 func TestTiCDCGetCapturesHTTPStatusHandling(t *testing.T) {
-	for _, code := range []int{http.StatusNotFound, http.StatusServiceUnavailable} {
+	for _, code := range []int{http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable} {
 		t.Run(fmt.Sprint(code), func(t *testing.T) {
 			svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(code)
@@ -177,37 +168,71 @@ func TestTiCDCGetCapturesHTTPStatusHandling(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("non-200 error includes truncated body snippet", func(t *testing.T) {
+		longBody := strings.Repeat("a", maxErrorBodySnippetBytes+64)
+		svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, longBody)
+		}))
+		defer svr.Close()
+		_, retry, err := getCaptures(svr.Client(), svr.URL)
+		if err == nil || retry {
+			t.Fatalf("expected error without retry, got retry=%v err=%v", retry, err)
+		}
+		wantSnippet := strings.Repeat("a", maxErrorBodySnippetBytes)
+		if !strings.Contains(err.Error(), wantSnippet) || strings.Contains(err.Error(), longBody) {
+			t.Fatalf("expected truncated body snippet of length %d in error, got len=%d err=%q", maxErrorBodySnippetBytes, len(err.Error()), err.Error())
+		}
+	})
 }
 
 func TestTiCDCSingleCaptureSkipsMaintenance(t *testing.T) {
-	t.Run("true single node cluster skips", func(t *testing.T) {
-		tc := getTidbCluster()
-		tc.Spec.TiCDC = &v1alpha1.TiCDCSpec{Replicas: 1}
-		svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch r.URL.Path {
-			case "/api/v1/captures":
-				json.NewEncoder(w).Encode([]captureInfo{{ID: "b", AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 0), IsOwner: true}})
-			default:
-				t.Errorf("single capture must skip resign and drain requests: %s", r.URL.Path)
-			}
-		}))
-		defer svr.Close()
-		cdc := defaultTiCDCControl{testURL: svr.URL}
-		if count, retry, err := cdc.DrainCapture(tc, 0); count != 0 || retry || err != nil {
-			t.Fatalf("expected drain to be skipped, got %d, %v, %v", count, retry, err)
-		}
-	})
+	cases := []struct {
+		name      string
+		replicas  int32
+		captures  map[string]v1alpha1.TiCDCCapture
+		wantRetry bool
+	}{
+		{
+			name:     "true single node cluster skips",
+			replicas: 1,
+		},
+		{
+			name:     "degraded multi-replica cluster with unready peer skips",
+			replicas: 2,
+			captures: map[string]v1alpha1.TiCDCCapture{
+				"0": {ID: "b", Ready: true, IsOwner: true},
+				"1": {ID: "", Ready: false},
+			},
+		},
+		{
+			name:     "multi-replica cluster with empty peer ID skips",
+			replicas: 2,
+			captures: map[string]v1alpha1.TiCDCCapture{
+				"0": {ID: "b", Ready: true, IsOwner: true},
+				"1": {ID: "", Ready: true},
+			},
+		},
+		{
+			name:     "healthy multi-replica scale-in retries",
+			replicas: 1,
+			captures: map[string]v1alpha1.TiCDCCapture{
+				"0": {ID: "b", Ready: true, IsOwner: true},
+				"1": {ID: "a", Ready: true},
+			},
+			wantRetry: true,
+		},
+	}
 
-	for _, name := range []string{"desired replicas > 1", "multiple captures in status"} {
-		t.Run("multi-replica transient single capture retries: "+name, func(t *testing.T) {
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
 			tc := getTidbCluster()
-			if name == "desired replicas > 1" {
-				tc.Spec.TiCDC = &v1alpha1.TiCDCSpec{Replicas: 2}
-			} else {
-				tc.Spec.TiCDC = &v1alpha1.TiCDCSpec{Replicas: 1}
-				tc.Status.TiCDC.Captures = map[string]v1alpha1.TiCDCCapture{
-					TiCDCMemberName(tc.Name) + "-0": {ID: "b", Ready: true, IsOwner: true},
-					TiCDCMemberName(tc.Name) + "-1": {ID: "a", Ready: true},
+			tc.Spec.TiCDC = &v1alpha1.TiCDCSpec{Replicas: c.replicas}
+			if c.captures != nil {
+				tc.Status.TiCDC.Captures = make(map[string]v1alpha1.TiCDCCapture, len(c.captures))
+				for suffix, capInfo := range c.captures {
+					tc.Status.TiCDC.Captures[TiCDCMemberName(tc.Name)+"-"+suffix] = capInfo
 				}
 			}
 			svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -215,13 +240,13 @@ func TestTiCDCSingleCaptureSkipsMaintenance(t *testing.T) {
 				case "/api/v1/captures":
 					json.NewEncoder(w).Encode([]captureInfo{{ID: "b", AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 0), IsOwner: true}})
 				default:
-					t.Errorf("transient single capture must retry before resign/drain: %s", r.URL.Path)
+					t.Errorf("single capture must not call %s", r.URL.Path)
 				}
 			}))
 			defer svr.Close()
 			cdc := defaultTiCDCControl{testURL: svr.URL}
-			if count, retry, err := cdc.DrainCapture(tc, 0); count != 0 || !retry || err != nil {
-				t.Fatalf("expected drain to retry, got count=%d retry=%v err=%v", count, retry, err)
+			if count, retry, err := cdc.DrainCapture(tc, 0); count != 0 || retry != c.wantRetry || err != nil {
+				t.Fatalf("got count=%d retry=%v err=%v, want count=0 retry=%v err=nil", count, retry, err, c.wantRetry)
 			}
 		})
 	}
@@ -289,6 +314,9 @@ func TestTiCDCDrainInvalidResponse(t *testing.T) {
 			_, retry, err := cdc.DrainCapture(tc, 1)
 			if err == nil && !retry {
 				t.Fatal("invalid drain response must not report completion")
+			}
+			if (tt.code == http.StatusInternalServerError || tt.code == http.StatusBadRequest) && !strings.Contains(err.Error(), tt.body) {
+				t.Fatalf("expected error body snippet %q in error %q", tt.body, err.Error())
 			}
 		})
 	}
@@ -461,6 +489,56 @@ func TestTiCDCControllerDrainCapture(t *testing.T) {
 			expectedRetry: BeFalse(),
 		},
 		{
+			caseName: "2 captures, drain capture 401",
+			handlers: map[string]func(http.ResponseWriter, *http.Request){
+				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
+					cp := []captureInfo{{
+						ID:            "1",
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
+					}, {
+						ID:            "2",
+						IsOwner:       true,
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
+					}}
+					payload, err := json.Marshal(cp)
+					g.Expect(err).Should(BeNil())
+					fmt.Fprint(w, string(payload))
+				},
+				"/api/v1/captures/drain": func(w http.ResponseWriter, req *http.Request) {
+					w.WriteHeader(http.StatusUnauthorized)
+				},
+			},
+			ordinal:       1,
+			expectedCount: BeZero(),
+			expectedErr:   BeNil(),
+			expectedRetry: BeFalse(),
+		},
+		{
+			caseName: "2 captures, drain capture 403",
+			handlers: map[string]func(http.ResponseWriter, *http.Request){
+				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
+					cp := []captureInfo{{
+						ID:            "1",
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
+					}, {
+						ID:            "2",
+						IsOwner:       true,
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
+					}}
+					payload, err := json.Marshal(cp)
+					g.Expect(err).Should(BeNil())
+					fmt.Fprint(w, string(payload))
+				},
+				"/api/v1/captures/drain": func(w http.ResponseWriter, req *http.Request) {
+					w.WriteHeader(http.StatusForbidden)
+				},
+			},
+			ordinal:       1,
+			expectedCount: BeZero(),
+			expectedErr:   BeNil(),
+			expectedRetry: BeFalse(),
+		},
+		{
 			caseName: "2 captures, drain capture 503",
 			handlers: map[string]func(http.ResponseWriter, *http.Request){
 				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
@@ -537,6 +615,56 @@ func TestTiCDCControllerDrainCapture(t *testing.T) {
 			expectedRetry: BeFalse(),
 		},
 		{
+			caseName: "2 captures, resign owner 401",
+			handlers: map[string]func(http.ResponseWriter, *http.Request){
+				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
+					cp := []captureInfo{{
+						ID:            "1",
+						IsOwner:       true,
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
+					}, {
+						ID:            "2",
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
+					}}
+					payload, err := json.Marshal(cp)
+					g.Expect(err).Should(BeNil())
+					fmt.Fprint(w, string(payload))
+				},
+				"/api/v1/owner/resign": func(w http.ResponseWriter, req *http.Request) {
+					w.WriteHeader(http.StatusUnauthorized)
+				},
+			},
+			ordinal:       1,
+			expectedCount: BeZero(),
+			expectedErr:   BeNil(),
+			expectedRetry: BeFalse(),
+		},
+		{
+			caseName: "2 captures, resign owner 403",
+			handlers: map[string]func(http.ResponseWriter, *http.Request){
+				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
+					cp := []captureInfo{{
+						ID:            "1",
+						IsOwner:       true,
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 1),
+					}, {
+						ID:            "2",
+						AdvertiseAddr: getCaptureAdvertiseAddressPrefix(tc, 2),
+					}}
+					payload, err := json.Marshal(cp)
+					g.Expect(err).Should(BeNil())
+					fmt.Fprint(w, string(payload))
+				},
+				"/api/v1/owner/resign": func(w http.ResponseWriter, req *http.Request) {
+					w.WriteHeader(http.StatusForbidden)
+				},
+			},
+			ordinal:       1,
+			expectedCount: BeZero(),
+			expectedErr:   BeNil(),
+			expectedRetry: BeFalse(),
+		},
+		{
 			caseName: "2 captures, resign owner 503",
 			handlers: map[string]func(http.ResponseWriter, *http.Request){
 				"/api/v1/captures": func(w http.ResponseWriter, req *http.Request) {
@@ -579,11 +707,12 @@ func TestTiCDCControllerDrainCapture(t *testing.T) {
 				},
 				"/api/v1/owner/resign": func(w http.ResponseWriter, req *http.Request) {
 					w.WriteHeader(http.StatusInternalServerError)
+					fmt.Fprint(w, `{"error":"coordinator unavailable"}`)
 				},
 			},
 			ordinal:       1,
 			expectedCount: BeZero(),
-			expectedErr:   Not(BeNil()),
+			expectedErr:   MatchError(ContainSubstring("coordinator unavailable")),
 			expectedRetry: BeFalse(),
 		},
 	}

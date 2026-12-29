@@ -122,6 +122,7 @@ func TestTiCDCUpgradeCaptureQueryFailure(t *testing.T) {
 	oldSet := newStatefulSetForTiCDCUpgrader()
 	mngerutils.SetStatefulSetLastAppliedConfigAnnotation(oldSet)
 	target := "upgrader-ticdc-0.upgrader-ticdc-peer.default"
+	// Mutates http.DefaultTransport; do not run this test in parallel.
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
 	queries, drains := 0, 0

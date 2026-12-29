@@ -51,9 +51,9 @@ type TiCDCControlInterface interface {
 	// DrainCapture resigns ownership if the target capture is the owner
 	// (returning retry=true so the caller waits for ownership transfer) and
 	// drains its tables in a single pass via the target Pod. It returns 0 with
-	// retry=false for true single-node clusters or HTTP 404, and retries when
-	// ownership transfer is in progress, the API is unavailable (503), or a
-	// multi-replica cluster temporarily reports a single capture.
+	// retry=false when no peer capture is ready, or on HTTP 404/401/403, and
+	// retries when ownership transfer is in progress, the API is unavailable
+	// (503), or multiple ready captures exist while only one is visible.
 	DrainCapture(tc *v1alpha1.TidbCluster, ordinal int32) (tableCount int, retry bool, err error)
 }
 
@@ -61,7 +61,19 @@ type TiCDCControlInterface interface {
 type defaultTiCDCControl struct {
 	httpClient
 	// for unit test only
-	testURL string
+	testURL   string
+	transport http.RoundTripper
+}
+
+func (c *defaultTiCDCControl) getClient(tc *v1alpha1.TidbCluster) (*http.Client, error) {
+	client, err := c.getHTTPClient(tc)
+	if err != nil {
+		return nil, err
+	}
+	if c.transport != nil {
+		client.Transport = c.transport
+	}
+	return client, nil
 }
 
 // NewDefaultTiCDCControl returns a defaultTiCDCControl instance
@@ -70,7 +82,7 @@ func NewDefaultTiCDCControl(secretLister corelisterv1.SecretLister) *defaultTiCD
 }
 
 func (c *defaultTiCDCControl) GetStatus(tc *v1alpha1.TidbCluster, ordinal int32) (*CaptureStatus, error) {
-	httpClient, err := c.getHTTPClient(tc)
+	httpClient, err := c.getClient(tc)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +100,7 @@ func (c *defaultTiCDCControl) GetStatus(tc *v1alpha1.TidbCluster, ordinal int32)
 }
 
 func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int32) (int, bool, error) {
-	httpClient, err := c.getHTTPClient(tc)
+	httpClient, err := c.getClient(tc)
 	if err != nil {
 		klog.Warningf("ticdc control: drain capture is failed, error: %v", err)
 		return 0, false, err
@@ -105,7 +117,7 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 		return 0, true, nil
 	}
 	if len(captures) == 0 {
-		// An empty list without retry/error denotes the API 404 case.
+		// An empty list without retry/error denotes a skip case (HTTP 404/401/403).
 		return 0, false, nil
 	}
 	if len(captures) == 1 {
@@ -141,12 +153,16 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 			klog.Infof("ticdc control: %s does not support resign owner, skip", this.AdvertiseAddr)
 			return 0, false, nil
 		}
+		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+			klog.Warningf("ticdc control: resign owner returned HTTP %d for %s (TiCDC authentication is enabled and HTTP BasicAuth is not supported by tidb-operator), skip graceful drain", res.StatusCode, this.AdvertiseAddr)
+			return 0, false, nil
+		}
 		if res.StatusCode == http.StatusServiceUnavailable {
 			klog.Infof("ticdc control: %s service unavailable resign owner, retry", this.AdvertiseAddr)
 			return 0, true, nil
 		}
 		if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusAccepted {
-			return 0, false, fmt.Errorf("ticdc resign owner failed, HTTP status: %d", res.StatusCode)
+			return 0, false, formatHTTPError("ticdc resign owner failed", res.StatusCode, res.Body)
 		}
 		klog.Infof("ticdc control: %s resign owner accepted, wait for ownership transfer", this.AdvertiseAddr)
 		return 0, true, nil
@@ -173,13 +189,17 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 		klog.Infof("ticdc control: %s does not support drain capture, skip", this.AdvertiseAddr)
 		return 0, false, nil
 	}
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+		klog.Warningf("ticdc control: drain capture returned HTTP %d for %s (TiCDC authentication is enabled and HTTP BasicAuth is not supported by tidb-operator), skip graceful drain", res.StatusCode, this.AdvertiseAddr)
+		return 0, false, nil
+	}
 	if res.StatusCode == http.StatusServiceUnavailable {
 		// TiCDC is not ready, retry.
 		klog.Infof("ticdc control: %s service unavailable drain capture, retry", this.AdvertiseAddr)
 		return 0, true, nil
 	}
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusAccepted {
-		return 0, false, fmt.Errorf("ticdc drain capture failed, HTTP status: %d", res.StatusCode)
+		return 0, false, formatHTTPError("ticdc drain capture failed", res.StatusCode, res.Body)
 	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
@@ -201,8 +221,31 @@ func (c *defaultTiCDCControl) DrainCapture(tc *v1alpha1.TidbCluster, ordinal int
 }
 
 func expectsMultipleCaptures(tc *v1alpha1.TidbCluster) bool {
-	return tc.TiCDCDeployDesiredReplicas() > 1 || len(tc.Status.TiCDC.Captures) > 1 ||
-		(tc.Status.TiCDC.StatefulSet != nil && tc.Status.TiCDC.StatefulSet.Replicas > 1)
+	readyCaptures := 0
+	for _, capture := range tc.Status.TiCDC.Captures {
+		if capture.Ready && capture.ID != "" {
+			readyCaptures++
+			if readyCaptures > 1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+const maxErrorBodySnippetBytes = 512
+
+func formatHTTPError(op string, statusCode int, body io.Reader) error {
+	snippet := ""
+	if body != nil {
+		if b, err := io.ReadAll(io.LimitReader(body, maxErrorBodySnippetBytes)); err == nil {
+			snippet = strings.TrimSpace(string(b))
+		}
+	}
+	if snippet != "" {
+		return fmt.Errorf("%s, HTTP status: %d, body: %s", op, statusCode, snippet)
+	}
+	return fmt.Errorf("%s, HTTP status: %d", op, statusCode)
 }
 
 func (c *defaultTiCDCControl) getBaseURL(tc *v1alpha1.TidbCluster, ordinal int32) string {
@@ -243,12 +286,16 @@ func getCaptures(httpClient *http.Client, baseURL string) ([]captureInfo, bool, 
 		// It is likely the TiCDC does not support the API, ignore.
 		return nil, false, nil
 	}
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+		klog.Warningf("ticdc control: get captures returned HTTP %d from %s (TiCDC authentication is enabled and HTTP BasicAuth is not supported by tidb-operator), skip graceful drain", res.StatusCode, baseURL)
+		return nil, false, nil
+	}
 	if res.StatusCode == http.StatusServiceUnavailable {
 		// TiCDC is not ready, retry.
 		return nil, true, nil
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, false, fmt.Errorf("ticdc get captures failed, HTTP status: %d", res.StatusCode)
+		return nil, false, formatHTTPError("ticdc get captures failed", res.StatusCode, res.Body)
 	}
 
 	body, err := io.ReadAll(res.Body)
