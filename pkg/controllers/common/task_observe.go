@@ -18,12 +18,18 @@ import (
 	"context"
 
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/metrics"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
+
+type taskObserveInstanceState[S scope.Scheme, F client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.Key
+}
 
 // TaskObserveInstance refreshes the AbnormalInstance gauge for the reconciled
 // instance every time the pipeline runs, and clears it when the instance CR
@@ -41,7 +47,7 @@ func TaskObserveInstance[
 	F runtime.ClientObject[P],
 	T runtime.Instance,
 	P any,
-](state stateutil.ScopedObjectKey[S, F]) task.Task {
+](state taskObserveInstanceState[S, F]) task.Task {
 	return task.NameTaskFunc("ObserveInstance", func(context.Context) task.Result {
 		obj := state.Object()
 		if obj == nil {

@@ -202,37 +202,62 @@ func (r *Reconciler) getRequestOfTiKVStore(ctx context.Context, s *pdv1.Store) (
 }
 
 func (r *Reconciler) TiKVWorkerEventHandler() handler.EventHandler {
+	enqueue := func(ctx context.Context, worker *v1alpha1.TiKVWorker, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+		r.enqueueWorkerConsumers(ctx, worker.Namespace, worker.Spec.Cluster.Name, worker.Labels[v1alpha1.LabelKeyGroup], q)
+	}
 	return handler.Funcs{
 		CreateFunc: func(ctx context.Context, e event.CreateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
 			worker := e.Object.(*v1alpha1.TiKVWorker)
 			if coreutil.TiKVWorkerAvailable(worker) {
-				r.enqueueWorkerConsumers(ctx, worker, q)
+				enqueue(ctx, worker, q)
 			}
 		},
 		UpdateFunc: func(ctx context.Context, e event.UpdateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
 			oldWorker, worker := e.ObjectOld.(*v1alpha1.TiKVWorker), e.ObjectNew.(*v1alpha1.TiKVWorker)
 			if coreutil.TiKVWorkerAvailable(oldWorker) != coreutil.TiKVWorkerAvailable(worker) {
-				r.enqueueWorkerConsumers(ctx, worker, q)
+				enqueue(ctx, worker, q)
 			}
 		},
 		DeleteFunc: func(ctx context.Context, e event.DeleteEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
-			r.enqueueWorkerConsumers(ctx, e.Object.(*v1alpha1.TiKVWorker), q)
+			enqueue(ctx, e.Object.(*v1alpha1.TiKVWorker), q)
+		},
+	}
+}
+
+func (r *Reconciler) TiKVWorkerGroupEventHandler() handler.EventHandler {
+	enqueue := func(ctx context.Context, wg *v1alpha1.TiKVWorkerGroup, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+		r.enqueueWorkerConsumers(ctx, wg.Namespace, wg.Spec.Cluster.Name, wg.Name, q)
+	}
+	return handler.Funcs{
+		CreateFunc: func(ctx context.Context, e event.CreateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			enqueue(ctx, e.Object.(*v1alpha1.TiKVWorkerGroup), q)
+		},
+		UpdateFunc: func(ctx context.Context, e event.UpdateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			old, wg := e.ObjectOld.(*v1alpha1.TiKVWorkerGroup), e.ObjectNew.(*v1alpha1.TiKVWorkerGroup)
+			before, after := coreutil.Replicas[scope.TiKVWorkerGroup](old), coreutil.Replicas[scope.TiKVWorkerGroup](wg)
+			// Each new zero-replica generation needs its own acknowledgment.
+			drainChanged := (before == 0 || after == 0) && (before != after || old.Generation != wg.Generation)
+			if drainChanged || old.UID != wg.UID || old.DeletionTimestamp.IsZero() != wg.DeletionTimestamp.IsZero() {
+				enqueue(ctx, wg, q)
+			}
+		},
+		DeleteFunc: func(ctx context.Context, e event.DeleteEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			enqueue(ctx, e.Object.(*v1alpha1.TiKVWorkerGroup), q)
 		},
 	}
 }
 
 func (r *Reconciler) enqueueWorkerConsumers(
 	ctx context.Context,
-	worker *v1alpha1.TiKVWorker,
+	namespace, clusterName, group string,
 	q workqueue.TypedRateLimitingInterface[reconcile.Request],
 ) {
-	group := worker.Labels[v1alpha1.LabelKeyGroup]
 	if group == "" {
 		return
 	}
-	cluster, err := apicall.GetCluster[scope.TiKVWorker](ctx, r.Client, worker)
+	cluster, err := apicall.Get[v1alpha1.Cluster](ctx, r.Client, namespace, clusterName)
 	if err != nil {
-		r.Logger.Error(err, "cannot get cluster for TiKV worker", "worker", worker.Name)
+		r.Logger.Error(err, "cannot get cluster for TiKV worker", "group", group)
 		return
 	}
 	// With FeatureModification enabled the instance gates can lag behind the cluster.
@@ -240,7 +265,7 @@ func (r *Reconciler) enqueueWorkerConsumers(
 	if !gates.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !gates.Enabled(metav1alpha1.FeatureModification) {
 		return
 	}
-	instances, err := apicall.ListClusterInstances[scope.TiKV](ctx, r.Client, worker.Namespace, cluster.Name)
+	instances, err := apicall.ListClusterInstances[scope.TiKV](ctx, r.Client, namespace, cluster.Name)
 	if err != nil {
 		r.Logger.Error(err, "cannot list TiKV instances", "cluster", cluster.Name)
 		return
@@ -257,7 +282,7 @@ func (r *Reconciler) enqueueWorkerConsumers(
 			continue
 		}
 		groups := tikvcfg.ResolveWorkerGroups(kv.Spec.RemoteWorkers, fg)
-		if group == groups.Worker || group == groups.Coprocessor || group == groups.Compactor {
+		if groups.Has(group) {
 			q.Add(reconcile.Request{NamespacedName: client.ObjectKeyFromObject(kv)})
 		}
 	}

@@ -92,6 +92,7 @@ func convertAnnotations(ls map[string]string) map[string]string {
 	// HPA scale-in bookkeeping; it does not change the pod template.
 	delete(ls, v1alpha1.AnnoKeyTiProxyHPAScaleIn)
 	// Ignore TiKV scale-in bookkeeping; it does not change the pod template.
+	delete(ls, coreutil.AnnoKeyWorkerGroupAttachments)
 	delete(ls, v1alpha1.AnnoKeyStoreLimits)
 	delete(ls, v1alpha1.AnnoKeySelectedToDelete)
 

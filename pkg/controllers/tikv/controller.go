@@ -75,6 +75,7 @@ func Setup(
 		Owns(&corev1.PersistentVolumeClaim{}).
 		Watches(&v1alpha1.Cluster{}, r.ClusterEventHandler()).
 		Watches(&v1alpha1.TiKVWorker{}, r.TiKVWorkerEventHandler()).
+		Watches(&v1alpha1.TiKVWorkerGroup{}, r.TiKVWorkerGroupEventHandler()).
 		WithOptions(controller.Options{RateLimiter: k8s.RateLimiter}).
 		WatchesRawSource(pdcm.Source(&pdv1.Store{}, r.StoreEventHandler())).
 		Complete(r)

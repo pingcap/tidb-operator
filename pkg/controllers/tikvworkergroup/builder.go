@@ -21,6 +21,7 @@ import (
 )
 
 func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.TaskReporter) task.TaskRunner {
+	waitingForDetach := tasks.CondWaitingForTiKVDetach(state)
 	runner := task.NewTaskRunner(reporter,
 		// get tikv worker group
 		common.TaskContextObject(state, r.Client),
@@ -55,13 +56,15 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 			common.TaskStatusPersister(state, r.Client),
 		),
 
+		tasks.TaskContextTiKVs(state, r.Client),
 		common.TaskRevision(state, r.Client),
 		tasks.TaskService(state, r.Client),
-		tasks.TaskUpdater(state, r.Client, r.AllocateFactory),
+		tasks.TaskCheckTiKVDetached(state),
+		task.IfNot(waitingForDetach, tasks.TaskUpdater(state, r.Client, r.AllocateFactory)),
 		common.TaskGroupStatusSelector(state),
 		common.TaskGroupConditionSuspended(state),
 		common.TaskGroupConditionReady(state),
-		common.TaskGroupConditionSynced(state),
+		task.IfNot(waitingForDetach, common.TaskGroupConditionSynced(state)),
 		common.TaskStatusRevisionAndReplicas(state),
 		common.TaskStatusPersister(state, r.Client),
 	)

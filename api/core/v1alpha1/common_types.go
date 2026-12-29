@@ -83,6 +83,7 @@ const (
 	ReasonSynced = CondSynced
 	// reason for group
 	ReasonNotAllInstancesUpToDate = "NotAllInstancesUpToDate"
+	ReasonWaitingForTiKVDetach    = "WaitingForTiKVDetach"
 	// reason for instance
 	ReasonPodNotUpToDate    = "PodNotUpToDate"
 	ReasonPodNotDeleted     = "PodNotDeleted"

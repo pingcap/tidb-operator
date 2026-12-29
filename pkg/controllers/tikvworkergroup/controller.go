@@ -34,8 +34,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
+	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tikvworkergroup/tasks"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
+	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/k8s"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
@@ -56,6 +61,7 @@ func Setup(mgr manager.Manager, c client.Client, af tracker.AllocateFactory) err
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.TiKVWorkerGroup{}).
 		Owns(&v1alpha1.TiKVWorker{}).
+		Watches(&v1alpha1.TiKV{}, handler.EnqueueRequestsFromMapFunc(r.workerScaleRequests)).
 		// Only care about the generation change (i.e. spec update)
 		Watches(&v1alpha1.Cluster{}, r.ClusterEventHandler(), builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		WithOptions(controller.Options{RateLimiter: k8s.RateLimiter}).
@@ -111,4 +117,30 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	runner := r.NewRunner(rtx, reporter)
 
 	return runner.Run(ctx)
+}
+
+// A TiKV becoming synced or disappearing may unblock any pending drain.
+func (r *Reconciler) workerScaleRequests(ctx context.Context, obj client.Object) []reconcile.Request {
+	kv := obj.(*v1alpha1.TiKV)
+	cluster, err := apicall.GetCluster[scope.TiKV](ctx, r.Client, kv)
+	if err != nil {
+		r.Logger.Error(err, "cannot get cluster for TiKV", "name", kv.Name)
+		return nil
+	}
+	fg := features.NewFromCluster(cluster.Spec.FeatureGates)
+	if !fg.Enabled(meta.TiKVWorkerScaleToZero) && !fg.Enabled(meta.FeatureModification) {
+		return nil
+	}
+	groups, err := apicall.ListGroups[scope.TiKVWorkerGroup](ctx, r.Client, cluster.Namespace, cluster.Name)
+	if err != nil {
+		r.Logger.Error(err, "cannot list worker groups", "cluster", cluster.Name)
+		return nil
+	}
+	var requests []reconcile.Request
+	for _, wg := range groups {
+		if coreutil.Replicas[scope.TiKVWorkerGroup](wg) == 0 {
+			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(wg)})
+		}
+	}
+	return requests
 }

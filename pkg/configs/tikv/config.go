@@ -76,6 +76,10 @@ type WorkerGroups struct {
 	Worker, Coprocessor, Compactor string
 }
 
+func (g WorkerGroups) Has(name string) bool {
+	return name != "" && (name == g.Worker || name == g.Coprocessor || name == g.Compactor)
+}
+
 // ResolveWorkerGroups follows the legacy coprocessor routing unless independent workers are enabled.
 func ResolveWorkerGroups(refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates) WorkerGroups {
 	name := refs.Worker.Name

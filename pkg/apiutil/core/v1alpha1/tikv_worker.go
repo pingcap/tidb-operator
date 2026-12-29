@@ -15,7 +15,10 @@
 package coreutil
 
 import (
+	"encoding/json"
+
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
@@ -49,6 +52,34 @@ func TiKVWorkerCoprocessorURLFromRef(c *v1alpha1.Cluster, name string) string {
 
 func TiKVWorkerCompactorURLFromRef(c *v1alpha1.Cluster, name string) string {
 	return tikvWorkerServiceURLFromRef(c, name) + "/compact"
+}
+
+// AnnoKeyWorkerGroupAttachments is absent until TiKV confirms its first configuration.
+// An empty JSON object means that TiKV has confirmed it uses no worker groups.
+const AnnoKeyWorkerGroupAttachments = v1alpha1.AnnoKeyPrefix + "worker-group-attachments"
+
+type WorkerGroupAttachment struct {
+	UID        types.UID `json:"uid"`
+	Generation int64     `json:"generation"`
+	// An omitted field must never be interpreted as an acknowledgment.
+	Attached *bool `json:"attached"`
+}
+
+type WorkerGroupAttachments map[string]WorkerGroupAttachment
+
+// ReadWorkerGroupAttachments treats malformed records as uninitialized.
+func ReadWorkerGroupAttachments(kv *v1alpha1.TiKV) WorkerGroupAttachments {
+	var groups WorkerGroupAttachments
+	raw := kv.Annotations[AnnoKeyWorkerGroupAttachments]
+	if raw == "" || json.Unmarshal([]byte(raw), &groups) != nil {
+		return nil
+	}
+	for name, group := range groups {
+		if name == "" || group.UID == "" || group.Generation < 1 || group.Attached == nil {
+			return nil
+		}
+	}
+	return groups
 }
 
 // TiKVWorkerAvailable excludes terminating workers even if their last Ready condition is still true.

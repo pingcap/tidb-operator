@@ -71,7 +71,8 @@ func TestStoreEventHandlesMalformedInstanceName(t *testing.T) {
 	}
 }
 
-func TestTiKVWorkerEventHandler(t *testing.T) {
+func workerConsumerQueue(t *testing.T) (*Reconciler, workqueue.TypedRateLimitingInterface[reconcile.Request], func()) {
+	t.Helper()
 	cluster := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "tc", Namespace: "ns"}}
 	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{
 		{Name: metav1alpha1.TiKVConfigHotReload},
@@ -98,18 +99,8 @@ func TestTiKVWorkerEventHandler(t *testing.T) {
 	disabled.Name = "disabled"
 	disabled.Spec.Features = []metav1alpha1.Feature{metav1alpha1.FeatureModification}
 	r := &Reconciler{Client: client.NewFakeClient(cluster, kv, unrelated, disabled), Logger: logr.Discard()}
-	h := r.TiKVWorkerEventHandler()
-	worker := &v1alpha1.TiKVWorker{ObjectMeta: metav1.ObjectMeta{
-		Name: "worker", Namespace: "ns", Labels: map[string]string{v1alpha1.LabelKeyGroup: "target"},
-	}}
-	worker.Spec.Cluster.Name = cluster.Name
-	ready := worker.DeepCopy()
-	ready.Status.Conditions = []metav1.Condition{{Type: v1alpha1.CondReady, Status: metav1.ConditionTrue}}
-	deleting := ready.DeepCopy()
-	now := metav1.Now()
-	deleting.DeletionTimestamp = &now
 	q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[reconcile.Request]())
-	defer q.ShutDown()
+	t.Cleanup(q.ShutDown)
 	check := func() {
 		t.Helper()
 		require.Equal(t, 1, q.Len())
@@ -117,6 +108,21 @@ func TestTiKVWorkerEventHandler(t *testing.T) {
 		require.Equal(t, client.ObjectKeyFromObject(kv), req.NamespacedName)
 		q.Done(req)
 	}
+	return r, q, check
+}
+
+func TestTiKVWorkerEventHandler(t *testing.T) {
+	r, q, check := workerConsumerQueue(t)
+	h := r.TiKVWorkerEventHandler()
+	worker := &v1alpha1.TiKVWorker{ObjectMeta: metav1.ObjectMeta{
+		Name: "worker", Namespace: "ns", Labels: map[string]string{v1alpha1.LabelKeyGroup: "target"},
+	}}
+	worker.Spec.Cluster.Name = "tc"
+	ready := worker.DeepCopy()
+	ready.Status.Conditions = []metav1.Condition{{Type: v1alpha1.CondReady, Status: metav1.ConditionTrue}}
+	deleting := ready.DeepCopy()
+	now := metav1.Now()
+	deleting.DeletionTimestamp = &now
 	ctx := t.Context()
 	unlabeled := ready.DeepCopy()
 	delete(unlabeled.Labels, v1alpha1.LabelKeyGroup)
@@ -133,5 +139,61 @@ func TestTiKVWorkerEventHandler(t *testing.T) {
 	h.Update(ctx, event.UpdateEvent{ObjectOld: ready, ObjectNew: deleting}, q)
 	check()
 	h.Delete(ctx, event.DeleteEvent{Object: deleting}, q)
+	check()
+}
+
+func TestTiKVWorkerGroupEventHandler(t *testing.T) {
+	r, q, check := workerConsumerQueue(t)
+	h := r.TiKVWorkerGroupEventHandler()
+	ctx := t.Context()
+	wg := &v1alpha1.TiKVWorkerGroup{ObjectMeta: metav1.ObjectMeta{Name: "target", Namespace: "ns", UID: "group", Generation: 1}}
+	wg.Spec.Cluster.Name = "tc"
+	wg.Spec.Replicas = ptr.To[int32](2)
+	h.Create(ctx, event.CreateEvent{Object: wg}, q)
+	check()
+	update := func(old, next *v1alpha1.TiKVWorkerGroup, enqueued bool) {
+		t.Helper()
+		h.Update(ctx, event.UpdateEvent{ObjectOld: old, ObjectNew: next}, q)
+		if enqueued {
+			check()
+		} else {
+			require.Zero(t, q.Len())
+		}
+	}
+	next := wg.DeepCopy()
+	next.Generation++
+	next.Spec.Replicas = ptr.To[int32](3)
+	update(wg, next, false)
+	update(next, wg, false)
+	next = wg.DeepCopy()
+	next.Generation++
+	next.Spec.Progressing = ptr.To(false)
+	update(wg, next, false)
+	next = wg.DeepCopy()
+	next.Generation++
+	next.Spec.Template.Spec.Version = "v8.5.0"
+	update(wg, next, false)
+	next = wg.DeepCopy()
+	next.Status.ReadyReplicas = 1
+	update(wg, next, false)
+
+	zero := wg.DeepCopy()
+	zero.Generation++
+	zero.Spec.Replicas = ptr.To[int32](0)
+	update(wg, zero, true)
+	update(zero, wg, true)
+	next = zero.DeepCopy()
+	next.Status.ObservedGeneration = zero.Generation
+	update(zero, next, false)
+	next.Generation++
+	update(zero, next, true)
+	next = wg.DeepCopy()
+	next.UID = "replacement"
+	update(wg, next, true)
+	next = wg.DeepCopy()
+	now := metav1.Now()
+	next.DeletionTimestamp = &now
+	update(wg, next, true)
+	h.Delete(ctx, event.DeleteEvent{Object: next}, q)
 	check()
 }
