@@ -382,3 +382,33 @@ func fakeAvailableTiKV(name string, kvg *v1alpha1.TiKVGroup, rev string, changes
 	}
 	return fake.FakeObj(name, append([]fake.ChangeFunc[v1alpha1.TiKV, *v1alpha1.TiKV]{base}, changes...)...)
 }
+
+func TestUpdaterWaitsForInstanceRemoval(t *testing.T) {
+	for _, offline := range []bool{true, false} {
+		kv := fake.FakeObj[v1alpha1.TiKV]("group-abc")
+		kv.Spec.Offline = ptr.To(offline)
+		kv.Status.Conditions = []metav1.Condition{{Type: v1alpha1.StoreOfflinedConditionType, Status: metav1.ConditionTrue}}
+		group := fake.FakeObj[v1alpha1.TiKVGroup]("group")
+		group.Spec.Replicas = ptr.To[int32](0)
+		s := &ReconcileContext{State: &state{kvg: group, cluster: fake.FakeObj[v1alpha1.Cluster]("cluster"), kvs: []*v1alpha1.TiKV{kv}}}
+		c := client.NewFakeClient(kv)
+		res, _ := task.RunTask(t.Context(), TaskUpdater(s, c, tracker.New().AllocateFactory("tikv")))
+		require.Equal(t, task.SRetry, res.Status(), res.Message())
+		got := &v1alpha1.TiKV{}
+		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(kv), got))
+		require.Equal(t, offline, *got.Spec.Offline)
+	}
+}
+
+func TestGroupTeardownRequestsOfflineBeforeDeletion(t *testing.T) {
+	kv := fake.FakeObj[v1alpha1.TiKV]("group-abc")
+	s := &ReconcileContext{State: &state{kvs: []*v1alpha1.TiKV{kv}}}
+	c := client.NewFakeClient(kv)
+	for range 2 {
+		res, _ := task.RunTask(t.Context(), TaskOfflineGroup(s, c))
+		require.Equal(t, task.SRetry, res.Status(), res.Message())
+		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(kv), kv))
+		require.True(t, *kv.Spec.Offline)
+		require.True(t, kv.DeletionTimestamp.IsZero())
+	}
+}

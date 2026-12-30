@@ -19,12 +19,14 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/action"
+	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
@@ -44,6 +46,18 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 	return task.NameTaskFunc("Updater", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
 		kvg := state.Object()
+		// Only the instance controller has a fresh PD observation. Keep the
+		// generic updater from classifying a persisted condition as deleted.
+		for _, kv := range state.InstanceSlice() {
+			if !kv.DeletionTimestamp.IsZero() {
+				continue
+			}
+			_, deferred := kv.Annotations[v1alpha1.AnnoKeyDeferDelete]
+			if meta.IsStatusConditionTrue(kv.Status.Conditions, v1alpha1.StoreOfflinedConditionType) ||
+				(deferred && coreutil.IsOffline[scope.TiKV](kv)) {
+				return task.Retry(defaultUpdateWaitTime).With("waiting for TiKV %s to verify removal with PD", kv.Name)
+			}
+		}
 
 		checker := action.NewUpgradeChecker[scope.TiKVGroup](c, state.Cluster(), logger)
 
@@ -147,5 +161,21 @@ func TiKVNewer(kvg *v1alpha1.TiKVGroup, rev string, fg features.Gates) updater.N
 		}
 
 		return tikv
+	})
+}
+
+// TaskOfflineGroup keeps the peer Service until the instance controllers have
+// confirmed removal and deleted the stores. Whole-cluster teardown bypasses it.
+func TaskOfflineGroup(state *ReconcileContext, c client.Client) task.Task {
+	return task.NameTaskFunc("OfflineGroup", func(ctx context.Context) task.Result {
+		for _, kv := range state.InstanceSlice() {
+			if !kv.DeletionTimestamp.IsZero() || coreutil.IsOffline[scope.TiKV](kv) {
+				continue
+			}
+			if err := apicall.SetOffline[scope.TiKV](ctx, c, kv); err != nil {
+				return task.Fail().With("cannot mark TiKV %s offline: %v", kv.Name, err)
+			}
+		}
+		return task.Retry(defaultUpdateWaitTime).With("waiting for TiKV instances to confirm removal with PD")
 	})
 }
