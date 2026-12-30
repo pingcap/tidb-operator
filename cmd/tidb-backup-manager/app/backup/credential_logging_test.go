@@ -98,3 +98,18 @@ func TestCredentialsNeverReachManagerLogs(t *testing.T) {
 	require.Contains(t, output.String(), "start to process backup")
 	require.Contains(t, output.String(), "successfully")
 }
+
+func TestSecretBackedSnapshotCommand(t *testing.T) {
+	t.Setenv("BR_AZURE_SAS_TOKEN", "synthetic-private")
+	backup := &br.Backup{Spec: br.BackupSpec{BR: &br.BRConfig{Cluster: "test"}}}
+	backup.Spec.Azblob = &br.AzblobStorageProvider{StorageAccount: "account", Container: "data", SASTokenSecretName: "auth"}
+	patches := gomonkey.ApplyFunc(exec.CommandContext, func(_ context.Context, _ string, args ...string) *exec.Cmd {
+		require.NotContains(t, strings.Join(args, " "), "synthetic-private")
+		require.Contains(t, args, "--storage=azure://data/?account-name=account&sas-token-env=BR_AZURE_SAS_TOKEN")
+		return exec.Command("/bin/sh", "-c", `echo "[ERROR] $BR_AZURE_SAS_TOKEN"; exit 1`) //nolint:noctx
+	})
+	defer patches.Reset()
+	err := (&Options{}).backupData(t.Context(), backup)
+	require.ErrorContains(t, err, "[REDACTED]")
+	require.NotContains(t, err.Error(), "synthetic-private")
+}

@@ -257,6 +257,10 @@ func (bc *backupCleaner) makeCleanJob(ctx context.Context, backup *v1alpha1.Back
 
 	// set env vars specified in backup.Spec.Env
 	envVars = util.AppendOverwriteEnv(envVars, backup.Spec.Env)
+	envVars, err = util.AppendAzureSASRefs(envVars, backup.Spec.Azblob, nil)
+	if err != nil {
+		return nil, constants.InvalidAzureSASReference, err
+	}
 
 	args := []string{
 		"clean",
@@ -381,6 +385,10 @@ func (bc *backupCleaner) makeStopLogBackupJob(ctx context.Context, backup *v1alp
 
 	// set env vars specified in backup.Spec.Env
 	envVars = util.AppendOverwriteEnv(envVars, backup.Spec.Env)
+	envVars, err = util.AppendAzureSASRefs(envVars, backup.Spec.Azblob, nil)
+	if err != nil {
+		return nil, constants.InvalidAzureSASReference, err
+	}
 
 	args := []string{
 		"backup",

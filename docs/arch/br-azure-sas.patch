@@ -1,0 +1,89 @@
+// Copyright 2024 PingCAP, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+diff --git a/pkg/objstore/azblob.go b/pkg/objstore/azblob.go
+index 657f0e7..a33b723 100644
+--- a/pkg/objstore/azblob.go
++++ b/pkg/objstore/azblob.go
+@@ -86,0 +87 @@ type AzblobBackendOptions struct {
++	SASTokenEnv     string `json:"sas-token-env" toml:"sas-token-env"`
+diff --git a/pkg/objstore/azblob_test.go b/pkg/objstore/azblob_test.go
+index d7000ee..4ea0ea6 100644
+--- a/pkg/objstore/azblob_test.go
++++ b/pkg/objstore/azblob_test.go
+@@ -34,0 +35 @@ import (
++	"github.com/spf13/pflag"
+@@ -545,0 +547,23 @@ func TestAzblobConcurrentUpload(t *testing.T) {
++
++func TestAzureSASFromEnv(t *testing.T) {
++	flags := pflag.NewFlagSet("br", pflag.ContinueOnError)
++	DefineFlags(flags)
++	require.NoError(t, flags.Parse([]string{"--azblob.enable-sas-env", "--azblob.enable-sas-env"}))
++	opts := &BackendOptions{}
++	require.NoError(t, opts.ParseFromFlags(flags))
++	for name, value := range map[string]string{"BR_AZURE_SAS_TOKEN": "log", "BR_AZURE_FULL_BACKUP_SAS_TOKEN": "full"} {
++		uri := "azure://backups/path?account-name=account&sas-token-env=" + name
++		t.Setenv(name, "")
++		_, err := ParseBackend(uri, opts)
++		require.Error(t, err)
++		t.Setenv(name, value)
++		_, err = ParseBackend(uri, nil)
++		require.Error(t, err)
++		storage, err := ParseBackend(uri, opts)
++		require.NoError(t, err)
++		require.Equal(t, value, storage.GetAzureBlobStorage().AccessSig)
++		require.Empty(t, opts.Azblob.SASToken)
++		_, err = ParseBackend(uri+"&sas-token=inline", opts)
++		require.Error(t, err)
++	}
++}
+diff --git a/pkg/objstore/flags.go b/pkg/objstore/flags.go
+index 21d4e09..b5a1139 100644
+--- a/pkg/objstore/flags.go
++++ b/pkg/objstore/flags.go
+@@ -27,0 +28 @@ func DefineFlags(flags *pflag.FlagSet) {
++	flags.Bool("azblob.enable-sas-env", false, "Allow per-storage Azure SAS environment references")
+@@ -37,0 +39,5 @@ func (options *BackendOptions) ParseFromFlags(flags *pflag.FlagSet) error {
++	enabled, err := flags.GetBool("azblob.enable-sas-env")
++	if err != nil {
++		return errors.Trace(err)
++	}
++	options.EnableAzureSASEnv = enabled
+diff --git a/pkg/objstore/parse.go b/pkg/objstore/parse.go
+index 64472f1..5c49499 100644
+--- a/pkg/objstore/parse.go
++++ b/pkg/objstore/parse.go
+@@ -18,0 +19 @@ import (
++	"os"
+@@ -34,3 +35,4 @@ type BackendOptions struct {
+-	S3     s3like.S3BackendOptions `json:"s3" toml:"s3"`
+-	GCS    GCSBackendOptions       `json:"gcs" toml:"gcs"`
+-	Azblob AzblobBackendOptions    `json:"azblob" toml:"azblob"`
++	EnableAzureSASEnv bool                    `json:"-" toml:"-"`
++	S3                s3like.S3BackendOptions `json:"s3" toml:"s3"`
++	GCS               GCSBackendOptions       `json:"gcs" toml:"gcs"`
++	Azblob            AzblobBackendOptions    `json:"azblob" toml:"azblob"`
+@@ -208,0 +211,12 @@ func parseBackend(u *url.URL, rawURL string, options *BackendOptions) (*backuppb
++		if name := azblobOptions.SASTokenEnv; name != "" {
++			if options == nil || !options.EnableAzureSASEnv || (name != "BR_AZURE_SAS_TOKEN" && name != "BR_AZURE_FULL_BACKUP_SAS_TOKEN") {
++				return nil, errors.New("unsupported Azure SAS environment reference")
++			}
++			if azblobOptions.SASToken != "" || azblobOptions.AccountKey != "" || azblobOptions.AccountName == "" || azblobOptions.Endpoint != "" {
++				return nil, errors.New("Azure SAS environment references require an account and no other credentials or custom endpoint")
++			}
++			azblobOptions.SASToken = os.Getenv(name)
++			if azblobOptions.SASToken == "" {
++				return nil, errors.New("missing or empty Azure SAS credential")
++			}
++		}

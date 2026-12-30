@@ -213,6 +213,14 @@ func (rm *restoreManager) makeRestoreJob(ctx context.Context, restore *v1alpha1.
 	})
 	// set env vars specified in backup.Spec.Env
 	envVars = util.AppendOverwriteEnv(envVars, restore.Spec.Env)
+	var full *v1alpha1.AzblobStorageProvider
+	if restore.Spec.Mode == v1alpha1.RestoreModePiTR {
+		full = restore.Spec.PitrFullBackupStorageProvider.Azblob
+	}
+	envVars, err = util.AppendAzureSASRefs(envVars, restore.Spec.Azblob, full)
+	if err != nil {
+		return nil, constants.InvalidAzureSASReference, err
+	}
 
 	args := []string{
 		"restore",

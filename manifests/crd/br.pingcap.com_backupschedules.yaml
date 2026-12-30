@@ -88,7 +88,15 @@ spec:
                     description: Prefix of the data path.
                     type: string
                   sasToken:
-                    description: SasToken is the sas token of the storage account
+                    description: 'Deprecated: SasToken exposes the token in the resource
+                      and command line. Use sasTokenSecretName with a compatible BR
+                      image.'
+                    type: string
+                  sasTokenSecretName:
+                    description: |-
+                      SASTokenSecretName references the AZURE_STORAGE_SAS_TOKEN key in a same-namespace Secret.
+                      Requires a BR image supporting --azblob.enable-sas-env.
+                    minLength: 1
                     type: string
                   secretName:
                     description: |-
@@ -102,6 +110,13 @@ spec:
                       Otherwise retrieve the storage account from secret
                     type: string
                 type: object
+                x-kubernetes-validations:
+                - message: sasTokenSecretName requires storageAccount and cannot be
+                    combined with sasToken or secretName
+                  rule: '!has(self.sasTokenSecretName) || ((!has(self.sasToken) ||
+                    size(self.sasToken) == 0) && (!has(self.secretName) || size(self.secretName)
+                    == 0) && has(self.storageAccount) && size(self.storageAccount)
+                    > 0)'
               backupTemplate:
                 description: BackupTemplate is the specification of the backup structure
                   to get scheduled.
@@ -2924,7 +2939,15 @@ spec:
                         description: Prefix of the data path.
                         type: string
                       sasToken:
-                        description: SasToken is the sas token of the storage account
+                        description: 'Deprecated: SasToken exposes the token in the
+                          resource and command line. Use sasTokenSecretName with a
+                          compatible BR image.'
+                        type: string
+                      sasTokenSecretName:
+                        description: |-
+                          SASTokenSecretName references the AZURE_STORAGE_SAS_TOKEN key in a same-namespace Secret.
+                          Requires a BR image supporting --azblob.enable-sas-env.
+                        minLength: 1
                         type: string
                       secretName:
                         description: |-
@@ -2938,6 +2961,13 @@ spec:
                           Otherwise retrieve the storage account from secret
                         type: string
                     type: object
+                    x-kubernetes-validations:
+                    - message: sasTokenSecretName requires storageAccount and cannot
+                        be combined with sasToken or secretName
+                      rule: '!has(self.sasTokenSecretName) || ((!has(self.sasToken)
+                        || size(self.sasToken) == 0) && (!has(self.secretName) ||
+                        size(self.secretName) == 0) && has(self.storageAccount) &&
+                        size(self.storageAccount) > 0)'
                   backoffRetryPolicy:
                     description: BackoffRetryPolicy the backoff retry policy, currently
                       only valid for snapshot backup
@@ -8497,7 +8527,15 @@ spec:
                         description: Prefix of the data path.
                         type: string
                       sasToken:
-                        description: SasToken is the sas token of the storage account
+                        description: 'Deprecated: SasToken exposes the token in the
+                          resource and command line. Use sasTokenSecretName with a
+                          compatible BR image.'
+                        type: string
+                      sasTokenSecretName:
+                        description: |-
+                          SASTokenSecretName references the AZURE_STORAGE_SAS_TOKEN key in a same-namespace Secret.
+                          Requires a BR image supporting --azblob.enable-sas-env.
+                        minLength: 1
                         type: string
                       secretName:
                         description: |-
@@ -8511,6 +8549,13 @@ spec:
                           Otherwise retrieve the storage account from secret
                         type: string
                     type: object
+                    x-kubernetes-validations:
+                    - message: sasTokenSecretName requires storageAccount and cannot
+                        be combined with sasToken or secretName
+                      rule: '!has(self.sasTokenSecretName) || ((!has(self.sasToken)
+                        || size(self.sasToken) == 0) && (!has(self.secretName) ||
+                        size(self.secretName) == 0) && has(self.storageAccount) &&
+                        size(self.storageAccount) > 0)'
                   br:
                     description: |-
                       BRConfig is the configs for BR
@@ -15836,7 +15881,15 @@ spec:
                         description: Prefix of the data path.
                         type: string
                       sasToken:
-                        description: SasToken is the sas token of the storage account
+                        description: 'Deprecated: SasToken exposes the token in the
+                          resource and command line. Use sasTokenSecretName with a
+                          compatible BR image.'
+                        type: string
+                      sasTokenSecretName:
+                        description: |-
+                          SASTokenSecretName references the AZURE_STORAGE_SAS_TOKEN key in a same-namespace Secret.
+                          Requires a BR image supporting --azblob.enable-sas-env.
+                        minLength: 1
                         type: string
                       secretName:
                         description: |-
@@ -15850,6 +15903,13 @@ spec:
                           Otherwise retrieve the storage account from secret
                         type: string
                     type: object
+                    x-kubernetes-validations:
+                    - message: sasTokenSecretName requires storageAccount and cannot
+                        be combined with sasToken or secretName
+                      rule: '!has(self.sasTokenSecretName) || ((!has(self.sasToken)
+                        || size(self.sasToken) == 0) && (!has(self.secretName) ||
+                        size(self.secretName) == 0) && has(self.storageAccount) &&
+                        size(self.storageAccount) > 0)'
                   backoffRetryPolicy:
                     description: BackoffRetryPolicy the backoff retry policy, currently
                       only valid for snapshot backup

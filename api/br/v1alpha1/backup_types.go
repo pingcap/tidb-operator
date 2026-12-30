@@ -161,6 +161,7 @@ type GcsStorageProvider struct {
 
 // +k8s:openapi-gen=true
 // AzblobStorageProvider represents the azure blob storage for storing backups.
+// +kubebuilder:validation:XValidation:rule="!has(self.sasTokenSecretName) || ((!has(self.sasToken) || size(self.sasToken) == 0) && (!has(self.secretName) || size(self.secretName) == 0) && has(self.storageAccount) && size(self.storageAccount) > 0)",message="sasTokenSecretName requires storageAccount and cannot be combined with sasToken or secretName"
 type AzblobStorageProvider struct {
 	// Path is the full path where the backup is saved.
 	// The format of the path must be: "<container-name>/<path-to-backup-file>"
@@ -176,7 +177,11 @@ type AzblobStorageProvider struct {
 	// If this field is set, then use this to set backup-manager env
 	// Otherwise retrieve the storage account from secret
 	StorageAccount string `json:"storageAccount,omitempty"`
-	// SasToken is the sas token of the storage account
+	// SASTokenSecretName references the AZURE_STORAGE_SAS_TOKEN key in a same-namespace Secret.
+	// Requires a BR image supporting --azblob.enable-sas-env.
+	// +kubebuilder:validation:MinLength=1
+	SASTokenSecretName string `json:"sasTokenSecretName,omitempty"`
+	// Deprecated: SasToken exposes the token in the resource and command line. Use sasTokenSecretName with a compatible BR image.
 	SasToken string `json:"sasToken,omitempty"`
 	// Prefix of the data path.
 	Prefix string `json:"prefix,omitempty"`

@@ -102,3 +102,36 @@ func TestCredentialsNeverReachManagerLogs(t *testing.T) {
 	require.Contains(t, output.String(), "start to process restore")
 	require.Contains(t, output.String(), "Running br command")
 }
+
+func TestSecretBackedRestoreCredentials(t *testing.T) {
+	restore := &br.Restore{Spec: br.RestoreSpec{BR: &br.BRConfig{Cluster: "test"}}}
+	restore.Spec.Azblob = &br.AzblobStorageProvider{StorageAccount: "logs", Container: "logs", SASTokenSecretName: "log-auth"}
+	restore.Spec.PitrFullBackupStorageProvider.Azblob = &br.AzblobStorageProvider{StorageAccount: "snap", Container: "snap", SASTokenSecretName: "full-auth"}
+	var output bytes.Buffer
+	state := klog.CaptureState()
+	t.Cleanup(state.Restore)
+	klog.LogToStderr(false)
+	klog.SetOutput(&output)
+	for _, mode := range []br.RestoreMode{br.RestoreModeSnapshot, br.RestoreModePiTR} {
+		for _, token := range []string{"first-private", "rotated-private"} {
+			t.Setenv("BR_AZURE_SAS_TOKEN", token)
+			t.Setenv("BR_AZURE_FULL_BACKUP_SAS_TOKEN", "full-private")
+			patches := gomonkey.ApplyFunc(exec.CommandContext, func(_ context.Context, _ string, args ...string) *exec.Cmd {
+				argv := strings.Join(args, " ")
+				require.NotContains(t, argv, "private")
+				require.Contains(t, argv, "sas-token-env=BR_AZURE_SAS_TOKEN")
+				require.Equal(t, mode == br.RestoreModePiTR, strings.Contains(argv, "sas-token-env=BR_AZURE_FULL_BACKUP_SAS_TOKEN"))
+				return exec.Command("/bin/sh", "-c", `echo "[ERROR] $BR_AZURE_SAS_TOKEN"; echo "$BR_AZURE_FULL_BACKUP_SAS_TOKEN" >&2; exit 1`) //nolint:noctx
+			})
+			opts := &Options{}
+			opts.Mode = string(mode)
+			err := opts.restoreData(t.Context(), restore, nil)
+			patches.Reset()
+			require.Error(t, err)
+			require.NotContains(t, err.Error(), "private")
+		}
+	}
+	klog.Flush()
+	require.NotContains(t, output.String(), "private")
+	require.Contains(t, output.String(), "[REDACTED]")
+}

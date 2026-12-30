@@ -16,16 +16,20 @@ package util
 
 import (
 	"encoding/json"
+	"errors"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
+
+	"github.com/pingcap/tidb-operator/v2/pkg/controllers/br/manager/constants"
 )
 
 // SASRedactorForArgs redacts Azure SAS credentials in diagnostics while leaving
 // the arguments passed to BR unchanged. Both storage and PiTR full-backup URLs
 // may carry credentials.
 func SASRedactorForArgs(args []string) *strings.Replacer {
-	var tokens []string
+	tokens := []string{os.Getenv(constants.AzureSASEnv), os.Getenv(constants.AzureFullBackupSASEnv)}
 	for i, arg := range args {
 		if value, ok := strings.CutPrefix(arg, "--azblob.sas-token="); ok {
 			tokens = append(tokens, value)
@@ -94,4 +98,17 @@ func newSASRedactor(credentials ...string) *strings.Replacer {
 		pairs = append(pairs, token, "[REDACTED]")
 	}
 	return strings.NewReplacer(pairs...)
+}
+
+// RedactStorageError strips SAS query strings echoed by storage SDKs before
+// reporting errors to logs, status or events.
+func RedactStorageError(err error) error {
+	if err == nil {
+		return nil
+	}
+	message := SASRedactorForArgs(nil).Replace(err.Error())
+	if message == err.Error() {
+		return err
+	}
+	return errors.New(message)
 }

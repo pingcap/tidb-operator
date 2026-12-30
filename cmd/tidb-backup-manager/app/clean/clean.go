@@ -60,7 +60,7 @@ func (bo *Options) CleanBRRemoteBackupData(ctx context.Context, backup *v1alpha1
 
 	backend, err := bkutil.NewStorageBackend(backup.Spec.StorageProvider, &bkutil.StorageCredential{})
 	if err != nil {
-		return err
+		return util.RedactStorageError(err)
 	}
 	defer backend.Close() //nolint:errcheck
 
@@ -68,6 +68,7 @@ func (bo *Options) CleanBRRemoteBackupData(ctx context.Context, backup *v1alpha1
 	return util.RetryOnError(ctx, opt.RetryCount, 0, util.RetriableOnAnyError, func() error {
 		round++
 		err := bo.cleanBRRemoteBackupDataOnce(ctx, backend, opt, round)
+		err = util.RedactStorageError(err)
 		if err != nil {
 			klog.Errorf("For backup %s clean %d, failed to clean backup: %s", bo, round, err)
 		}
@@ -115,7 +116,7 @@ func (bo *Options) cleanBRRemoteBackupDataOnce(ctx context.Context,
 		if len(result.Errors) != 0 {
 			klog.Errorf("%s, delete %d objects failed", logPrefix, len(result.Errors))
 			for _, oerr := range result.Errors {
-				klog.V(4).Infof("%s, delete object %s failed: %s", logPrefix, oerr.Key, oerr.Err)
+				klog.V(4).Infof("%s, delete object %s failed: %s", logPrefix, oerr.Key, util.RedactStorageError(oerr.Err))
 			}
 			needBackoff = true
 		}

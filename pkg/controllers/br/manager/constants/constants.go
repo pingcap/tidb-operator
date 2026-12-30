@@ -15,6 +15,11 @@
 package constants
 
 const (
+	InvalidAzureSASReference = "InvalidAzureSASReference"
+	AzureSASKey              = "AZURE_STORAGE_SAS_TOKEN"
+	AzureSASEnv              = "BR_AZURE_SAS_TOKEN"
+	AzureFullBackupSASEnv    = "BR_AZURE_FULL_BACKUP_SAS_TOKEN"
+
 	// DefaultServiceAccountName is the default name of the ServiceAccount to use to run backup and restore's job pod.
 	DefaultServiceAccountName = "tidb-backup-manager"
 
