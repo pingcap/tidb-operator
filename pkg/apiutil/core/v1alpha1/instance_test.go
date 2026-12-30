@@ -582,3 +582,32 @@ func TestOwnerGroupWithoutController(t *testing.T) {
 	instance.OwnerReferences[0].Kind = "PDGroup"
 	assert.Nil(t, OwnerGroup[scope.TiKV](instance))
 }
+
+func TestTiProxyTLSSecretItems(t *testing.T) {
+	for _, tc := range []struct {
+		mutual, skip bool
+		keys         []string
+	}{
+		{false, false, []string{"ca.crt"}},
+		{true, false, []string{"ca.crt", "tls.crt", "tls.key"}},
+		{true, true, []string{"tls.crt", "tls.key"}},
+		{false, true, nil},
+	} {
+		p := &v1alpha1.TiProxy{}
+		p.Name = "proxy-0"
+		p.Spec.Security = &v1alpha1.TiProxySecurity{TLS: &v1alpha1.TiProxyTLSConfig{
+			Backend: &v1alpha1.ClientTLS{Mutual: tc.mutual, InsecureSkipTLSVerify: tc.skip},
+			MySQL:   &v1alpha1.TLS{ClientAuth: v1alpha1.ClientAuthTypeNoClientCert},
+			Server:  &v1alpha1.TLS{ClientAuth: v1alpha1.ClientAuthTypeNoClientCert},
+		}}
+		vol := TiProxyBackendTLSVolume(p)
+		if tc.keys == nil {
+			assert.Nil(t, vol)
+		} else {
+			assert.Equal(t, SecretItems(tc.keys...), vol.Secret.Items)
+		}
+		for _, server := range []*corev1.Volume{TiProxyMySQLTLSVolume(p), TiProxyHTTPServerTLSVolume(p)} {
+			assert.Equal(t, SecretItems("tls.crt", "tls.key"), server.Secret.Items)
+		}
+	}
+}

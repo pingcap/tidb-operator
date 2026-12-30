@@ -26,6 +26,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	v1alpha1br "github.com/pingcap/tidb-operator/api/v2/br/v1alpha1"
+	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/overlay"
 	t "github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -246,6 +247,7 @@ func getTLSVolume(tibrgc *v1alpha1br.TiBRGC) corev1.Volume {
 		VolumeSource: corev1.VolumeSource{
 			Secret: &corev1.SecretVolumeSource{
 				SecretName:  SecretName(tibrgc),
+				Items:       coreutil.MutualTLSSecretItems(),
 				DefaultMode: ptr.To(SecretAccessMode),
 			},
 		},

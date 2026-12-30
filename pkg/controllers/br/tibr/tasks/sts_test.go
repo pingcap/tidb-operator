@@ -28,6 +28,7 @@ import (
 
 	v1alpha1br "github.com/pingcap/tidb-operator/api/v2/br/v1alpha1"
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 )
 
 func TestAssembleSts(t *testing.T) {
@@ -721,6 +722,7 @@ func TestAssembleVolumes(t *testing.T) {
 					VolumeSource: corev1.VolumeSource{
 						Secret: &corev1.SecretVolumeSource{ //nolint:gosec // G101: test file with placeholder secret name, not real credentials
 							SecretName:  "tibr-tibr-cluster-secret", // assuming SecretName returns <name>-secret
+							Items:       coreutil.MutualTLSSecretItems(),
 							DefaultMode: ptr.To(SecretAccessMode),
 						},
 					},

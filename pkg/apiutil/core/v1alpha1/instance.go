@@ -106,6 +106,7 @@ func ClusterTLSVolume[
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: ca,
+					Items:      MutualTLSSecretItems(),
 				},
 			},
 		}
@@ -421,4 +422,18 @@ func ServerLabels[
 	T runtime.Instance,
 ](obj F) map[string]string {
 	return scope.From[S](obj).ServerLabels()
+}
+
+// SecretItems selects required keys without renaming the mounted files.
+func SecretItems(keys ...string) []corev1.KeyToPath {
+	items := make([]corev1.KeyToPath, len(keys))
+	for i, key := range keys {
+		items[i] = corev1.KeyToPath{Key: key, Path: key}
+	}
+	return items
+}
+
+// MutualTLSSecretItems projects a CA bundle and a TLS identity.
+func MutualTLSSecretItems() []corev1.KeyToPath {
+	return SecretItems(corev1.ServiceAccountRootCAKey, corev1.TLSCertKey, corev1.TLSPrivateKeyKey)
 }

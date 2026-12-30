@@ -417,6 +417,7 @@ func (bc *backupCleaner) makeStopLogBackupJob(ctx context.Context, backup *v1alp
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: coreutil.LegacyTLSClusterClientSecretName(backup.Spec.BR.Cluster),
+					Items:      coreutil.MutualTLSSecretItems(),
 				},
 			},
 		})

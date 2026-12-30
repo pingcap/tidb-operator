@@ -474,6 +474,7 @@ func (bm *backupManager) makeBRBackupJob(ctx context.Context, backup *v1alpha1.B
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
 					SecretName: coreutil.LegacyTLSClusterClientSecretName(backup.Spec.BR.Cluster),
+					Items:      coreutil.MutualTLSSecretItems(),
 				},
 			},
 		})
