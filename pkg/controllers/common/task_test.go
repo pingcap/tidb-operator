@@ -680,3 +680,28 @@ func TestTaskContextClusterInstanceSlice(t *testing.T) {
 	assert.Equal(t, "pd-a", state.peers[0].Name)
 	assert.Equal(t, "pd-b", state.peers[1].Name)
 }
+
+func TestTaskContextClusterGroupSlice(t *testing.T) {
+	state := &struct {
+		*fakeObjectState[scope.PD, *v1alpha1.PD]
+		stateutil.WithGroupSlice[*v1alpha1.PDGroup]
+	}{fakeObjectState: newFakeObjectState[scope.PD](&v1alpha1.PD{})}
+	group := func(name, namespace, cluster string) *v1alpha1.PDGroup {
+		g := &v1alpha1.PDGroup{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
+		g.Spec.Cluster.Name = cluster
+		return g
+	}
+	c := client.NewFakeClient(
+		group("b", "test", "tc"),
+		group("a", "test", "tc"),
+		group("other-cluster", "test", "other"),
+		group("other-namespace", "other", "tc"),
+	)
+	load := TaskContextClusterGroupSlice[scope.PDGroup](state, c)
+	state.SetCluster(&v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "tc", Namespace: "test"}})
+	result, _ := task.RunTask(t.Context(), load)
+	require.Equal(t, task.SComplete, result.Status(), result.Message())
+	require.Len(t, state.GroupSlice(), 2)
+	require.Equal(t, "a", state.GroupSlice()[0].Name)
+	require.Equal(t, "b", state.GroupSlice()[1].Name)
+}

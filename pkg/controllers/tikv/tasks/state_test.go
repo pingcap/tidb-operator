@@ -113,11 +113,14 @@ func TestTiKVWorkerStateIsIndependentOfPeers(t *testing.T) {
 		v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
 		v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTiKVWorker,
 	}
-	c := client.NewFakeClient(peer, worker)
+	group := fake.FakeObj[v1alpha1.TiKVWorkerGroup]("wg")
+	group.Spec.Cluster.Name = cluster.Name
+	c := client.NewFakeClient(peer, worker, group)
 	workers := s.TiKVWorker()
 	load := task.Block(
 		common.TaskContextPeerSlice(s, c),
 		common.TaskContextClusterInstanceSlice[scope.TiKVWorker](workers, c),
+		common.TaskContextClusterGroupSlice[scope.TiKVWorkerGroup](workers, c),
 	)
 	s.SetCluster(cluster)
 	require.Same(t, cluster, workers.Cluster())
@@ -130,4 +133,14 @@ func TestTiKVWorkerStateIsIndependentOfPeers(t *testing.T) {
 	require.Len(t, s.TiKVWorker().InstanceSlice(), 1)
 	assert.Equal(t, peer.Name, s.InstanceSlice()[0].Name)
 	assert.Equal(t, worker.Name, s.TiKVWorker().InstanceSlice()[0].Name)
+	require.Len(t, workers.GroupSlice(), 1)
+	require.Equal(t, group.Name, workers.GroupSlice()[0].Name)
+	require.Same(t, workers.GroupSlice()[0], s.TiKVWorker().GroupSlice()[0])
+
+	require.NoError(t, c.Delete(t.Context(), group))
+	res, _ = task.RunTask(t.Context(), common.TaskContextClusterGroupSlice[scope.TiKVWorkerGroup](s.TiKVWorker(), c))
+	require.Equal(t, task.SComplete, res.Status(), res.Message())
+	require.Empty(t, workers.GroupSlice())
+	require.Len(t, workers.InstanceSlice(), 1)
+	require.Len(t, s.InstanceSlice(), 1)
 }

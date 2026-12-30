@@ -39,10 +39,11 @@ type state struct {
 
 	key types.NamespacedName
 
-	cluster *v1alpha1.Cluster
-	tikv    *v1alpha1.TiKV
-	workers stateutil.WithInstanceSlice[*v1alpha1.TiKVWorker]
-	pod     *corev1.Pod
+	cluster      *v1alpha1.Cluster
+	tikv         *v1alpha1.TiKV
+	workers      stateutil.WithInstanceSlice[*v1alpha1.TiKVWorker]
+	workerGroups stateutil.WithGroupSlice[*v1alpha1.TiKVWorkerGroup]
+	pod          *corev1.Pod
 
 	// Pod cannot be updated when call DELETE API, so we have to set this field to indicate
 	// the underlay pod has been deleting
@@ -76,11 +77,13 @@ type State interface {
 type TiKVWorkerState interface {
 	stateutil.Cluster
 	stateutil.RWInstanceSlice[*v1alpha1.TiKVWorker]
+	stateutil.RWGroupSlice[*v1alpha1.TiKVWorkerGroup]
 }
 
 type tikvWorkerState struct {
 	parent stateutil.Cluster
 	stateutil.RWInstanceSlice[*v1alpha1.TiKVWorker]
+	stateutil.RWGroupSlice[*v1alpha1.TiKVWorkerGroup]
 }
 
 func (s tikvWorkerState) Cluster() *v1alpha1.Cluster {
@@ -105,7 +108,11 @@ func (s *state) SetObject(tikv *v1alpha1.TiKV) {
 
 func (s *state) TiKVWorker() TiKVWorkerState {
 	// Tasks are built before TaskContextCluster populates the parent state.
-	return tikvWorkerState{parent: s, RWInstanceSlice: &s.workers}
+	return tikvWorkerState{
+		parent:          s,
+		RWInstanceSlice: &s.workers,
+		RWGroupSlice:    &s.workerGroups,
+	}
 }
 
 func (s *state) Cluster() *v1alpha1.Cluster {

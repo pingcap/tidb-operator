@@ -41,6 +41,7 @@ Annotation keys without a domain in the table use the `core.pingcap.com/` prefix
 | `defer-delete` | Instance | Operator marks a pending deletion. |
 | `selected-to-delete` | TiKV | Cluster controller selects the next store for sequential removal. |
 | `store-limits` | TiKV | TiKV controller saves incoming store limits for restoration on cancellation. |
+| `worker-group-attachments` | TiKV | TiKV controller tracks which worker groups the running TiKV may still use during scale-in and route changes. |
 | `pd.core.pingcap.com/initial-cluster-num` | PD or DM instance | Group controller records the bootstrap size. |
 | `last-instance-template` | Pod | Operator records the template used for restart decisions. |
 | `features` | Pod | Operator records the active features. |
@@ -53,6 +54,34 @@ Annotation keys without a domain in the table use the `core.pingcap.com/` prefix
 
 The rules leave top-level resource metadata available for controller operations
 and per-instance priority settings.
+
+With `TiKVWorkerScaleToZero` enabled, the TiKV controller initializes
+`core.pingcap.com/worker-group-attachments` only after confirming the running
+configuration. A missing or malformed annotation blocks scale-in to zero until
+initialization succeeds. An empty JSON object (`{}`) confirms that initialization
+completed with no recorded worker groups.
+
+Each entry is keyed by TiKVWorkerGroup name. For example, a TiKV that has
+stopped using `wg1` and may still use `wg2` can have this annotation value.
+
+```json
+{
+  "wg1": {"uid": "u1", "generation": 3, "attached": false},
+  "wg2": {"uid": "u2", "generation": 2, "attached": true}
+}
+```
+
+After initialization, the controller marks new routes as attached before
+publishing them in the ConfigMap. It keeps previous attachments until TiKV
+confirms the configuration, then removes obsolete entries. An attached entry
+blocks scale-in even if the TiKV spec no longer references the group.
+For a group still referenced by TiKV, scaling to zero requires `attached: false`
+with the group's current UID and generation. Disabling scale-to-zero or hot
+reload clears the annotation.
+
+While scale-in to zero waits for confirmation, the TiKVWorkerGroup reports
+`Synced=False` with reason `WaitingForTiKVDetach`. The message includes the
+total number of pending TiKV instances and up to ten names in sorted order.
 
 ## Upgrading
 

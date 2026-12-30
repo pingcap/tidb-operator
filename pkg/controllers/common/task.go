@@ -153,6 +153,29 @@ func TaskContextClusterInstanceSlice[
 	})
 }
 
+type taskContextClusterGroupSliceState[F client.Object] interface {
+	stateutil.Cluster
+	stateutil.WGroupSlice[F]
+}
+
+// TaskContextClusterGroupSlice lists all groups of a component in the cluster.
+func TaskContextClusterGroupSlice[
+	S scope.GroupList[F, T, L],
+	F client.Object,
+	T runtime.Group,
+	L client.ObjectList,
+](state taskContextClusterGroupSliceState[F], c client.Client) task.Task {
+	return task.NameTaskFunc("ContextClusterGroupSlice", func(ctx context.Context) task.Result {
+		cluster := state.Cluster()
+		groups, err := apicall.ListGroups[S](ctx, c, cluster.Namespace, cluster.Name)
+		if err != nil {
+			return task.Fail().With("cannot list %s groups: %v", scope.Component[S](), err)
+		}
+		state.SetGroupSlice(groups)
+		return task.Complete().With("found %d %s groups", len(groups), scope.Component[S]())
+	})
+}
+
 type taskContextClusterState[S scope.Scheme, F client.Object] interface {
 	stateutil.ScopedObject[S, F]
 	stateutil.WCluster
@@ -312,12 +335,17 @@ func getPDConfig(ctx context.Context, pdClient pdapi.PDClient) (*pdapi.PDConfigF
 	return pdCfg, nil
 }
 
+type taskTrackState[S scope.Scheme, F client.Object] interface {
+	stateutil.ScopedObject[S, F]
+	stateutil.Key
+}
+
 func TaskTrack[
 	S scope.Instance[F, T],
 	F runtime.ClientObject[P],
 	T runtime.Instance,
 	P any,
-](state stateutil.ScopedObjectKey[S, F], t tracker.Tracker) task.Task {
+](state taskTrackState[S, F], t tracker.Tracker) task.Task {
 	return task.NameTaskFunc("Track", func(context.Context) task.Result {
 		obj := state.Object()
 		if obj == nil {

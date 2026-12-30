@@ -18,6 +18,7 @@ import (
 	"context"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
@@ -51,7 +52,7 @@ func TaskOfflineStore(state *ReconcileContext, m pdm.PDClientManager, c client.C
 			state.ShouldEvictLeader = true
 
 			if err := CheckTiKVLeadersEvictedOrTimeout(tikv, defaultLeaderEvictTimeout); err != nil {
-				return task.Retry(defaultLeaderEvictTimeout+jitter).
+				return task.Retry(offlineRetryInterval(tikv)).
 					With("waiting for leaders evicted or timeout: %v", err)
 			}
 		}
@@ -79,6 +80,11 @@ func TaskOfflineStore(state *ReconcileContext, m pdm.PDClientManager, c client.C
 				return task.Wait().With("%v", err)
 			}
 
+			// PD may reject scale-in while there are too few stores. Keep
+			// reconciling routes even during deletion or after the last ref was removed.
+			if isOffline && state.FeatureGates().Enabled(meta.TiKVWorkerScaleToZero) {
+				return task.Retry(0).With("cannot offline store: %v", err)
+			}
 			return task.Fail().With("%v", err)
 		}
 
@@ -96,4 +102,19 @@ func TaskOfflineStore(state *ReconcileContext, m pdm.PDClientManager, c client.C
 
 		return task.Complete().With("offline is completed or no need, spec.offline: %v", isOffline)
 	})
+}
+
+// The runner takes the longest retry interval. Do not let leader eviction
+// delay a retryable config reload on a still-serving store.
+func offlineRetryInterval(tikv *v1alpha1.TiKV) time.Duration {
+	cond := coreutil.FindStatusCondition[scope.TiKV](tikv, v1alpha1.CondConfigReloaded)
+	if cond != nil && cond.Status == metav1.ConditionFalse {
+		switch cond.Reason {
+		case v1alpha1.ReasonTiKVConfigContentMismatch, v1alpha1.ReasonTiKVConfigReloadFailed,
+			v1alpha1.ReasonTiKVConfigReadFailed, v1alpha1.ReasonTiKVConfigApplyFailed,
+			v1alpha1.ReasonTiKVConfigRuntimeStateUncertain:
+			return defaultTaskWaitDuration
+		}
+	}
+	return defaultLeaderEvictTimeout + jitter
 }

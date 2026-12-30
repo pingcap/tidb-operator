@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -29,7 +30,10 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/utils/ptr"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
@@ -110,6 +114,56 @@ func (c *ConfigReloadCache) Delete(key types.NamespacedName) {
 	delete(c.entries, key)
 }
 
+func readyWorkerGroups(workers TiKVWorkerState) sets.Set[string] {
+	available := coreutil.ReadyTiKVWorkerGroups(workers.InstanceSlice())
+	ready := sets.New[string]()
+	for _, wg := range workers.GroupSlice() {
+		if wg.DeletionTimestamp.IsZero() && coreutil.Replicas[scope.TiKVWorkerGroup](wg) > 0 && available.Has(wg.Name) {
+			ready.Insert(wg.Name)
+		}
+	}
+	return ready
+}
+
+func desiredWorkerAttachments(state State, ready sets.Set[string]) coreutil.WorkerGroupAttachments {
+	fg := state.FeatureGates()
+	if !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || !fg.Enabled(metav1alpha1.TiKVConfigHotReload) {
+		return nil
+	}
+	desired := make(coreutil.WorkerGroupAttachments)
+	if state.Object().Spec.RemoteWorkers == nil {
+		return desired
+	}
+	refs := tikvcfg.ResolveWorkerGroups(state.Object().Spec.RemoteWorkers, fg)
+	for _, wg := range state.TiKVWorker().GroupSlice() {
+		if !refs.Has(wg.Name) {
+			continue
+		}
+		desired[wg.Name] = coreutil.WorkerGroupAttachment{
+			UID: wg.UID, Generation: wg.Generation, Attached: ptr.To(ready.Has(wg.Name)),
+		}
+	}
+	return desired
+}
+
+// Before publishing routes, protect both the old and the new destinations.
+// Until initialization completes, the missing annotation already blocks every drain.
+func prepareWorkerAttachments(ctx context.Context, c client.Client, kv *v1alpha1.TiKV, desired coreutil.WorkerGroupAttachments) error {
+	if desired == nil {
+		return recordWorkerAttachments(ctx, c, kv, nil)
+	}
+	current := coreutil.ReadWorkerGroupAttachments(kv)
+	if current == nil {
+		return nil
+	}
+	for name, group := range desired {
+		if *group.Attached {
+			current[name] = group
+		}
+	}
+	return recordWorkerAttachments(ctx, c, kv, current)
+}
+
 func TaskConfigMap(
 	state *ReconcileContext,
 	c client.Client,
@@ -123,7 +177,7 @@ func TaskConfigMap(
 		if err := decoder.Decode([]byte(state.Object().Spec.Config), &cfg); err != nil {
 			return task.Fail().With("tikv config cannot be decoded: %v", err)
 		}
-		ready := coreutil.ReadyTiKVWorkerGroups(state.TiKVWorker().InstanceSlice())
+		ready := readyWorkerGroups(state.TiKVWorker())
 		if err := cfg.Overlay(state.Cluster(), state.Object(), state.FeatureGates(), ready); err != nil {
 			return task.Fail().With("cannot generate tikv config: %v", err)
 		}
@@ -142,12 +196,17 @@ func TaskConfigMap(
 			cache.Delete(state.Key())
 		}
 
+		attachments := desiredWorkerAttachments(state, ready)
+		if err := prepareWorkerAttachments(ctx, c, state.Object(), attachments); err != nil {
+			return task.Fail().With("cannot prepare worker attachments: %v", err)
+		}
+
 		expected := newConfigMap(state.Object(), data)
 		if e := c.Apply(ctx, expected); e != nil {
 			return task.Fail().With("can't create/update cm of tikv: %v", e)
 		}
 
-		return syncConfigReload(ctx, state, expectedSHA256, kvcm, cache, recorder)
+		return syncConfigReload(ctx, c, state, expectedSHA256, attachments, kvcm, cache, recorder)
 	})
 }
 
@@ -169,8 +228,10 @@ func newConfigMap(tikv *v1alpha1.TiKV, data []byte) *corev1.ConfigMap {
 
 func syncConfigReload(
 	ctx context.Context,
+	c client.Client,
 	state *ReconcileContext,
 	expectedSHA256 string,
+	attachments coreutil.WorkerGroupAttachments,
 	kvcm tikvm.TiKVClientManager,
 	cache *ConfigReloadCache,
 	recorder []record.EventRecorder,
@@ -178,7 +239,7 @@ func syncConfigReload(
 	logger := logr.FromContextOrDiscard(ctx)
 	tikv := state.Object()
 
-	if skipRes, skip := checkConfigReloadPreconditions(state, tikv, cache); skip {
+	if skipRes, skip := checkConfigReloadPreconditions(state, cache); skip {
 		return skipRes
 	}
 
@@ -189,7 +250,7 @@ func syncConfigReload(
 		SHA256:      expectedSHA256,
 	}
 	if entry, ok := cache.Get(state.Key()); ok && entry == expected {
-		return configReloaded(state, expectedSHA256)
+		return configReloaded(ctx, c, state, expectedSHA256, attachments)
 	}
 
 	// Invalidate cache before attempting reload; only a confirmed 200 response repopulates it.
@@ -225,7 +286,7 @@ func syncConfigReload(
 	if len(res.ChangedFields) > 0 || len(res.OverriddenFields) > 0 {
 		recordConfigReloadEvent(recorder, tikv, corev1.EventTypeNormal, v1alpha1.ReasonTiKVConfigReloaded, formatReloadEvent(res))
 	}
-	return configReloaded(state, expectedSHA256)
+	return configReloaded(ctx, c, state, expectedSHA256, attachments)
 }
 
 func getTiKVClient(kvcm tikvm.TiKVClientManager, tikv *v1alpha1.TiKV) (tikvapi.TiKVClient, error) {
@@ -244,9 +305,9 @@ func getTiKVClient(kvcm tikvm.TiKVClientManager, tikv *v1alpha1.TiKV) (tikvapi.T
 
 func checkConfigReloadPreconditions(
 	state *ReconcileContext,
-	tikv *v1alpha1.TiKV,
 	cache *ConfigReloadCache,
 ) (task.Result, bool) {
+	tikv := state.Object()
 	if !state.FeatureGates().Enabled(metav1alpha1.TiKVConfigHotReload) {
 		cache.Delete(state.Key())
 		if clearConfigReloadCond(tikv) {
@@ -279,7 +340,14 @@ func checkConfigReloadPreconditions(
 	return nil, false
 }
 
-func configReloaded(state *ReconcileContext, sha string) task.Result {
+// Only a confirmed reload (including a matching container and digest in the
+// cache) can acknowledge a drain. A skipped reload cannot advance the record.
+func configReloaded(
+	ctx context.Context, c client.Client, state *ReconcileContext, sha string, attachments coreutil.WorkerGroupAttachments,
+) task.Result {
+	if err := recordWorkerAttachments(ctx, c, state.Object(), attachments); err != nil {
+		return task.Fail().With("cannot record worker attachments: %v", err)
+	}
 	msg := fmt.Sprintf("tikv config applied (applied_sha256=%s)", sha)
 	if setConfigReloadedCond(state.Object(), metav1.ConditionTrue, v1alpha1.ReasonTiKVConfigReloaded, msg) {
 		state.SetStatusChanged()
@@ -405,4 +473,34 @@ func recordConfigReloadEvent(recorders []record.EventRecorder, tikv *v1alpha1.Ti
 		return
 	}
 	recorders[0].Event(tikv, eventType, reason, msg)
+}
+
+func recordWorkerAttachments(
+	ctx context.Context, c client.Client, kv *v1alpha1.TiKV, attachments coreutil.WorkerGroupAttachments,
+) error {
+	const key = coreutil.AnnoKeyWorkerGroupAttachments
+	var value string
+	if attachments != nil {
+		data, err := json.Marshal(attachments)
+		if err != nil {
+			return err
+		}
+		value = string(data)
+	}
+	if kv.Annotations[key] == value {
+		return nil
+	}
+	updated := kv.DeepCopy()
+	if value == "" {
+		delete(updated.Annotations, key)
+	} else {
+		metav1.SetMetaDataAnnotation(&updated.ObjectMeta, key, value)
+	}
+	patch := ctrlclient.MergeFromWithOptions(kv, ctrlclient.MergeFromWithOptimisticLock{})
+	if err := c.Patch(ctx, updated, patch); err != nil {
+		return err
+	}
+	// Preserve pending status changes for TaskStatus.
+	kv.Annotations, kv.ResourceVersion = updated.Annotations, updated.ResourceVersion
+	return nil
 }

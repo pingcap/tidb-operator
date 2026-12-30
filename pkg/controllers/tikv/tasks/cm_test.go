@@ -20,6 +20,7 @@ import (
 	"encoding/hex"
 	stderrors "errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -33,14 +34,18 @@ import (
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/utils/ptr"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
+	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
+	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	tikvapi "github.com/pingcap/tidb-operator/v2/pkg/tikvapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/timanager"
@@ -933,6 +938,19 @@ func TestSetConfigReloadedCondTruncatesOversizedMessage(t *testing.T) {
 	assert.True(t, strings.HasSuffix(cond.Message, "..."))
 }
 
+func readyWorker(cluster, group string) *v1alpha1.TiKVWorker {
+	w := fake.FakeObj[v1alpha1.TiKVWorker](group + "-worker")
+	w.Spec.Cluster.Name = cluster
+	w.Labels = map[string]string{
+		v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
+		v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTiKVWorker,
+		v1alpha1.LabelKeyCluster:   cluster,
+		v1alpha1.LabelKeyGroup:     group,
+	}
+	w.Status.Conditions = []metav1.Condition{{Type: v1alpha1.CondReady, Status: metav1.ConditionTrue}}
+	return w
+}
+
 func TestWorkerAvailabilityReload(t *testing.T) {
 	cluster := fake.FakeObj[v1alpha1.Cluster]("aaa")
 	cluster.Status.PD = fakePDAddr
@@ -955,6 +973,7 @@ prefix = "data"
 		Coprocessor: &v1alpha1.CoprocessorReference{Name: "copr"},
 		Compactor:   &v1alpha1.CompactorReference{Name: "compact"},
 	}
+	kv.ResourceVersion = "1"
 	pod := readyPodForTiKV(cluster, kv)
 	st := &state{key: client.ObjectKeyFromObject(kv), cluster: cluster, tikv: kv, pod: pod}
 	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
@@ -963,26 +982,29 @@ prefix = "data"
 	}}
 	cache := NewConfigReloadCache()
 	manager := newFakeTiKVClientManager(cli, nil)
-	worker := func(name, group string) *v1alpha1.TiKVWorker {
-		w := fake.FakeObj[v1alpha1.TiKVWorker](name)
-		w.Labels = map[string]string{
-			v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
-			v1alpha1.LabelKeyComponent: v1alpha1.LabelValComponentTiKVWorker,
-			v1alpha1.LabelKeyCluster:   cluster.Name,
-			v1alpha1.LabelKeyGroup:     group,
-		}
-		w.Status.Conditions = []metav1.Condition{{Type: v1alpha1.CondReady, Status: metav1.ConditionTrue}}
-		return w
+	group := func(name string) *v1alpha1.TiKVWorkerGroup {
+		wg := fake.FakeObj[v1alpha1.TiKVWorkerGroup](name)
+		wg.UID = types.UID(name)
+		wg.Spec.Cluster.Name = cluster.Name
+		wg.Spec.Replicas = ptr.To[int32](1)
+		wg.Generation = 2
+		wg.Status.ObservedGeneration = 1
+		wg.Spec.Progressing = ptr.To(false)
+		return wg
 	}
 	check := func(calls int, roles []string, workers ...client.Object) {
 		t.Helper()
 		fc := client.NewFakeClient(append([]client.Object{cluster, kv}, workers...)...)
 		rc := &ReconcileContext{State: st}
 		require.True(t, CondNeedsTiKVWorkers(rc).Satisfy())
-		res, _ := task.RunTask(t.Context(), common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc.TiKVWorker(), fc))
+		res, _ := task.RunTask(t.Context(), task.Block(
+			common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc.TiKVWorker(), fc),
+			common.TaskContextClusterGroupSlice[scope.TiKVWorkerGroup](rc.TiKVWorker(), fc),
+		))
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
 
 		// Rendering must use the snapshot from the context task.
+		fc.WithError("list", "tikvworkergroups", stderrors.New("unexpected second list"))
 		fc.WithError("list", "tikvworkers", stderrors.New("unexpected second list"))
 		res, _ = task.RunTask(t.Context(), TaskConfigMap(rc, fc, manager, cache))
 		require.Equal(t, task.SComplete, res.Status(), res.Message())
@@ -997,40 +1019,51 @@ prefix = "data"
 			require.Equal(t, slices.Contains(roles, role), strings.Contains(config, "remote-"+role+"-addr"), config)
 		}
 	}
-	a, b := worker("a", "default"), worker("b", "default")
-	copr, compact := worker("c", "copr"), worker("d", "compact")
-	check(1, nil)
-	check(2, []string{"worker"}, a)
-	check(2, []string{"worker"}, a, b)
+	wg, copr, compact := group("default"), group("copr"), group("compact")
+	a, b := readyWorker(cluster.Name, "default"), readyWorker(cluster.Name, "default")
+	b.Name = "second"
+	c, d := readyWorker(cluster.Name, "copr"), readyWorker(cluster.Name, "compact")
+	check(1, nil, wg)
+	check(1, nil, a)
+	// A stale group status, including progressing=false, cannot hide a ready worker.
+	check(2, []string{"worker"}, wg, a)
+	wg.Spec.Replicas = ptr.To[int32](3)
+	wg.Generation++
+	check(2, []string{"worker"}, wg, a, b)
 	now := metav1.Now()
 	a.DeletionTimestamp = &now
-	check(2, []string{"worker"}, a, b)
+	check(2, []string{"worker"}, wg, a, b)
+	wg.Status.ReadyReplicas = 1
+	check(3, nil, wg, a)
 	b.Status.Conditions[0].Status = metav1.ConditionFalse
-	check(3, nil, a, b)
-	b.Status.Conditions[0].Status = metav1.ConditionUnknown
-	check(3, nil, b)
-	check(3, nil)
-	check(4, []string{"coprocessor", "compactor"}, copr, compact)
+	check(3, nil, wg, b)
+	check(4, []string{"coprocessor", "compactor"}, copr, compact, c, d)
 	b.Status.Conditions[0].Status = metav1.ConditionTrue
-	check(5, []string{"worker", "coprocessor", "compactor"}, b, copr, compact)
+	check(5, []string{"worker", "coprocessor", "compactor"}, wg, copr, compact, b, c, d)
 	compact.DeletionTimestamp = &now
-	check(6, []string{"worker", "coprocessor"}, b, copr, compact)
-	check(6, []string{"worker", "coprocessor"}, b, copr)
+	check(6, []string{"worker", "coprocessor"}, wg, copr, compact, b, c, d)
 
 	fc := client.NewFakeClient(cluster, kv)
-	fc.WithError("list", "tikvworkers", stderrors.New("list failed"))
+
 	run := func() task.Result {
 		rc := &ReconcileContext{State: st}
 		res, _ := task.RunTask(t.Context(), task.Block(
-			task.If(CondNeedsTiKVWorkers(rc), common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc.TiKVWorker(), fc)),
+			task.If(CondNeedsTiKVWorkers(rc),
+				common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc.TiKVWorker(), fc),
+				common.TaskContextClusterGroupSlice[scope.TiKVWorkerGroup](rc.TiKVWorker(), fc),
+			),
 			TaskConfigMap(rc, fc, manager, cache),
 		))
 		return res
 	}
-	res := run()
-	require.Equal(t, task.SFail, res.Status())
-	require.Contains(t, res.Message(), "list failed")
-	require.Equal(t, 6, cli.called)
+	for _, resource := range []string{"tikvworkergroups", "tikvworkers"} {
+		msg := resource + " list failed"
+		fc.WithError("list", resource, stderrors.New(msg))
+		res := run()
+		require.Equal(t, task.SFail, res.Status())
+		require.Contains(t, res.Message(), msg)
+		require.Equal(t, 6, cli.called)
+	}
 
 	// TiKV instances without worker references do not need a worker list.
 	refs := kv.Spec.RemoteWorkers
@@ -1041,11 +1074,212 @@ prefix = "data"
 	// A disabled gate must preserve static addresses without listing workers.
 	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVConfigHotReload}}
 	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
-	res = run()
+	res := run()
 	require.Equal(t, task.SComplete, res.Status(), res.Message())
+	require.NotContains(t, kv.Annotations, coreutil.AnnoKeyWorkerGroupAttachments)
 	var cm corev1.ConfigMap
 	require.NoError(t, fc.Get(t.Context(), client.ObjectKeyFromObject(pod), &cm))
 	for _, role := range []string{"worker", "coprocessor", "compactor"} {
 		require.Contains(t, cm.Data[v1alpha1.FileNameConfig], "remote-"+role+"-addr")
+	}
+}
+
+func TestAcknowledgeWorkerDrainOnlyAfterReload(t *testing.T) {
+	ctx := t.Context()
+	cluster := fake.FakeObj[v1alpha1.Cluster]("tc")
+	kv := newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.FeatureModification,
+		metav1alpha1.TiKVConfigHotReload, metav1alpha1.TiKVWorkerScaleToZero)
+	kv.ResourceVersion = "1"
+	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{Worker: v1alpha1.WorkerReference{Name: "wg"}}
+	kv.Spec.Offline = ptr.To(true)
+	pod := readyPodForTiKV(cluster, kv)
+	rc := &ReconcileContext{State: &state{cluster: cluster, tikv: kv, pod: pod}}
+	task.RunTask(ctx, common.TaskContextFeatureGates(rc))
+	wg := fake.FakeObj[v1alpha1.TiKVWorkerGroup]("wg")
+	wg.UID = "group"
+	wg.Generation = 3
+	wg.Spec.Cluster.Name = cluster.Name
+	wg.Spec.Replicas = ptr.To[int32](0)
+	wg.Status.ReadyReplicas = 1
+	fc := client.NewFakeClient(kv, wg, readyWorker(cluster.Name, wg.Name))
+	cache := NewConfigReloadCache()
+	cli := &fakeTiKVClient{onReload: func(context.Context, string) (*tikvapi.ReloadConfigResult, error) {
+		return nil, tikvapi.ErrInvalidConfig
+	}}
+	manager := newFakeTiKVClientManager(cli, nil)
+	run := func(status task.Status, want string) {
+		t.Helper()
+		res, _ := task.RunTask(ctx, TaskConfigMap(rc, fc, manager, cache))
+		require.Equal(t, status, res.Status(), res.Message())
+		var persisted v1alpha1.TiKV
+		require.NoError(t, fc.Get(ctx, client.ObjectKeyFromObject(kv), &persisted))
+		require.Equal(t, want, persisted.Annotations[coreutil.AnnoKeyWorkerGroupAttachments])
+		require.True(t, reloadable.CheckTiKVPod(kv, pod))
+	}
+	res, _ := task.RunTask(ctx, task.Block(
+		common.TaskContextClusterInstanceSlice[scope.TiKVWorker](rc.TiKVWorker(), fc),
+		common.TaskContextClusterGroupSlice[scope.TiKVWorkerGroup](rc.TiKVWorker(), fc),
+	))
+	require.Equal(t, task.SComplete, res.Status())
+	require.Empty(t, readyWorkerGroups(rc.TiKVWorker()))
+	// A failed first reload leaves the TiKV uninitialized.
+	run(task.SWait, "")
+	cli.onReload = func(_ context.Context, sha string) (*tikvapi.ReloadConfigResult, error) {
+		return &tikvapi.ReloadConfigResult{AppliedSHA256: sha}, nil
+	}
+	run(task.SComplete, `{"wg":{"uid":"group","generation":3,"attached":false}}`)
+	// The same digest is valid for a later drain in the same container.
+	scale := func(generation int64, replicas int32) {
+		t.Helper()
+		wg.Generation = generation
+		wg.Spec.Replicas = ptr.To(replicas)
+		require.NoError(t, fc.Update(ctx, wg))
+		res, _ := task.RunTask(ctx, common.TaskContextClusterGroupSlice[scope.TiKVWorkerGroup](rc.TiKVWorker(), fc))
+		require.Equal(t, task.SComplete, res.Status(), res.Message())
+	}
+	// Skip the intermediate positive generation as a coalesced watch would.
+	scale(5, 0)
+	run(task.SComplete, `{"wg":{"uid":"group","generation":5,"attached":false}}`)
+	require.Equal(t, 2, cli.called)
+	// The worker stays ready across both 0 -> 1 -> 0 and 1 -> 0 -> 1.
+	scale(6, 1)
+	run(task.SComplete, `{"wg":{"uid":"group","generation":6,"attached":true}}`)
+	scale(7, 0)
+	run(task.SComplete, `{"wg":{"uid":"group","generation":7,"attached":false}}`)
+	scale(8, 1)
+	run(task.SComplete, `{"wg":{"uid":"group","generation":8,"attached":true}}`)
+	require.Equal(t, 5, cli.called)
+}
+
+func TestDisableHotReloadClearsWorkerAttachments(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		annotation string
+		failPatch  bool
+		want       task.Status
+	}{
+		{"clear", `{"wg":{"uid":"group","generation":3,"attached":false}}`, false, task.SComplete},
+		{"no annotation needs no patch", "", true, task.SComplete},
+		{"patch failure", `{"wg":{"uid":"group","generation":3,"attached":false}}`, true, task.SFail},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kv := newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyRestart)
+			kv.ResourceVersion = "1"
+			if tc.annotation != "" {
+				kv.Annotations = map[string]string{coreutil.AnnoKeyWorkerGroupAttachments: tc.annotation}
+			}
+			fc := client.NewFakeClient(kv)
+			if tc.failPatch {
+				fc.WithError("patch", "tikvs", stderrors.New("patch failed"))
+			}
+			rc := &ReconcileContext{State: &state{cluster: fake.FakeObj[v1alpha1.Cluster]("tc"), tikv: kv}}
+			rc.SetFeatureGates(features.NewFromFeatures(nil))
+			res, _ := task.RunTask(t.Context(), TaskConfigMap(rc, fc, nil, NewConfigReloadCache()))
+			require.Equal(t, tc.want, res.Status(), res.Message())
+			var got v1alpha1.TiKV
+			require.NoError(t, fc.Get(t.Context(), client.ObjectKeyFromObject(kv), &got))
+			if tc.want == task.SFail {
+				require.Contains(t, res.Message(), "patch failed")
+				require.Equal(t, tc.annotation, got.Annotations[coreutil.AnnoKeyWorkerGroupAttachments])
+			} else {
+				require.NotContains(t, got.Annotations, coreutil.AnnoKeyWorkerGroupAttachments)
+			}
+		})
+	}
+}
+
+func TestWorkerAttachmentsFollowEffectiveRouting(t *testing.T) {
+	s := NewState(types.NamespacedName{})
+	kv := &v1alpha1.TiKV{}
+	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
+		Worker:      v1alpha1.WorkerReference{Name: "worker"},
+		Coprocessor: &v1alpha1.CoprocessorReference{Name: "copr", Enabled: ptr.To(false)},
+		Compactor:   &v1alpha1.CompactorReference{Name: "compact"},
+	}
+	s.SetObject(kv)
+	var groups []*v1alpha1.TiKVWorkerGroup
+	for _, name := range []string{"worker", "copr", "compact", "unreferenced"} {
+		wg := fake.FakeObj[v1alpha1.TiKVWorkerGroup](name)
+		wg.UID = types.UID(name)
+		wg.Generation = 3
+		wg.Spec.Replicas = ptr.To[int32](0)
+		groups = append(groups, wg)
+	}
+	s.TiKVWorker().SetGroupSlice(groups)
+	fg := []metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload}
+	s.SetFeatureGates(features.NewFromFeatures(fg))
+	require.ElementsMatch(t, []string{"copr", "compact"}, slices.Collect(maps.Keys(desiredWorkerAttachments(s, nil))))
+	s.SetFeatureGates(features.NewFromFeatures(append(fg, metav1alpha1.IndependentKVEngineWorker)))
+	require.ElementsMatch(t, []string{"worker", "compact"}, slices.Collect(maps.Keys(desiredWorkerAttachments(s, nil))))
+}
+
+func TestWorkerAttachmentTransition(t *testing.T) {
+	const key = coreutil.AnnoKeyWorkerGroupAttachments
+	const old = `{"old":{"uid":"u1","generation":1,"attached":true}}`
+	const both = `{"old":{"uid":"u1","generation":1,"attached":true},"new":{"uid":"u2","generation":2,"attached":true}}`
+	const desired = `{"new":{"uid":"u2","generation":2,"attached":true}}`
+	cluster := fake.FakeObj[v1alpha1.Cluster]("tc")
+	wg := fake.FakeObj[v1alpha1.TiKVWorkerGroup]("new")
+	wg.Spec.Cluster.Name = cluster.Name
+	wg.UID, wg.Generation, wg.Spec.Replicas = "u2", 2, ptr.To[int32](1)
+	for _, tc := range []struct {
+		name, initial, want                   string
+		noRefs, failPatch, failCM, failReload bool
+		status                                task.Status
+	}{
+		{name: "first reload fails", failReload: true, status: task.SWait},
+		{name: "first reload succeeds", want: desired, status: task.SComplete},
+		{name: "invalid record is repaired after reload", initial: "invalid", want: desired, status: task.SComplete},
+		{name: "failed initialization without refs", noRefs: true, failReload: true, status: task.SWait},
+		{name: "initialization without refs", noRefs: true, want: "{}", status: task.SComplete},
+		{name: "cannot publish without attachment", initial: "{}", failPatch: true, want: "{}", status: task.SFail},
+		{name: "new route recorded before CM", initial: old, failCM: true, want: both, status: task.SFail},
+		{name: "reload fails", initial: old, failReload: true, want: both, status: task.SWait},
+		{name: "reload succeeds", initial: old, want: desired, status: task.SComplete},
+		{name: "last ref removed but reload fails", initial: old, noRefs: true, failReload: true, want: old, status: task.SWait},
+		{name: "last ref removed", initial: old, noRefs: true, want: "{}", status: task.SComplete},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kv := newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.FeatureModification,
+				metav1alpha1.TiKVConfigHotReload, metav1alpha1.TiKVWorkerScaleToZero)
+			kv.ResourceVersion = "1"
+			if tc.initial != "" {
+				kv.Annotations = map[string]string{key: tc.initial}
+			}
+			if !tc.noRefs {
+				kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{Worker: v1alpha1.WorkerReference{Name: wg.Name}}
+			}
+			rc := &ReconcileContext{State: &state{cluster: cluster, tikv: kv, pod: readyPodForTiKV(cluster, kv)}}
+			rc.SetFeatureGates(features.NewFromFeatures(kv.Spec.Features))
+			rc.TiKVWorker().SetGroupSlice([]*v1alpha1.TiKVWorkerGroup{wg})
+			rc.TiKVWorker().SetInstanceSlice([]*v1alpha1.TiKVWorker{readyWorker(cluster.Name, wg.Name)})
+			fc := client.NewFakeClient(kv)
+			if tc.failPatch {
+				fc.WithError("patch", "tikvs", stderrors.New("attachment patch failed"))
+			}
+			if tc.failCM {
+				fc.WithError("get", "configmaps", stderrors.New("cannot apply CM"))
+			}
+			cli := &fakeTiKVClient{onReload: func(_ context.Context, sha string) (*tikvapi.ReloadConfigResult, error) {
+				if tc.failReload {
+					return nil, tikvapi.ErrInvalidConfig
+				}
+				return &tikvapi.ReloadConfigResult{AppliedSHA256: sha}, nil
+			}}
+			res, _ := task.RunTask(t.Context(), TaskConfigMap(rc, fc, newFakeTiKVClientManager(cli, nil), NewConfigReloadCache()))
+			require.Equal(t, tc.status, res.Status(), res.Message())
+			if tc.failPatch {
+				var cm corev1.ConfigMap
+				err := fc.Get(t.Context(), client.ObjectKeyFromObject(rc.Pod()), &cm)
+				require.True(t, errors.IsNotFound(err))
+			}
+			var persisted v1alpha1.TiKV
+			require.NoError(t, fc.Get(t.Context(), client.ObjectKeyFromObject(kv), &persisted))
+			if tc.want == "" {
+				require.NotContains(t, persisted.Annotations, key)
+			} else {
+				require.JSONEq(t, tc.want, persisted.Annotations[key])
+			}
+		})
 	}
 }

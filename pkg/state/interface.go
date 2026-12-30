@@ -64,9 +64,17 @@ type RWCluster interface {
 	WCluster
 }
 
-type ScopedObjectKey[S scope.Scheme, F client.Object] interface {
-	ScopedObject[S, F]
-	Key
+type GroupSlice[G client.Object] interface {
+	GroupSlice() []G
+}
+
+type WGroupSlice[G client.Object] interface {
+	SetGroupSlice([]G)
+}
+
+type RWGroupSlice[G client.Object] interface {
+	GroupSlice[G]
+	WGroupSlice[G]
 }
 
 type InstanceSlice[I client.Object] interface {

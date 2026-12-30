@@ -27,6 +27,7 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	pdapi "github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
@@ -285,5 +286,65 @@ func TestOfflineCancellationRetainsSelection(t *testing.T) {
 			released := scenario == "confirmed" || scenario == "removed"
 			require.Equal(t, !released, saved.Annotations[v1alpha1.AnnoKeySelectedToDelete] == v1alpha1.AnnoValTrue)
 		})
+	}
+}
+
+func TestOfflineStoreDoesNotDelayPendingConfigReload(t *testing.T) {
+	kv := &v1alpha1.TiKV{}
+	kv.Spec.Offline = ptr.To(true)
+	rc := &ReconcileContext{
+		State:    &state{cluster: &v1alpha1.Cluster{}, tikv: kv},
+		PDSynced: true,
+		Store:    &pdv1.Store{ID: "1"},
+	}
+	offline := TaskOfflineStore(rc, nil, nil)
+	res, _ := task.RunTask(t.Context(), offline)
+	require.Equal(t, defaultLeaderEvictTimeout+jitter, res.RequeueAfter())
+	for _, reason := range []string{
+		v1alpha1.ReasonTiKVConfigContentMismatch, v1alpha1.ReasonTiKVConfigReloadFailed,
+		v1alpha1.ReasonTiKVConfigReadFailed, v1alpha1.ReasonTiKVConfigApplyFailed,
+		v1alpha1.ReasonTiKVConfigRuntimeStateUncertain,
+	} {
+		kv.Status.Conditions = []metav1.Condition{{
+			Type: v1alpha1.CondConfigReloaded, Status: metav1.ConditionFalse, Reason: reason,
+		}}
+		res, _ = task.RunTask(t.Context(), offline)
+		require.Equal(t, defaultTaskWaitDuration, res.RequeueAfter(), reason)
+	}
+	kv.Status.Conditions[0].Reason = v1alpha1.ReasonTiKVConfigInvalid
+	res, _ = task.RunTask(t.Context(), offline)
+	require.Equal(t, defaultLeaderEvictTimeout+jitter, res.RequeueAfter())
+}
+
+func TestOfflineRejectionAllowsWorkerReconciliation(t *testing.T) {
+	kv := &v1alpha1.TiKV{}
+	kv.Spec.Offline = ptr.To(true)
+	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{Worker: v1alpha1.WorkerReference{Name: "wg"}}
+	setLeadersEvicted(kv)
+	rc := &ReconcileContext{
+		State:    &state{cluster: &v1alpha1.Cluster{}, tikv: kv, storeState: pdv1.NodeStateServing},
+		PDSynced: true, Store: &pdv1.Store{ID: "1"},
+	}
+	rc.SetFeatureGates(features.NewFromFeatures([]meta.Feature{meta.TiKVConfigHotReload, meta.TiKVWorkerScaleToZero}))
+	ctrl := gomock.NewController(t)
+	pc := pdm.NewMockPDClient(ctrl)
+	pd := pdapi.NewMockPDClient(ctrl)
+	cache := pdm.NewMockStoreCache[pdv1.Store, *pdv1.Store](ctrl)
+	for _, scenario := range []string{"offlining", "deleting", "last ref removed"} {
+		switch scenario {
+		case "deleting":
+			kv.DeletionTimestamp = ptr.To(metav1.Now())
+		case "last ref removed":
+			kv.DeletionTimestamp = nil
+			kv.Spec.RemoteWorkers = nil
+		}
+		pc.EXPECT().Underlay().Return(pd)
+		pc.EXPECT().Stores().Return(cache)
+		cache.EXPECT().Refresh()
+		pd.EXPECT().DeleteStore(gomock.Any(), "1").Return(errors.New("not enough stores"))
+		res, _ := task.RunTask(t.Context(), TaskOfflineStore(rc, syncedPDManager(ctrl, pc), nil))
+		require.Equal(t, task.SRetry, res.Status(), scenario)
+		require.Zero(t, res.RequeueAfter())
+		require.Contains(t, res.Message(), "not enough stores")
 	}
 }
