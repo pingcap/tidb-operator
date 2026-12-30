@@ -44,8 +44,8 @@ const (
 	maxRetryTimes  = 10
 	defaultTimeout = time.Second * 30
 
-	defaultFilePerm fs.FileMode = 0o644
-	defaultDirPerm  fs.FileMode = 0o755
+	defaultFilePerm fs.FileMode = 0o600
+	defaultDirPerm  fs.FileMode = 0o700
 )
 
 type Reconciler struct {
@@ -54,9 +54,8 @@ type Reconciler struct {
 	Labels    map[string]string
 	BaseDirFS afero.Fs
 
-	// secret name to its resourceVersion
-	cache map[string]string
-	lock  sync.Mutex
+	SecretGroup int
+	lock        sync.Mutex
 
 	hasSynced atomic.Bool
 }
@@ -66,13 +65,17 @@ func Setup(
 	dir string,
 	ns string,
 	labels map[string]string,
+	group int,
 ) error {
 	r := &Reconciler{
-		Client:    mgr.GetClient(),
-		BaseDirFS: afero.NewBasePathFs(afero.NewOsFs(), dir),
-		Namespace: ns,
-		Labels:    labels,
-		cache:     map[string]string{},
+		Client:      mgr.GetClient(),
+		BaseDirFS:   afero.NewBasePathFs(afero.NewOsFs(), dir),
+		Namespace:   ns,
+		Labels:      labels,
+		SecretGroup: group,
+	}
+	if err := r.ensureDir("."); err != nil {
+		return err
 	}
 	if err := mgr.AddHealthzCheck("synced", r.Checker()); err != nil {
 		return fmt.Errorf("cannot add synced for healthz checker: %w", err)
@@ -148,6 +151,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result
 }
 
 func (r *Reconciler) sync(ctx context.Context) error {
+	if err := r.ensureDir("."); err != nil {
+		return err
+	}
 	logger := logr.FromContextOrDiscard(ctx)
 	sl := corev1.SecretList{}
 	if err := r.Client.List(
@@ -181,40 +187,25 @@ func (r *Reconciler) sync(ctx context.Context) error {
 func (r *Reconciler) syncSecret(ctx context.Context, s *corev1.Secret) error {
 	logger := logr.FromContextOrDiscard(ctx)
 
-	rv, ok := r.cache[s.Name]
-	if ok && rv == s.ResourceVersion {
-		logger.Info("hit cache, secret has synced", "secret", s.Name, "resourceVersion", s.ResourceVersion)
-		return nil
+	if err := r.ensureDir(s.Name); err != nil {
+		return err
 	}
-
-	hasDir := true
-
-	info, err := r.BaseDirFS.Stat(s.Name)
+	// Repair existing permissions even when the resource version hasn't changed.
+	entries, err := afero.ReadDir(r.BaseDirFS, s.Name)
 	if err != nil {
-		if !os.IsNotExist(err) {
-			return err
-		}
-
-		if err := r.BaseDirFS.Mkdir(s.Name, defaultDirPerm); err != nil {
-			return err
-		}
-
-		hasDir = false
-	} else if !info.IsDir() {
-		return fmt.Errorf("%s is not dir", s.Name)
+		return err
 	}
-
-	if hasDir {
-		isChanged, err := r.isChanged(s)
-		if err != nil {
+	for _, entry := range entries {
+		if !entry.Mode().IsRegular() {
+			return fmt.Errorf("unexpected non-regular file in secret %s", s.Name)
+		}
+		if err := r.protect(filepath.Join(s.Name, entry.Name()), defaultFilePerm); err != nil {
 			return err
 		}
-
-		if !isChanged {
-			// has synced, just return
-			logger.Info("secret has synced", "secret", s.Name, "resourceVersion", s.ResourceVersion)
-			return nil
-		}
+	}
+	changed, err := r.isChanged(s)
+	if err != nil || !changed {
+		return err
 	}
 
 	var errs []error
@@ -236,21 +227,29 @@ func (r *Reconciler) syncSecret(ctx context.Context, s *corev1.Secret) error {
 		return errors.NewAggregate(errs)
 	}
 
-	if err := afero.WriteFile(
-		r.BaseDirFS,
-		filepath.Join(s.Name, resourceVersionFile),
-		[]byte(s.ResourceVersion),
-		defaultFilePerm,
-	); err != nil {
-		return err
-	}
-
-	r.cache[s.Name] = s.ResourceVersion
-	return nil
+	return r.syncSecretFile(s.Name, resourceVersionFile, []byte(s.ResourceVersion))
 }
 
 func (r *Reconciler) syncSecretFile(parent, name string, data []byte) error {
-	return afero.WriteFile(r.BaseDirFS, filepath.Join(parent, name), data, defaultFilePerm)
+	// Publish the complete file only after setting its final access policy.
+	f, err := afero.TempFile(r.BaseDirFS, parent, ".sync-")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer func() { _ = r.BaseDirFS.Remove(tmp) }()
+	_, err = f.Write(data)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err := r.protect(tmp, defaultFilePerm); err != nil {
+		return err
+	}
+	return r.BaseDirFS.Rename(tmp, filepath.Join(parent, name))
 }
 
 func (r *Reconciler) isChanged(s *corev1.Secret) (bool, error) {
@@ -294,21 +293,38 @@ func cleanupDir(ctx context.Context, base afero.Fs, dir string, keep map[string]
 	return errors.NewAggregate(errs)
 }
 
-func EnsureDirExists(base afero.Fs, dir string) error {
-	info, err := base.Stat(dir)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			return err
-		}
-		if err := base.MkdirAll(dir, defaultDirPerm); err != nil {
-			return err
-		}
+func (r *Reconciler) ensureDir(dir string) error {
+	if err := r.BaseDirFS.MkdirAll(dir, defaultDirPerm); err != nil {
+		return err
+	}
+	return r.protect(dir, defaultDirPerm)
+}
 
+func (r *Reconciler) protect(path string, mode fs.FileMode) error {
+	var info fs.FileInfo
+	var err error
+	if l, ok := r.BaseDirFS.(afero.Lstater); ok {
+		info, _, err = l.LstatIfPossible(path)
+	} else {
+		info, err = r.BaseDirFS.Stat(path)
+	}
+	if err != nil {
+		return err
+	}
+	if info.IsDir() != (mode == defaultDirPerm) || (!info.IsDir() && !info.Mode().IsRegular()) {
+		return fmt.Errorf("unexpected file type for %s", path)
+	}
+	if r.SecretGroup > 0 {
+		if err := r.BaseDirFS.Chown(path, -1, r.SecretGroup); err != nil {
+			return err
+		}
+		mode |= 0o040
+		if info.IsDir() {
+			mode |= 0o010
+		}
+	}
+	if info.Mode().Perm() == mode {
 		return nil
 	}
-	if !info.IsDir() {
-		return fmt.Errorf("%s is not dir", dir)
-	}
-
-	return nil
+	return r.BaseDirFS.Chmod(path, mode)
 }

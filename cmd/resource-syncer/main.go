@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/spf13/pflag"
 	"go.uber.org/zap/zapcore"
 	"k8s.io/apimachinery/pkg/labels"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -27,9 +28,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
-
-	"github.com/spf13/afero"
-	"github.com/spf13/pflag"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/resourcesyncer/secret"
@@ -42,6 +40,7 @@ type Config struct {
 	Labels        map[string]string
 	BaseDir       string
 	SecretDirName string
+	SecretGroup   int
 
 	ProbeAddr string
 }
@@ -49,6 +48,7 @@ type Config struct {
 func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVarP(&c.Namespace, "namespace", "n", "default", "namespace of syncer")
 	fs.StringVarP(&c.BaseDir, "base-dir", "d", "", "base dir of data")
+	fs.IntVar(&c.SecretGroup, "secret-group", 0, "Dedicated positive GID for read-only Secret access (0 disables group access)")
 	fs.StringVar(&c.SecretDirName, "secret-dir-name", "secrets", "dir name of secret data")
 	fs.StringToStringVarP(&c.Labels, "labels", "l", map[string]string{
 		v1alpha1.LabelKeyManagedBy: v1alpha1.LabelValManagedByOperator,
@@ -115,11 +115,7 @@ func run(cfg *Config) error {
 		return fmt.Errorf("unable to new manager: %w", err)
 	}
 
-	if err := secret.EnsureDirExists(afero.NewBasePathFs(afero.NewOsFs(), cfg.BaseDir), cfg.SecretDirName); err != nil {
-		return fmt.Errorf("unable to ensure secret dir exists: %w", err)
-	}
-
-	if err := secret.Setup(mgr, filepath.Join(cfg.BaseDir, cfg.SecretDirName), cfg.Namespace, cfg.Labels); err != nil {
+	if err := secret.Setup(mgr, filepath.Join(cfg.BaseDir, cfg.SecretDirName), cfg.Namespace, cfg.Labels, cfg.SecretGroup); err != nil {
 		return fmt.Errorf("unable to setup secret controller: %w", err)
 	}
 

@@ -272,7 +272,6 @@ func TestReconcile(t *testing.T) {
 				Client:    fc,
 				Labels:    c.labels,
 				BaseDirFS: dirFs,
-				cache:     map[string]string{},
 			}
 
 			_, err := r.Reconcile(t.Context(), ctrl.Request{})
@@ -312,7 +311,8 @@ func TestReconcile(t *testing.T) {
 }
 
 func setupFs(t *testing.T, files map[string]*fileData) afero.Fs {
-	f := afero.NewMemMapFs()
+	f := afero.NewBasePathFs(afero.NewMemMapFs(), "/secrets")
+	require.NoError(t, f.MkdirAll(".", 0o755))
 	for path, fileData := range files {
 		if fileData.isDir {
 			err := f.MkdirAll(path, 0o755)
@@ -337,5 +337,32 @@ func secretData(key string, val []byte) func(s *corev1.Secret) *corev1.Secret {
 		s.Data[key] = val
 
 		return s
+	}
+}
+
+func TestSecretModes(t *testing.T) {
+	for _, group := range []int{0, 2000} {
+		base := afero.NewMemMapFs()
+		r := Reconciler{BaseDirFS: base, SecretGroup: group}
+		s := &corev1.Secret{}
+		s.Name = "test"
+		dir, file := fs.FileMode(0o700), fs.FileMode(0o600)
+		if group != 0 {
+			dir, file = 0o750, 0o640
+		}
+		for _, rv := range []string{"1", "1", "2"} {
+			s.ResourceVersion = rv
+			s.Data = map[string][]byte{"key": []byte(rv)}
+			require.NoError(t, r.syncSecret(t.Context(), s))
+			for path, mode := range map[string]fs.FileMode{"test": dir, "test/key": file, "test/resourceVersion": file} {
+				info, err := base.Stat(path)
+				require.NoError(t, err)
+				require.Equal(t, mode, info.Mode().Perm(), path)
+				require.NoError(t, base.Chmod(path, 0o777))
+			}
+			data, err := afero.ReadFile(base, "test/key")
+			require.NoError(t, err)
+			require.Equal(t, rv, string(data))
+		}
 	}
 }
