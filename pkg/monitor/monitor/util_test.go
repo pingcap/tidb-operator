@@ -1863,6 +1863,7 @@ func TestGetMonitorStatefulSetSATokenProjection(t *testing.T) {
 		sts, err := getMonitorStatefulSet(sa, nil, &monitor, &v1alpha1.TidbCluster{}, &v1alpha1.DMCluster{}, 0)
 		g.Expect(err).NotTo(HaveOccurred())
 
+		g.Expect(sts.Spec.Template.Spec.AutomountServiceAccountToken).To(Equal(pointer.BoolPtr(false)))
 		g.Expect(sts.Spec.Template.Spec.Volumes).To(ContainElement(util.SATokenProjectionVolume()))
 
 		mount := util.SATokenProjectionVolumeMount()
@@ -1881,6 +1882,7 @@ func TestGetMonitorStatefulSetSATokenProjection(t *testing.T) {
 		sts, err := getMonitorStatefulSet(sa, nil, &monitor, &v1alpha1.TidbCluster{}, &v1alpha1.DMCluster{}, 0)
 		g.Expect(err).NotTo(HaveOccurred())
 
+		g.Expect(sts.Spec.Template.Spec.AutomountServiceAccountToken).To(BeNil())
 		g.Expect(sts.Spec.Template.Spec.Volumes).NotTo(ContainElement(util.SATokenProjectionVolume()))
 	})
 }
