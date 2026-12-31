@@ -1,4 +1,4 @@
-// Copyright 2026 PingCAP, Inc.
+// Copyright 2024 PingCAP, Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -59,7 +59,7 @@ func testRotation(t *testing.T, proto string) {
 	require.Equal(t, defaultIdleConnTimeout, base.IdleConnTimeout)
 
 	poll := func() {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com", nil)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com", http.NoBody)
 		require.NoError(t, err)
 		resp, err := client.Do(req)
 		require.NoError(t, err)
