@@ -16,6 +16,7 @@ package hypervptp
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	jsonpatch "gomodules.xyz/jsonpatch/v2"
 	admissionv1 "k8s.io/api/admission/v1"
@@ -42,9 +43,9 @@ func (Hook) Admit(request *admissionv1.AdmissionRequest) *admissionv1.AdmissionR
 	if request.Operation != admissionv1.Create || request.Resource != (metav1.GroupVersionResource{Version: "v1", Resource: "pods"}) || request.SubResource != "" {
 		return util.ARSuccess()
 	}
-	// Preserve absent JSON parents when building a patch for a minimally specified Pod.
+	// JSON Patch needs an existing parent. Distinguish missing resources from {}.
 	var pod struct {
-		Metadata metav1.ObjectMeta
+		Metadata struct{ Labels label.Label }
 		Spec     struct {
 			Containers []struct {
 				Name      string
@@ -55,12 +56,11 @@ func (Hook) Admit(request *admissionv1.AdmissionRequest) *admissionv1.AdmissionR
 	if err := json.Unmarshal(request.Object.Raw, &pod); err != nil {
 		return util.ARFail(err)
 	}
-	labels := label.Label(pod.Metadata.Labels)
-	if !labels.IsTiKV() || !labels.IsManagedByTiDBOperator() {
+	if !pod.Metadata.Labels.IsTiKV() || !pod.Metadata.Labels.IsManagedByTiDBOperator() {
 		return util.ARSuccess()
 	}
 	for i, c := range pod.Spec.Containers {
-		if c.Name != "tikv" {
+		if c.Name != label.TiKVLabelVal {
 			continue
 		}
 		path := fmt.Sprintf("/spec/containers/%d/resources", i)
@@ -73,7 +73,7 @@ func (Hook) Admit(request *admissionv1.AdmissionRequest) *admissionv1.AdmissionR
 				amount = requested.String()
 			}
 		}
-		var value interface{}
+		var value any
 		switch {
 		case c.Resources == nil:
 			value = map[string]map[string]string{"limits": {device: amount}}
@@ -81,7 +81,7 @@ func (Hook) Admit(request *admissionv1.AdmissionRequest) *admissionv1.AdmissionR
 			path += "/limits"
 			value = map[string]string{device: amount}
 		default:
-			path += "/limits/devices.pingcap.com~1hyperv-ptp"
+			path += "/limits/" + strings.ReplaceAll(device, "/", "~1")
 			value = amount
 		}
 		patch, err := json.Marshal([]jsonpatch.Operation{jsonpatch.NewOperation("add", path, value)})

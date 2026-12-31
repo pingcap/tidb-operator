@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	jsonpatch "github.com/evanphx/json-patch"
+	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -35,34 +36,25 @@ func TestPodCreate(t *testing.T) {
 			r := admissionv1.AdmissionRequest{Operation: admissionv1.Create, Resource: metav1.GroupVersionResource{Version: "v1", Resource: "pods"}}
 			r.Object.Raw = []byte(`{"metadata":{"labels":{"app.kubernetes.io/managed-by":"tidb-operator","app.kubernetes.io/component":"tikv"}},"spec":{"containers":[{"name":"sidecar"},{"name":"tikv"` + tc.resources + `}]}}`)
 			out := Hook{}.Admit(&r)
-			if !out.Allowed {
-				t.Fatal(out.Result)
-			}
+			require.True(t, out.Allowed, out.Result)
 			if len(out.Patch) > 0 {
 				p, err := jsonpatch.DecodePatch(out.Patch)
-				if err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, err)
 				r.Object.Raw, err = p.Apply(r.Object.Raw)
-				if err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, err)
 			}
 			var pod corev1.Pod
-			if err := json.Unmarshal(r.Object.Raw, &pod); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, json.Unmarshal(r.Object.Raw, &pod))
 			c := pod.Spec.Containers
+			require.Empty(t, c[0].Resources.Limits)
 			limit := c[1].Resources.Limits[device]
-			if len(c[0].Resources.Limits) != 0 || limit.String() != tc.want {
-				t.Fatalf("unexpected resources: %+v", c)
+			require.Equal(t, tc.want, limit.String())
+			if tc.name == "preserve CPU" {
+				require.Equal(t, "2", c[1].Resources.Limits.Cpu().String())
 			}
-			if tc.name == "preserve CPU" && c[1].Resources.Limits.Cpu().String() != "2" {
-				t.Fatal("lost CPU limit")
-			}
-			if again := (Hook{}).Admit(&r); !again.Allowed || len(again.Patch) != 0 {
-				t.Fatal("second invocation changed pod")
-			}
+			again := (Hook{}).Admit(&r)
+			require.True(t, again.Allowed)
+			require.Empty(t, again.Patch)
 		})
 	}
 }

@@ -23,8 +23,9 @@ spec:
   service:
     name: tidb-admission-webhook
     namespace: {{ .Release.Namespace }}
+{{- if .Values.admissionWebhook.create }}
 ---
-{{- if and .Values.admissionWebhook.create .Values.admissionWebhook.validation.statefulSets }}
+{{- if .Values.admissionWebhook.validation.statefulSets }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
@@ -65,7 +66,7 @@ webhooks:
         resources: ["statefulsets"]
 {{- end }}
 ---
-{{- if and .Values.admissionWebhook.create .Values.admissionWebhook.validation.pingcapResources }}
+{{- if .Values.admissionWebhook.validation.pingcapResources }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
@@ -99,7 +100,7 @@ webhooks:
         resources: ["tidbclusters"]
 {{- end }}
 ---
-{{- if and .Values.admissionWebhook.create .Values.admissionWebhook.mutation.pingcapResources }}
+{{- if .Values.admissionWebhook.mutation.pingcapResources }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingWebhookConfiguration
 metadata:
@@ -132,8 +133,9 @@ webhooks:
         apiVersions: ["v1alpha1"]
         resources: ["tidbclusters"]
 {{- end }}
----
+{{- end }}
 {{- if (.Values.azureHypervPTP).enabled }}
+---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingWebhookConfiguration
 metadata:

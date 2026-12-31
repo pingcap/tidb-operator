@@ -1,39 +1,24 @@
 # Hyper-V PTP access for TiKV on Azure
 
-TiKV can compare its local clock with the Hyper-V PTP clock to detect a VM
-pause and revoke leader leases that may have expired during the pause.
-The Operator controls device access. TiKV controls lease fencing. Both
-settings are off by default.
+TiKV can use the host clock to detect VM pauses and revoke stale leader
+leases. Device access and lease fencing are separate options, both off by default.
 
-## Choose the Operator release
+## Enable device access
 
-Enable `azureHypervPTP` in **one Helm release per Kubernetes cluster**.
-It owns the device plugin and the cluster-wide admission resources. If an
-Operator release already owns `v1alpha1.admission.tidb.pingcap.com`, use
-that release. Leave PTP disabled in the other releases.
+Enable PTP in **one Helm release per cluster**. If a release already owns
+`v1alpha1.admission.tidb.pingcap.com`, use it. Other releases leave PTP off.
 
-Use an Operator image whose admission webhook supports `--azure-hyperv-ptp`.
-The chart rejects release tags through v1.6.6 when PTP is enabled. For a
-source checkout or a pinned `operatorImage`, set the image explicitly to a
-build with PTP support. For custom tags or digests, check the binary before
-upgrading. This command should print the version and exit successfully.
+Use an `operatorImage` that supports `--azure-hyperv-ptp`. The chart rejects
+release tags through v1.6.6 when PTP is enabled. On upgrade, use
+`--reset-then-reuse-values` to pick up the new image defaults and update any
+explicit pins. For custom tags or digests, verify that this command succeeds.
 
 ```sh
 docker run --rm --entrypoint /usr/local/bin/tidb-admission-webhook \
   "$OPERATOR_IMAGE" --azure-hyperv-ptp --version
 ```
 
-When upgrading from a chart without PTP, `helm upgrade --reuse-values`
-retains the old Operator image and can omit the new device plugin image.
-Use `--reset-then-reuse-values` to load the new chart defaults and reapply
-your overrides. Update any explicit image pin at the same time.
-
-## Give new TiKV Pods read-only access
-
-Check that the target Linux nodes expose `/dev/ptp_hyperv` and the TiKV
-user can read it. For example, if the `tikv` node pool has the clock and
-the `blue` and `green` namespaces each run an Operator, add these values
-to the release that owns the webhook.
+For example, one release can serve two namespaces from the `tikv` node pool.
 
 ```yaml
 azureHypervPTP:
@@ -43,36 +28,26 @@ azureHypervPTP:
   namespaces: [blue, green]
 ```
 
-Replace the example labels and namespace names with your own.
-`nodeSelector` restricts the plugin to matching Linux nodes. Omitting it
-targets every Linux node, including tainted nodes. A missing clock on any
-target node can stall plugin updates. Check that TiKV can schedule onto
-the selected nodes.
+- `nodeSelector` limits the plugin to matching Linux nodes. By default it
+  targets all Linux nodes, including tainted ones. Each must expose
+  `/dev/ptp_hyperv` or plugin updates can stall.
+- `namespaces` limits webhook injection to the listed namespaces. An empty
+  list covers all namespaces for a cluster-scoped release and only the
+  release namespace otherwise.
 
-`namespaces` limits PTP injection to the listed namespaces. With an empty
-list, a cluster-scoped release covers all namespaces and a namespace-scoped
-release covers only its own. The Operator's reconciliation scope stays the
-same.
+Before rolling TiKV, check that eligible nodes advertise 16 shares of
+`devices.pingcap.com/hyperv-ptp` in `status.allocatable`. The webhook adds
+one share by default to the `tikv` container's limits when a managed Pod is
+created. Running Pods keep their current allocation until replacement.
+Pods requesting a share wait for a free slot. If the webhook times out or
+is unavailable, a Pod can start without the limit. Recreate that Pod after
+the webhook recovers.
 
-The device plugin advertises 16 shares of the same clock on each eligible
-node. Check the node's `status.allocatable` for
-`devices.pingcap.com/hyperv-ptp` before rolling TiKV.
-When Kubernetes creates a managed TiKV Pod in scope, the
-webhook requests one share for the `tikv` container by default. A Pod with
-this request stays Pending until a suitable node has a free share.
+## Enable and verify lease fencing
 
-Enabling the chart setting leaves running TiKV Pods in place. They pick up
-the device on their next rollout or replacement. If the webhook times out
-or is unavailable, Kubernetes can admit a Pod without the request. Check
-the `tikv` container's resource limits for `devices.pingcap.com/hyperv-ptp`.
-If the limit is missing, recreate the Pod after the webhook recovers.
-
-## Enable lease fencing in TiKV
-
-Use a TiKV build that supports [PTP lease fencing](https://github.com/tikv/tikv/pull/20462)
-with the `raft-kv` engine. Merge these settings into the existing
-`TidbCluster` configuration. Use a TOML string (`config: |`) because the
-legacy YAML object format drops both fields.
+Use a [PTP-capable TiKV build](https://github.com/tikv/tikv/pull/20462) with
+`raft-kv`. Merge these settings into the `TidbCluster` as a TOML string.
+The legacy YAML object format drops both fields.
 
 ```yaml
 spec:
@@ -83,16 +58,9 @@ spec:
       ptp-device-path = "/dev/ptp_hyperv"
 ```
 
-TiKV reads these settings at startup. Enabling fencing with an empty
-device path or with `raft-kv2` fails startup validation.
-
-## Verify sampling on each TiKV instance
-
-After the rollout, check that `tikv_raftstore_ptp_comparisons_total` keeps
-increasing. If TiKV cannot open or read the configured device, it retries
-and increments `tikv_raftstore_ptp_read_errors_total` on each failure.
-Check the Pod's device allocation, the configured path and read permissions.
-
-While the device is unavailable, TiKV can miss a VM pause. Regions can
-still acquire leader leases after quorum confirmation, so
-`tikv_raftstore_ptp_lease_window_open` can be `1` even when sampling fails.
+With fencing enabled, TiKV rejects an empty path or `raft-kv2` at startup.
+After rollout, check that `tikv_raftstore_ptp_comparisons_total` increases
+on each Store. If `tikv_raftstore_ptp_read_errors_total` rises, check the
+allocation, device path and TiKV user's read permissions. TiKV retries
+failed reads and can miss a pause meanwhile. Quorum confirmation still
+allows new leases, so `tikv_raftstore_ptp_lease_window_open` can stay at 1.
