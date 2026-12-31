@@ -27,7 +27,7 @@ spec:
       serviceAccountName: {{ .Values.advancedStatefulset.serviceAccount }}
     {{- if .Values.imagePullSecrets }}
       imagePullSecrets:
-  {{ toYaml .Values.imagePullSecrets | indent 6 }}
+{{ toYaml .Values.imagePullSecrets | indent 8 }}
     {{- end }}
       containers:
       - name: advanced-statefulset-controller
