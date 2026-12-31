@@ -1,4 +1,8 @@
 {{- if (.Values.azureHypervPTP).enabled }}
+{{- $selector := .Values.azureHypervPTP.nodeSelector | default dict }}
+{{- if and (hasKey $selector "kubernetes.io/os") (ne (index $selector "kubernetes.io/os") "linux") }}
+{{- fail "azureHypervPTP.nodeSelector requires kubernetes.io/os=linux" }}
+{{- end }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -19,12 +23,12 @@ spec:
     {{- end }}
       automountServiceAccountToken: false
       nodeSelector:
-        kubernetes.io/os: linux
+{{ toYaml (merge (dict "kubernetes.io/os" "linux") $selector) | indent 8 }}
       tolerations:
         - operator: Exists
       containers:
         - name: device-plugin
-          image: {{ required "azureHypervPTP.image is required when PTP is enabled" .Values.azureHypervPTP.image | quote }}
+          image: {{ required "Set azureHypervPTP.image or upgrade with --reset-then-reuse-values to load the chart's default plugin image." .Values.azureHypervPTP.image | quote }}
           args:
             - --domain=devices.pingcap.com
             - --device

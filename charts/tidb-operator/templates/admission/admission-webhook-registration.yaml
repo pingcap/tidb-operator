@@ -144,10 +144,12 @@ webhooks:
     sideEffects: None
     failurePolicy: Ignore
     timeoutSeconds: 2
-    {{- if not .Values.clusterScoped }}
+    {{- if or .Values.azureHypervPTP.namespaces (not .Values.clusterScoped) }}
     namespaceSelector:
-      matchLabels:
-        kubernetes.io/metadata.name: {{ .Release.Namespace }}
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: {{ .Values.azureHypervPTP.namespaces | default (list .Release.Namespace) | toJson }}
     {{- end }}
     objectSelector:
       matchLabels:

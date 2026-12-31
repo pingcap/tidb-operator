@@ -10,6 +10,11 @@ clusterScoped: true
 # For the separate TiKV lease fencing settings and metrics, see docs/azure-hyperv-ptp.md.
 azureHypervPTP:
   enabled: false
+  # Additional labels for Linux nodes that expose /dev/ptp_hyperv.
+  nodeSelector: {}
+  # Enable PTP in one release per cluster. List the namespaces it should serve.
+  # An empty list follows clusterScoped (all namespaces or just the release namespace).
+  namespaces: []
   # Default plugin image for upstream revision 0ae001198898ea589dc7b18546f1052d87ee611a.
   # Set this to the mirrored image reference when using a private registry.
   image: docker.io/squat/generic-device-plugin@sha256:6fd8023741b24c0302a97153605ff77f4d55535a4b5a8b0c8502b208e8310525

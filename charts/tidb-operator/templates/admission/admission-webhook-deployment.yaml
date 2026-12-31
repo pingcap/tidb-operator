@@ -1,4 +1,12 @@
 {{- if or .Values.admissionWebhook.create (.Values.azureHypervPTP).enabled }}
+{{- if (.Values.azureHypervPTP).enabled }}
+{{- /* Reject old release tags before changing the shared admission deployment. */}}
+{{- $image := first (splitList "@" .Values.operatorImage) }}
+{{- $tag := regexFind `:v?[0-9]+\.[0-9]+\.[0-9]+(-fips)?$` $image | trimPrefix ":" | trimSuffix "-fips" }}
+{{- if and $tag (semverCompare "<=1.6.6" $tag) }}
+{{- fail (printf "operatorImage %s predates --azure-hyperv-ptp. Use a PTP-capable Operator image. For upgrades, load the new chart defaults with --reset-then-reuse-values." $image) }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
