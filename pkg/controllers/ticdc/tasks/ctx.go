@@ -50,7 +50,7 @@ func TaskContextInfoFromTiCDC(state *ReconcileContext, c client.Client) task.Tas
 		ticdc := state.Object()
 		// TODO(liubo02): cache client
 		state.TiCDCClient = ticdcapi.NewTiCDCClient(coreutil.InstanceAdvertiseAddress[scope.TiCDC](ck, ticdc, coreutil.TiCDCPort(ticdc)),
-			ticdcapi.WithTLS(tlsConfig),
+			ticdcapi.WithTLS(tlsConfig, apicall.TLSObserver(c, ck, "TiCDC")),
 			// TODO(liubo02): fix it
 			ticdcapi.DisableKeepAlives(),
 		)

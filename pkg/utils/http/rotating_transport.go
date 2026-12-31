@@ -16,6 +16,7 @@ package httputil
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"math/rand/v2"
 	"net/http"
@@ -29,43 +30,54 @@ var MaxTransportLifetime = 30 * time.Minute
 
 const defaultIdleConnTimeout = 90 * time.Second
 
-// RotationObserver receives failures after initial connectivity and the first HTTP
-// response from each replacement pool. Callbacks may run concurrently.
-type RotationObserver interface {
-	RequestFailed(error)
-	RotationSucceeded()
-}
+// TLSObserver receives the endpoint, the leaf selected for a new handshake
+// (nil on reuse), and the transport error. HTTP status codes do not affect it.
+type TLSObserver func(host string, leaf []byte, err error)
 
 type rotatingTransport struct {
 	mu        sync.Mutex
 	current   *http.Transport
 	expiresAt time.Time
-	pending   *sync.Once
-	observer  RotationObserver
-	connected atomic.Bool
+	observers []TLSObserver
 }
+
+type leafKey struct{}
 
 // NewRotatingTransport bounds how long a TLS connection pool can serve new
-// requests. GetClientCertificate only runs during a handshake. Frequent polling
-// can keep a connection busy indefinitely, so an idle timeout alone may leave
-// a cached client using its old certificate after the Secret has changed.
-//
-// The first request after expiry gets a fresh pool. Requests already assigned
-// to the old pool can finish, then IdleConnTimeout reclaims idle connections
-// for both HTTP/1.1 and HTTP/2 without a background rotation loop.
-func NewRotatingTransport(base *http.Transport) http.RoundTripper {
-	return NewObservedTransport(base, nil)
-}
-
-// NewObservedTransport adds optional reporting to NewRotatingTransport.
-func NewObservedTransport(base *http.Transport, observer RotationObserver) http.RoundTripper {
-	if base.TLSClientConfig == nil || base.DisableKeepAlives {
+// requests. Frequent polling can keep connections alive indefinitely, so an
+// idle timeout alone may prevent GetClientCertificate from seeing renewals.
+// Old requests finish normally and IdleConnTimeout reclaims the retired pool.
+func NewRotatingTransport(base *http.Transport, observers ...TLSObserver) http.RoundTripper {
+	if base.TLSClientConfig == nil {
+		return base
+	}
+	var active []TLSObserver
+	for _, observe := range observers {
+		if observe != nil {
+			active = append(active, observe)
+		}
+	}
+	if base.DisableKeepAlives && len(active) == 0 {
 		return base
 	}
 	if base.IdleConnTimeout <= 0 {
 		base.IdleConnTimeout = defaultIdleConnTimeout
 	}
-	return &rotatingTransport{current: base, expiresAt: nextExpiration(), observer: observer}
+	if get := base.TLSClientConfig.GetClientCertificate; get != nil && len(active) > 0 {
+		base.TLSClientConfig = base.TLSClientConfig.Clone()
+		base.TLSClientConfig.GetClientCertificate = func(info *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			cert, err := get(info)
+			if err == nil && cert != nil && len(cert.Certificate) > 0 {
+				// A dial may outlive the request that initiated it. Keep only
+				// the public leaf, never the private key, in request state.
+				if leaf, ok := info.Context().Value(leafKey{}).(*atomic.Pointer[[]byte]); ok {
+					leaf.Store(&cert.Certificate[0])
+				}
+			}
+			return cert, err
+		}
+	}
+	return &rotatingTransport{current: base, expiresAt: nextExpiration(), observers: active}
 }
 
 func nextExpiration() time.Time {
@@ -75,31 +87,30 @@ func nextExpiration() time.Time {
 	return time.Now().Add(MaxTransportLifetime - jitter)
 }
 
-func (t *rotatingTransport) transport() (*http.Transport, *sync.Once) {
+func (t *rotatingTransport) transport() *http.Transport {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if !time.Now().Before(t.expiresAt) {
+	if !t.current.DisableKeepAlives && !time.Now().Before(t.expiresAt) {
 		t.current = t.current.Clone()
 		t.expiresAt = nextExpiration()
-		t.pending = &sync.Once{}
 	}
-	return t.current, t.pending
+	return t.current
 }
 
 func (t *rotatingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	tr, pending := t.transport()
-	resp, err := tr.RoundTrip(req)
-	if t.observer != nil {
-		switch {
-		// A service can still be starting when the client is registered. Report
-		// connection loss only after a response has established connectivity.
-		case err != nil && t.connected.Load() && !errors.Is(err, context.Canceled):
-			t.observer.RequestFailed(err)
-		case resp != nil:
-			t.connected.Store(true)
-			if pending != nil {
-				pending.Do(t.observer.RotationSucceeded)
-			}
+	tr := t.transport()
+	if len(t.observers) == 0 {
+		return tr.RoundTrip(req)
+	}
+	var leaf atomic.Pointer[[]byte]
+	resp, err := tr.RoundTrip(req.WithContext(context.WithValue(req.Context(), leafKey{}, &leaf)))
+	if !errors.Is(err, context.Canceled) {
+		var der []byte
+		if p := leaf.Load(); p != nil && resp != nil {
+			der = *p
+		}
+		for _, observe := range t.observers {
+			observe(req.URL.Host, der, err)
 		}
 	}
 	return resp, err

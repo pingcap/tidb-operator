@@ -36,6 +36,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
+	httputil "github.com/pingcap/tidb-operator/v2/pkg/utils/http"
 )
 
 type fakeRMClient struct {
@@ -141,7 +142,7 @@ func TestTransferPrimaryIfNeeded_SkipWhenNotPrimary(t *testing.T) {
 	fc := operatorclient.NewFakeClient(cluster, rm0, rm1)
 
 	orig := newRMClient
-	newRMClient = func(url string, timeout time.Duration, tlsConfig *tls.Config) resourcemanagerapi.Client {
+	newRMClient = func(url string, timeout time.Duration, tlsConfig *tls.Config, _ ...httputil.TLSObserver) resourcemanagerapi.Client {
 		t.Fatalf("unexpected RM client creation for url=%s", url)
 		return nil
 	}
@@ -200,7 +201,7 @@ func TestTransferPrimaryIfNeeded_TransferWhenPrimary(t *testing.T) {
 
 	recorder := &fakeRMClient{}
 	orig := newRMClient
-	newRMClient = func(url string, timeout time.Duration, tlsConfig *tls.Config) resourcemanagerapi.Client {
+	newRMClient = func(url string, timeout time.Duration, tlsConfig *tls.Config, _ ...httputil.TLSObserver) resourcemanagerapi.Client {
 		require.Equal(t, strings.TrimRight(myAddr, "/"), url)
 		return recorder
 	}
@@ -254,7 +255,7 @@ func TestTransferPrimaryIfNeeded_SkipWhenNoHealthyTransferee(t *testing.T) {
 	fc := operatorclient.NewFakeClient(cluster, rm0, rm1)
 
 	orig := newRMClient
-	newRMClient = func(url string, timeout time.Duration, tlsConfig *tls.Config) resourcemanagerapi.Client {
+	newRMClient = func(url string, timeout time.Duration, tlsConfig *tls.Config, _ ...httputil.TLSObserver) resourcemanagerapi.Client {
 		t.Fatalf("unexpected RM client creation for url=%s", url)
 		return nil
 	}

@@ -28,14 +28,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type testObserver struct {
-	rotations atomic.Int32
-	failures  atomic.Int32
-}
-
-func (o *testObserver) RequestFailed(error) { o.failures.Add(1) }
-func (o *testObserver) RotationSucceeded()  { o.rotations.Add(1) }
-
 func TestRotatingTransport(t *testing.T) {
 	for _, proto := range []string{"HTTP/1.1", "HTTP/2.0"} {
 		for _, status := range []int{http.StatusNoContent, http.StatusInternalServerError} {
@@ -66,8 +58,7 @@ func testRotation(t *testing.T, proto string, status int) {
 		handshakes.Add(1)
 		return &srv.TLS.Certificates[0], nil
 	}
-	observer := &testObserver{}
-	client.Transport = NewObservedTransport(base, observer)
+	client.Transport = NewRotatingTransport(base)
 	require.Equal(t, defaultIdleConnTimeout, base.IdleConnTimeout)
 
 	poll := func() {
@@ -88,15 +79,12 @@ func testRotation(t *testing.T, proto string, status int) {
 		poll()
 	}
 	require.EqualValues(t, 1, handshakes.Load())
-	require.Zero(t, observer.rotations.Load())
 	for range 4 {
 		time.Sleep(time.Minute)
 		poll()
 	}
 	require.EqualValues(t, 2, handshakes.Load())
 	poll()
-	require.EqualValues(t, 1, observer.rotations.Load())
-	require.Zero(t, observer.failures.Load())
 	time.Sleep(defaultIdleConnTimeout + time.Second)
 	synctest.Wait()
 	require.EqualValues(t, 2, closed.Load())
@@ -119,7 +107,7 @@ func TestConcurrentRotation(t *testing.T) {
 		pools := make(chan *http.Transport, 16)
 		for range cap(pools) {
 			go func() {
-				pool, _ := rt.transport()
+				pool := rt.transport()
 				pools <- pool
 			}()
 		}
@@ -131,4 +119,44 @@ func TestConcurrentRotation(t *testing.T) {
 			require.Same(t, current, pool)
 		}
 	})
+}
+
+func TestTLSObserver(t *testing.T) {
+	for _, proto := range []string{"HTTP/1.1", "HTTP/2.0"} {
+		t.Run(proto, func(t *testing.T) {
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusInternalServerError)
+			}))
+			srv.EnableHTTP2 = proto == "HTTP/2.0"
+			srv.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS12}
+			srv.StartTLS()
+			defer srv.Close()
+			c := srv.Client()
+			base := c.Transport.(*http.Transport)
+			base.DisableKeepAlives = !srv.EnableHTTP2
+			cert := &srv.TLS.Certificates[0]
+			base.TLSClientConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return cert, nil }
+			var leaves [][]byte
+			c.Transport = NewRotatingTransport(base, func(host string, leaf []byte, err error) {
+				require.NoError(t, err)
+				require.Equal(t, srv.Listener.Addr().String(), host)
+				leaves = append(leaves, leaf)
+			})
+			for range 2 {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
+				require.NoError(t, err)
+				resp, err := c.Do(req)
+				require.NoError(t, err)
+				require.NoError(t, resp.Body.Close())
+				require.Equal(t, proto, resp.Proto)
+			}
+			require.Len(t, leaves, 2)
+			require.Equal(t, cert.Certificate[0], leaves[0])
+			if base.DisableKeepAlives {
+				require.Equal(t, cert.Certificate[0], leaves[1])
+			} else {
+				require.Nil(t, leaves[1])
+			}
+		})
+	}
 }

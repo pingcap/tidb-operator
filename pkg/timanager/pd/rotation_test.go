@@ -33,6 +33,7 @@ import (
 	"k8s.io/client-go/tools/record"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 )
 
@@ -80,10 +81,12 @@ func TestCachedPDClientRotation(t *testing.T) {
 	isolated.Data["tls.crt"], isolated.Data["tls.key"] = other, otherKey
 	c := client.NewFakeClient(secret, isolated)
 	events := record.NewFakeRecorder(10)
-	newClient := newUnderlayClientFunc(c, events)
+	newClient := NewUnderlayClientFunc(apicall.WithTLSEvents(c, events))
+	cluster.UID = "a"
 	pd, err := newClient(cluster)
 	require.NoError(t, err)
 	cluster.Namespace = "b"
+	cluster.UID = "b"
 	peer, err := newClient(cluster)
 	require.NoError(t, err)
 	ctx := t.Context()
@@ -102,17 +105,18 @@ func TestCachedPDClientRotation(t *testing.T) {
 	}
 	// Force a new handshake to exercise invalid Secret updates with keep-alive enabled.
 	srv.CloseClientConnections()
-	for _, bad := range [][]byte{nil, []byte("synthetic-invalid-key"), key} {
+	for i, bad := range [][]byte{nil, []byte("synthetic-invalid-key"), key} {
 		update(second, bad)
 		_, err = pd.GetHealth(ctx)
 		require.ErrorContains(t, err, "a/db-cluster-client-secret")
 		require.NotContains(t, err.Error(), "synthetic-invalid-key")
 		select {
 		case event := <-events.Events:
-			require.Contains(t, event, "Warning "+PDConnectionFailed)
+			require.Zero(t, i, "duplicate failure event")
+			require.Contains(t, event, "Warning "+apicall.TLSConnectionFailed)
 			require.NotContains(t, event, "synthetic-invalid-key")
 		default:
-			t.Fatal("missing PD connection failure event")
+			require.NotZero(t, i, "missing PD connection failure event")
 		}
 		_, err = peer.GetHealth(ctx)
 		require.NoError(t, err)
@@ -126,4 +130,6 @@ func TestCachedPDClientRotation(t *testing.T) {
 	_, err = pd.GetHealth(ctx)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, <-seen)
+	require.Len(t, events.Events, 1)
+	require.Contains(t, <-events.Events, "Normal "+apicall.TLSClientCertificateRotated)
 }

@@ -56,13 +56,13 @@ type client struct {
 }
 
 // NewTSOClient returns a new TSOClient
-func NewTSOClient(url string, timeout time.Duration, tlsConfig *tls.Config) TSOClient {
+func NewTSOClient(url string, timeout time.Duration, tlsConfig *tls.Config, observers ...httputil.TLSObserver) TSOClient {
 	return &client{
 		url: url,
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport:     httputil.NewRotatingTransport(&http.Transport{TLSClientConfig: tlsConfig}),
+			Transport:     httputil.NewRotatingTransport(&http.Transport{TLSClientConfig: tlsConfig}, observers...),
 		},
 		tlsConfig: tlsConfig,
 	}

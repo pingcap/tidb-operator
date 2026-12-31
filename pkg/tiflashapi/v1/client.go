@@ -53,7 +53,7 @@ type tiflashClient struct {
 }
 
 // NewTiFlashClient returns a new TiFlashClient.
-func NewTiFlashClient(url string, timeout time.Duration, tlsConfig *tls.Config) TiFlashClient {
+func NewTiFlashClient(url string, timeout time.Duration, tlsConfig *tls.Config, observers ...httputil.TLSObserver) TiFlashClient {
 	return &tiflashClient{
 		url: url,
 		httpClient: &http.Client{
@@ -66,7 +66,7 @@ func NewTiFlashClient(url string, timeout time.Duration, tlsConfig *tls.Config) 
 				DialContext: (&net.Dialer{
 					Timeout: 10 * time.Second,
 				}).DialContext,
-			}),
+			}, observers...),
 		},
 	}
 }

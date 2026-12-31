@@ -89,7 +89,7 @@ func NewUnderlayClientFunc(c client.Client) timanager.NewUnderlayClientFunc[*v1a
 				return nil, fmt.Errorf("cannot get tls config from secret: %w", err)
 			}
 
-			return tsoapi.NewTSOClient(url, tsoRequestTimeout, tlsConfig), nil
+			return tsoapi.NewTSOClient(url, tsoRequestTimeout, tlsConfig, apicall.TLSObserver(c, &cluster, "TSO")), nil
 		}
 
 		return tsoapi.NewTSOClient(url, tsoRequestTimeout, nil), nil

@@ -47,6 +47,7 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/manifests"
 	"github.com/pingcap/tidb-operator/v2/pkg/adoption"
+	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/br/backup"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/br/restore"
@@ -280,7 +281,7 @@ func applyCRDs(ctx context.Context, kubeconfig *rest.Config, allowEmptyOldVersio
 func setup(ctx context.Context, mgr ctrl.Manager) error {
 	// client of manager should be newed by options.NewClient
 	// which actually returns tidb-operator/v2/pkg/client.Client
-	c := mgr.GetClient().(client.Client)
+	c := apicall.WithTLSEvents(mgr.GetClient().(client.Client), mgr.GetEventRecorderFor("tls-client"))
 
 	if err := addIndexer(ctx, mgr); err != nil {
 		return fmt.Errorf("unable to add indexer: %w", err)
@@ -289,7 +290,7 @@ func setup(ctx context.Context, mgr ctrl.Manager) error {
 	logger := mgr.GetLogger()
 
 	logger.Info("setup client manager")
-	pdcm := pdm.NewPDClientManagerWithRecorder(logger, c, mgr.GetEventRecorderFor("pd-client"))
+	pdcm := pdm.NewPDClientManager(logger, c)
 	tsocm := tsom.NewTSOClientManager(mgr.GetLogger(), c)
 	rmcm := rmm.NewResourceManagerClientManager(mgr.GetLogger(), c)
 	fcm := fm.NewTiFlashClientManager(mgr.GetLogger(), c)

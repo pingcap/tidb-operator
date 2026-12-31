@@ -82,7 +82,7 @@ func NewUnderlayClientFunc(c client.Client) timanager.NewUnderlayClientFunc[*v1a
 				return nil, fmt.Errorf("cannot get tls config from secret: %w", err)
 			}
 
-			return tiflashapi.NewTiFlashClient(url, defaultTimeout, tlsConfig), nil
+			return tiflashapi.NewTiFlashClient(url, defaultTimeout, tlsConfig, apicall.TLSObserver(c, &cluster, "TiFlash")), nil
 		}
 
 		return tiflashapi.NewTiFlashClient(url, defaultTimeout, nil), nil

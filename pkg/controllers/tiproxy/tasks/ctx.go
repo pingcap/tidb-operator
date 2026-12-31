@@ -55,7 +55,7 @@ func TaskContextInfoFromTiProxy(state *ReconcileContext, c client.Client) task.T
 			return task.Fail().With("invalid instance: %v", err)
 		}
 		addr := coreutil.InstanceAdvertiseAddress[scope.TiProxy](ck, tiproxy, coreutil.TiProxyAPIPort(tiproxy))
-		state.TiProxyClient = tiproxyapi.NewTiProxyClient(addr, tiproxyRequestTimeout, tlsConfig)
+		state.TiProxyClient = tiproxyapi.NewTiProxyClient(addr, tiproxyRequestTimeout, tlsConfig, apicall.TLSObserver(c, ck, "TiProxy"))
 		healthy, err := state.TiProxyClient.IsHealthy(ctx)
 		if err != nil {
 			return task.Complete().With("%s",

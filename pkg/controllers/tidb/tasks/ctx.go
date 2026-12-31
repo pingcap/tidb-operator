@@ -57,6 +57,7 @@ func TaskContextInfoFromPDAndTiDB(state *ReconcileContext, c client.Client, cm p
 			coreutil.InstanceAdvertiseURL[scope.TiDB](ck, tidb, coreutil.TiDBStatusPort(tidb)),
 			tidbRequestTimeout,
 			tlsConfig,
+			apicall.TLSObserver(c, ck, "TiDB"),
 		)
 		health, err := state.TiDBClient.GetHealth(ctx)
 		if err != nil {

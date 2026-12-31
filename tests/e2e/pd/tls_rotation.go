@@ -19,6 +19,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -39,7 +40,6 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
-	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/data"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/framework"
 	"github.com/pingcap/tidb-operator/v2/tests/e2e/label"
@@ -65,7 +65,8 @@ var _ = ginkgo.Describe("PD client TLS rotation", label.PD, label.FeatureTLS, la
 		f.Must(cert.InstallTiDBIssuer(ctx, f.Client, ns, cluster))
 		f.Must(cert.InstallTiDBComponentsCertificates(ctx, f.Client, ns, cluster, "pdg", "kvg", "dbg", "fg", "cg", "pg"))
 		next := waitForIdentity(ctx, f, cluster+"-cluster-client-secret")
-		first, expires := shortLivedIdentity(f, waitForIdentity(ctx, f, cluster+"-ca-secret"))
+		issuer := waitForIdentity(ctx, f, cluster+"-ca-secret")
+		first, expires := issueIdentity(f, issuer, 4*time.Minute)
 		// Only the test writes this Secret. The CA stays in the original cert-manager Secret.
 		secret := &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: secretName},
@@ -86,50 +87,63 @@ var _ = ginkgo.Describe("PD client TLS rotation", label.PD, label.FeatureTLS, la
 		f.Must(f.Client.Update(ctx, secret))
 		gomega.Expect(time.Now()).To(gomega.BeTemporally("<", expires))
 
-		ginkgo.By("Watching PD connection events through two natural pool rotations after expiry")
-		f.Must(watchPDRotation(ctx, f, events.ResourceVersion, expires))
+		ginkgo.By("Watching for connection failures and a fresh client identity after expiry")
+		f.Must(watchPDRotation(ctx, f, events.ResourceVersion, expires, func() string {
+			secret.Data, _ = issueIdentity(f, issuer, time.Hour)
+			f.Must(f.Client.Update(ctx, secret))
+			block, _ := pem.Decode(secret.Data[corev1.TLSCertKey])
+			return fmt.Sprintf("%x", sha256.Sum256(block.Bytes))
+		}))
 		gomega.Expect(time.Now()).To(gomega.BeTemporally(">", expires))
 		f.WaitForPDGroupReady(ctx, pdg)
 		gomega.Expect(runningContainers(ctx, f, pdg)).To(gomega.Equal(before), "PD and the operator must not restart")
 	})
 })
 
-func watchPDRotation(ctx context.Context, f *framework.Framework, rv string, expires time.Time) error {
+func watchPDRotation(ctx context.Context, f *framework.Framework, rv string, expires time.Time, renew func() string) error {
 	ctx, cancel := context.WithTimeout(ctx, waiter.LongTaskTimeout)
 	defer cancel()
 	lw := &cache.ListWatch{WatchFunc: func(opts metav1.ListOptions) (watch.Interface, error) {
 		return f.Client.Watch(ctx, &corev1.EventList{}, client.InNamespace(f.Namespace.Name),
 			client.MatchingFields{"involvedObject.uid": string(f.Cluster.UID)}, &client.ListOptions{Raw: &opts})
 	}}
-	// A pool reporting success just after expiry might have been opened before
-	// expiry. A subsequent rotation requires another handshake with a valid pair.
-	last := expires
-	rotations := 0
-	_, err := watchtools.Until(ctx, rv, lw, func(event watch.Event) (bool, error) {
-		if event.Type != watch.Added && event.Type != watch.Modified {
-			return false, nil
-		}
-		ev, ok := event.Object.(*corev1.Event)
-		if !ok || ev.InvolvedObject.UID != f.Cluster.UID {
-			return false, nil
-		}
-		switch ev.Reason {
-		case pdm.PDConnectionFailed:
-			return false, fmt.Errorf("operator failed to connect to PD during rotation: %s", ev.Message)
-		case pdm.PDTransportRotated:
-			// client-go coalesces repeated Events and advances LastTimestamp.
-			if ev.LastTimestamp.Time.After(last) {
-				last = ev.LastTimestamp.Time
-				rotations++
-				ginkgo.By(fmt.Sprintf("Received a PD HTTPS response on a new pool at %s", last))
+	w, err := watchtools.NewRetryWatcher(rv, lw)
+	if err != nil {
+		return err
+	}
+	defer w.Stop()
+	// A response on a previously established connection cannot prove a new
+	// handshake. Publish a distinct identity only after the original expires.
+	timer := time.NewTimer(time.Until(expires) + time.Second)
+	defer timer.Stop()
+	var expected string
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for PD to use the post-expiry certificate: %w", ctx.Err())
+		case <-timer.C:
+			expected = renew()
+		case event, ok := <-w.ResultChan():
+			if !ok || event.Type == watch.Error {
+				return fmt.Errorf("cluster event watch stopped: %v", event.Object)
+			}
+			if event.Type != watch.Added && event.Type != watch.Modified {
+				continue
+			}
+			ev, ok := event.Object.(*corev1.Event)
+			if !ok || ev.InvolvedObject.UID != f.Cluster.UID {
+				continue
+			}
+			switch ev.Reason {
+			case apicall.TLSConnectionFailed:
+				return fmt.Errorf("operator connection failed during rotation: %s", ev.Message)
+			case apicall.TLSClientCertificateRotated:
+				if expected != "" && ev.Annotations[apicall.TLSCertificateAnnotation] == expected {
+					return nil
+				}
 			}
 		}
-		return rotations == 2, nil
-	})
-	if err != nil {
-		return fmt.Errorf("watch PD transport (certificate expires at %s, %d subsequent rotations): %w", expires, rotations, err)
 	}
-	return nil
 }
 
 func runningContainers(ctx context.Context, f *framework.Framework, pdg *v1alpha1.PDGroup) map[string]string {
@@ -168,9 +182,9 @@ func waitForIdentity(ctx context.Context, f *framework.Framework, name string) m
 	}
 }
 
-// Sign only the initial leaf locally: cert-manager's minimum certificate
+// Sign test leaves locally as cert-manager's minimum certificate
 // duration is longer than the test. The issuer belongs to this test namespace.
-func shortLivedIdentity(f *framework.Framework, issuer map[string][]byte) (map[string][]byte, time.Time) {
+func issueIdentity(f *framework.Framework, issuer map[string][]byte, lifetime time.Duration) (map[string][]byte, time.Time) {
 	ca, err := tls.X509KeyPair(issuer[corev1.TLSCertKey], issuer[corev1.TLSPrivateKeyKey])
 	f.Must(err)
 	parent, err := x509.ParseCertificate(ca.Certificate[0])
@@ -182,7 +196,7 @@ func shortLivedIdentity(f *framework.Framework, issuer map[string][]byte) (map[s
 		SerialNumber: big.NewInt(now.UnixNano()),
 		Subject:      pkix.Name{CommonName: "TiDB"},
 		NotBefore:    now.Add(-time.Minute),
-		NotAfter:     now.Add(4 * time.Minute),
+		NotAfter:     now.Add(lifetime),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	}

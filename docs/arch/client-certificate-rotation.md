@@ -26,12 +26,16 @@ The first request after expiry uses a fresh pool and performs a new TLS
 handshake. Requests already using the old pool can finish. Idle connections
 close after 90 seconds by default. No background task opens connections.
 
-For PD HTTPS clients, the Operator reports Events on the Cluster. After
-the first response, transport failures produce a `PDConnectionFailed` Warning.
-The first HTTP response on each replacement pool produces a
-`PDTransportRotated` Normal Event regardless of the HTTP status code.
-This confirms TLS connectivity. Kubernetes can combine repeated Events
-or drop them under load. Check the last occurrence time and count.
+The Operator reports Cluster Events for HTTPS requests to PD, TiKV, TiFlash,
+TiDB, TiCDC, TiProxy, TSO, Resource Manager, DM-Master and DM-Worker.
+It tracks each Cluster UID, component and endpoint across reconciles.
+The initial connection, repeated polling and pool changes using the same
+certificate are silent. After a response, the first transport failure raises
+a `TLSConnectionFailed` Warning. Another response re-arms failure reporting.
+A response with a changed client leaf raises a `TLSClientCertificateRotated`
+Normal Event with its SHA-256 fingerprint. Any HTTP status confirms connectivity.
+The history is bounded and resets on Operator restart. Kubernetes may aggregate
+or drop Events under load.
 
 This rotation does not cover PD etcd connections. Established connections
 retain their negotiated identity until closed by the client, peer or network.

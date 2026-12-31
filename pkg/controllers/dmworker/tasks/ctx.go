@@ -53,7 +53,7 @@ func TaskContextHealthFromDMWorker(state *ReconcileContext, c client.Client) tas
 				Timeout:       healthCheckTimeout,
 				Transport: httputil.NewRotatingTransport(&http.Transport{
 					TLSClientConfig: tlsConfig,
-				}),
+				}, apicall.TLSObserver(c, cluster, "DM-Worker")),
 			}
 			scheme = "https"
 		} else {
