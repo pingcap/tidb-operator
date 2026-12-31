@@ -13,6 +13,10 @@ spec:
       labels:
         app.kubernetes.io/name: hyperv-ptp
     spec:
+    {{- if .Values.imagePullSecrets }}
+      imagePullSecrets:
+{{ toYaml .Values.imagePullSecrets | indent 6 }}
+    {{- end }}
       automountServiceAccountToken: false
       nodeSelector:
         kubernetes.io/os: linux
