@@ -97,7 +97,8 @@ func NewUnderlayClientFunc(c client.Client) timanager.NewUnderlayClientFunc[*v1a
 
 		svcName := coreutil.HeadlessServiceName[scope.ResourceManagerGroup](rmg)
 		url := fmt.Sprintf("%s://%s.%s.svc:%d", scheme, svcName, rmg.Namespace, coreutil.ResourceManagerGroupClientPort(rmg))
-		return resourcemanagerapi.NewClient(url, resourceManagerRequestTimeout, tlsConfig), nil
+		return resourcemanagerapi.NewClient(url, resourceManagerRequestTimeout, tlsConfig,
+			apicall.TLSObserver(c, &cluster, "ResourceManager")), nil
 	}
 }
 

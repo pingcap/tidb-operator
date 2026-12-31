@@ -49,13 +49,13 @@ type client struct {
 }
 
 // NewClient returns a new Resource Manager API client.
-func NewClient(url string, timeout time.Duration, tlsConfig *tls.Config) Client {
+func NewClient(url string, timeout time.Duration, tlsConfig *tls.Config, observers ...httputil.TLSObserver) Client {
 	return &client{
 		url: url,
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport:     &http.Transport{TLSClientConfig: tlsConfig},
+			Transport:     httputil.NewRotatingTransport(&http.Transport{TLSClientConfig: tlsConfig}, observers...),
 		},
 		tlsConfig: tlsConfig,
 	}

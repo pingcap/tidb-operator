@@ -57,7 +57,7 @@ type tidbClient struct {
 }
 
 // NewTiDBClient returns a new TiDBClient.
-func NewTiDBClient(url string, timeout time.Duration, tlsConfig *tls.Config) TiDBClient {
+func NewTiDBClient(url string, timeout time.Duration, tlsConfig *tls.Config, observers ...httputil.TLSObserver) TiDBClient {
 	var disableKeepalive bool
 	if tlsConfig != nil {
 		disableKeepalive = true
@@ -67,7 +67,7 @@ func NewTiDBClient(url string, timeout time.Duration, tlsConfig *tls.Config) TiD
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport: &http.Transport{
+			Transport: httputil.NewRotatingTransport(&http.Transport{
 				TLSClientConfig:       tlsConfig,
 				DisableKeepAlives:     disableKeepalive,
 				ResponseHeaderTimeout: 10 * time.Second,
@@ -75,7 +75,7 @@ func NewTiDBClient(url string, timeout time.Duration, tlsConfig *tls.Config) TiD
 				DialContext: (&net.Dialer{
 					Timeout: 10 * time.Second,
 				}).DialContext,
-			},
+			}, observers...),
 		},
 	}
 }

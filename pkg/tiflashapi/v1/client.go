@@ -53,20 +53,20 @@ type tiflashClient struct {
 }
 
 // NewTiFlashClient returns a new TiFlashClient.
-func NewTiFlashClient(url string, timeout time.Duration, tlsConfig *tls.Config) TiFlashClient {
+func NewTiFlashClient(url string, timeout time.Duration, tlsConfig *tls.Config, observers ...httputil.TLSObserver) TiFlashClient {
 	return &tiflashClient{
 		url: url,
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport: &http.Transport{
+			Transport: httputil.NewRotatingTransport(&http.Transport{
 				TLSClientConfig:       tlsConfig,
 				ResponseHeaderTimeout: 10 * time.Second,
 				TLSHandshakeTimeout:   10 * time.Second,
 				DialContext: (&net.Dialer{
 					Timeout: 10 * time.Second,
 				}).DialContext,
-			},
+			}, observers...),
 		},
 	}
 }

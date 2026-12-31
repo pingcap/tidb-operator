@@ -192,13 +192,13 @@ type pdClient struct {
 }
 
 // NewPDClient returns a new PDClient
-func NewPDClient(address string, timeout time.Duration, tlsConfig *tls.Config) PDClient {
+func NewPDClient(address string, timeout time.Duration, tlsConfig *tls.Config, observers ...httputil.TLSObserver) PDClient {
 	return &pdClient{
 		url: address,
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport:     &http.Transport{TLSClientConfig: tlsConfig},
+			Transport:     httputil.NewRotatingTransport(&http.Transport{TLSClientConfig: tlsConfig}, observers...),
 		},
 		tlsConfig:     tlsConfig,
 		pdEtcdClients: make(map[string]PDEtcdClient),

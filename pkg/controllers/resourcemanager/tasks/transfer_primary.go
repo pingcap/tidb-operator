@@ -103,7 +103,8 @@ func transferPrimaryIfNeeded(
 
 	logger.Info("try to transfer resource manager primary", "from", rm.Name, "to", transferee.Name)
 
-	rmClient := newRMClient(ensureAddrScheme(primaryAddr, coreutil.IsTLSClusterEnabled(cluster)), defaultAPITimeout, tlsConfig)
+	rmClient := newRMClient(ensureAddrScheme(primaryAddr, coreutil.IsTLSClusterEnabled(cluster)), defaultAPITimeout, tlsConfig,
+		apicall.TLSObserver(c, cluster, "ResourceManager"))
 	if err := rmClient.TransferPrimary(ctx, transferee.Name); err != nil {
 		return false, err
 	}

@@ -500,5 +500,5 @@ func newTiProxyAPIClient(ctx context.Context, state State, c client.Client) (tip
 		return nil, err
 	}
 	addr := coreutil.InstanceAdvertiseAddress[scope.TiProxy](ck, tiproxy, coreutil.TiProxyAPIPort(tiproxy))
-	return tiproxyapi.NewTiProxyClient(addr, tiproxyRequestTimeout, tlsConfig), nil
+	return tiproxyapi.NewTiProxyClient(addr, tiproxyRequestTimeout, tlsConfig, apicall.TLSObserver(c, ck, "TiProxy")), nil
 }

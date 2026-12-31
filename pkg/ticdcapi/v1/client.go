@@ -80,6 +80,7 @@ type Options struct {
 	Timeout           time.Duration
 	TLS               *tls.Config
 	DisableKeepAlives bool
+	observers         []httputil.TLSObserver
 	url               string
 }
 
@@ -103,9 +104,10 @@ func WithTimeout(timeout time.Duration) Option {
 	}
 }
 
-func WithTLS(cfg *tls.Config) Option {
+func WithTLS(cfg *tls.Config, observers ...httputil.TLSObserver) Option {
 	return func(opt *Options) {
 		opt.TLS = cfg
+		opt.observers = observers
 	}
 }
 
@@ -127,7 +129,7 @@ func NewTiCDCClient(addr string, opts ...Option) TiCDCClient {
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       options.Timeout,
-			Transport: &http.Transport{
+			Transport: httputil.NewRotatingTransport(&http.Transport{
 				TLSClientConfig:       options.TLS,
 				DisableKeepAlives:     options.DisableKeepAlives,
 				ResponseHeaderTimeout: 10 * time.Second,
@@ -135,7 +137,7 @@ func NewTiCDCClient(addr string, opts ...Option) TiCDCClient {
 				DialContext: (&net.Dialer{
 					Timeout: 10 * time.Second,
 				}).DialContext,
-			},
+			}, options.observers...),
 		},
 	}
 

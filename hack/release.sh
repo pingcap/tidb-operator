@@ -66,9 +66,11 @@ metadata:
   name: tidb-admin
 EOF
 
+# The upgrade suite reuses this Deployment with older binaries that reject new flags.
 ${HELM} template tidb-operator ${OUTPUT}/tidb-operator-${RELEASE_VERSION}.tgz \
     --kube-version ${V_KUBE_VERSION} \
     --set "operator.extraArgs={--watch-delay-duration=2s,--allow-empty-old-version}" \
+    --set "operator.env[0].name=TLS_TRANSPORT_MAX_LIFETIME,operator.env[0].value=2m" \
     -n ${V_DEPLOY_NAMESPACE} \
     >> $E2E_OPERATOR
 

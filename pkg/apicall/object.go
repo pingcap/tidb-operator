@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
@@ -28,6 +29,8 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
+
+var errClientCertificate = errors.New("cannot load TLS client certificate")
 
 func GetClientTLSConfigByGroup[
 	S scope.Object[F, T],
@@ -57,7 +60,8 @@ func GetClientTLSConfig(ctx context.Context, c client.Client, cluster *v1alpha1.
 			return nil, fmt.Errorf("failed to append ca certs")
 		}
 	}
-	certKeyPair, err := getCertKeyPair(ctx, c, cluster.GetNamespace(), certKeyPairName)
+	namespace := cluster.GetNamespace()
+	_, err := getCertKeyPair(ctx, c, namespace, certKeyPairName)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +71,15 @@ func GetClientTLSConfig(ctx context.Context, c client.Client, cluster *v1alpha1.
 		ClientCAs: rootCAs,
 		// nolint: gosec // user specified
 		InsecureSkipVerify: skipVerify,
-		Certificates:       []tls.Certificate{*certKeyPair},
+		// Cached clients can outlive the registration context and the identity.
+		// Read both keys from one Secret snapshot for each new handshake.
+		GetClientCertificate: func(req *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			pair, err := getCertKeyPair(req.Context(), c, namespace, certKeyPairName)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", errClientCertificate, err)
+			}
+			return pair, nil
+		},
 	}, nil
 }
 
@@ -93,11 +105,11 @@ func getCertKeyPair(ctx context.Context, c client.Client, ns, name string) (*tls
 	cert, certExists := secret.Data[corev1.TLSCertKey]
 	key, keyExists := secret.Data[corev1.TLSPrivateKeyKey]
 	if !certExists || !keyExists {
-		return nil, fmt.Errorf("cert or key does not exist in the secret %s/%s", secret.Namespace, secret.Name)
+		return nil, fmt.Errorf("missing tls.crt or tls.key in secret %s/%s", secret.Namespace, secret.Name)
 	}
 	certKeyPair, err := tls.X509KeyPair(cert, key)
 	if err != nil {
-		return nil, fmt.Errorf("unable to load certificates from the secret %s/%s: %w", secret.Namespace, secret.Name, err)
+		return nil, fmt.Errorf("invalid tls.crt or tls.key in secret %s/%s: %w", ns, name, err)
 	}
 	return &certKeyPair, nil
 }

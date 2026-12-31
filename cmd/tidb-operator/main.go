@@ -47,6 +47,7 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/manifests"
 	"github.com/pingcap/tidb-operator/v2/pkg/adoption"
+	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/br/backup"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/br/restore"
@@ -91,6 +92,7 @@ import (
 	fm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tiflash"
 	tikvm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tikv"
 	tsom "github.com/pingcap/tidb-operator/v2/pkg/timanager/tso"
+	httputil "github.com/pingcap/tidb-operator/v2/pkg/utils/http"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/informertest"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/kubefeat"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
@@ -115,6 +117,15 @@ func main() {
 	var allowEmptyOldVersion bool
 	var skipCRDsManagement bool
 
+	const lifetimeFlag = "tls-transport-max-lifetime"
+	flag.DurationVar(&httputil.MaxTransportLifetime, lifetimeFlag, httputil.MaxTransportLifetime,
+		"Maximum lifetime of an HTTP connection pool with TLS and keep-alive.")
+	if value := os.Getenv("TLS_TRANSPORT_MAX_LIFETIME"); value != "" {
+		if err := flag.Set(lifetimeFlag, value); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	}
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metric endpoint binds to.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
 	flag.StringVar(&brConf.backupManagerImage, "backup-manager-image", "", "The image of backup-manager.")
@@ -153,6 +164,10 @@ func main() {
 	}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
+	if httputil.MaxTransportLifetime <= 0 {
+		fmt.Fprintln(os.Stderr, "--tls-transport-max-lifetime must be positive")
+		os.Exit(2)
+	}
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
@@ -266,7 +281,7 @@ func applyCRDs(ctx context.Context, kubeconfig *rest.Config, allowEmptyOldVersio
 func setup(ctx context.Context, mgr ctrl.Manager) error {
 	// client of manager should be newed by options.NewClient
 	// which actually returns tidb-operator/v2/pkg/client.Client
-	c := mgr.GetClient().(client.Client)
+	c := apicall.WithTLSEvents(mgr.GetClient().(client.Client), mgr.GetEventRecorderFor("tls-client"))
 
 	if err := addIndexer(ctx, mgr); err != nil {
 		return fmt.Errorf("unable to add indexer: %w", err)
@@ -275,7 +290,7 @@ func setup(ctx context.Context, mgr ctrl.Manager) error {
 	logger := mgr.GetLogger()
 
 	logger.Info("setup client manager")
-	pdcm := pdm.NewPDClientManager(mgr.GetLogger(), c)
+	pdcm := pdm.NewPDClientManager(logger, c)
 	tsocm := tsom.NewTSOClientManager(mgr.GetLogger(), c)
 	rmcm := rmm.NewResourceManagerClientManager(mgr.GetLogger(), c)
 	fcm := fm.NewTiFlashClientManager(mgr.GetLogger(), c)

@@ -89,7 +89,7 @@ func NewUnderlayClientFunc(c client.Client) timanager.NewUnderlayClientFunc[*v1a
 				return nil, fmt.Errorf("cannot get tls config from secret: %w", err)
 			}
 
-			return tikvapi.NewTiKVClient(url, defaultTimeout, tlsConfig, true), nil
+			return tikvapi.NewTiKVClient(url, defaultTimeout, tlsConfig, true, apicall.TLSObserver(c, &cluster, "TiKV")), nil
 		}
 
 		return tikvapi.NewTiKVClient(url, defaultTimeout, nil, false), nil

@@ -65,7 +65,7 @@ type tiproxyClient struct {
 }
 
 // NewTiProxyClient returns a new TiProxyClient.
-func NewTiProxyClient(addr string, timeout time.Duration, tlsConfig *tls.Config) TiProxyClient {
+func NewTiProxyClient(addr string, timeout time.Duration, tlsConfig *tls.Config, observers ...httputil.TLSObserver) TiProxyClient {
 	var disableKeepalive bool
 	if tlsConfig != nil {
 		disableKeepalive = true
@@ -79,7 +79,7 @@ func NewTiProxyClient(addr string, timeout time.Duration, tlsConfig *tls.Config)
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport: &http.Transport{
+			Transport: httputil.NewRotatingTransport(&http.Transport{
 				TLSClientConfig:       tlsConfig,
 				DisableKeepAlives:     disableKeepalive,
 				ResponseHeaderTimeout: 10 * time.Second,
@@ -87,7 +87,7 @@ func NewTiProxyClient(addr string, timeout time.Duration, tlsConfig *tls.Config)
 				DialContext: (&net.Dialer{
 					Timeout: 10 * time.Second,
 				}).DialContext,
-			},
+			}, observers...),
 		},
 	}
 }

@@ -32,7 +32,7 @@ rules:
     verbs: ["get", "list", "watch", "create", "delete", "update", "patch"]
   - apiGroups: [""]
     resources: ["events"]
-    verbs: ["create"]
+    verbs: ["create", "patch"]
   - apiGroups: [""]
     resources: ["nodes", "persistentvolumes", "secrets"]
     verbs: ["get", "list", "watch"]
