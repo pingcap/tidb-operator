@@ -16,7 +16,11 @@ package apicall
 
 import (
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
+	"errors"
+	"net"
+	"strings"
 	"sync"
 
 	corev1 "k8s.io/api/core/v1"
@@ -31,9 +35,9 @@ import (
 )
 
 const (
-	TLSConnectionFailed         = "TLSConnectionFailed"
-	TLSCertificateAnnotation    = "pingcap.com/tls-client-certificate-sha256"
-	TLSClientCertificateRotated = "TLSClientCertificateRotated"
+	TLSFailed                = "TLSFailed"
+	TLSCertificateAnnotation = "pingcap.com/tls-client-certificate-sha256"
+	TLSRotated               = "TLSRotated"
 )
 
 type tlsEventClient struct {
@@ -68,6 +72,9 @@ func TLSObserver(c client.Client, cluster *v1alpha1.Cluster, component string) h
 	}
 	ref := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: cluster.Name, Namespace: cluster.Namespace, UID: cluster.UID}}
 	return func(host string, leaf []byte, err error) {
+		if err != nil && !isTLSFailure(err) {
+			return
+		}
 		key := endpointKey{uid: ref.UID, component: component, host: host}
 		events.mu.Lock()
 		defer events.mu.Unlock()
@@ -80,8 +87,8 @@ func TLSObserver(c client.Client, cluster *v1alpha1.Cluster, component string) h
 				return
 			}
 			state.failed = true
-			events.recorder.Eventf(ref, corev1.EventTypeWarning, TLSConnectionFailed,
-				"%s HTTPS request to %s failed: %v", component, host, err)
+			events.recorder.Eventf(ref, corev1.EventTypeWarning, TLSFailed,
+				"%s TLS failure connecting to %s: %v", component, host, err)
 		} else {
 			state.connected = true
 			state.failed = false
@@ -90,7 +97,7 @@ func TLSObserver(c client.Client, cluster *v1alpha1.Cluster, component string) h
 				if state.fingerprint != [sha256.Size]byte{} && state.fingerprint != fingerprint {
 					digest := hex.EncodeToString(fingerprint[:])
 					events.recorder.AnnotatedEventf(ref, map[string]string{TLSCertificateAnnotation: digest},
-						corev1.EventTypeNormal, TLSClientCertificateRotated,
+						corev1.EventTypeNormal, TLSRotated,
 						"%s HTTPS response from %s with renewed client certificate (SHA-256 %s)", component, host, digest)
 				}
 				state.fingerprint = fingerprint
@@ -98,4 +105,23 @@ func TLSObserver(c client.Client, cluster *v1alpha1.Cluster, component string) h
 		}
 		events.endpoints.Add(key, state)
 	}
+}
+
+// isTLSFailure excludes dial errors, EOF and resets during ordinary pod restarts.
+func isTLSFailure(err error) bool {
+	if errors.Is(err, errClientCertificate) {
+		return true
+	}
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return true
+	}
+	if _, ok := errors.AsType[tls.RecordHeaderError](err); ok {
+		return true
+	}
+	// crypto/tls wraps its unexported TCP alerts in net.OpError. Other
+	// handshake errors, such as protocol negotiation failures, are plain errors.
+	if op, ok := errors.AsType[*net.OpError](err); ok {
+		return op.Op == "remote error" || op.Op == "local error"
+	}
+	return strings.HasPrefix(err.Error(), "tls: ")
 }

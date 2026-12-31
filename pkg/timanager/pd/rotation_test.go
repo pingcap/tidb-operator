@@ -35,6 +35,7 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	httputil "github.com/pingcap/tidb-operator/v2/pkg/utils/http"
 )
 
 func clientIdentity(t *testing.T, serial int64, roots *x509.CertPool) (certificate, privateKey []byte) {
@@ -109,11 +110,18 @@ func TestCachedPDClientRotation(t *testing.T) {
 		update(second, bad)
 		_, err = pd.GetHealth(ctx)
 		require.ErrorContains(t, err, "a/db-cluster-client-secret")
+		require.ErrorContains(t, err, "tls.crt")
+		require.ErrorContains(t, err, "tls.key")
+		if bad != nil {
+			_, cause := tls.X509KeyPair(second, bad)
+			require.Error(t, cause)
+			require.ErrorContains(t, err, cause.Error())
+		}
 		require.NotContains(t, err.Error(), "synthetic-invalid-key")
 		select {
 		case event := <-events.Events:
 			require.Zero(t, i, "duplicate failure event")
-			require.Contains(t, event, "Warning "+apicall.TLSConnectionFailed)
+			require.Contains(t, event, "Warning "+apicall.TLSFailed)
 			require.NotContains(t, event, "synthetic-invalid-key")
 		default:
 			require.NotZero(t, i, "missing PD connection failure event")
@@ -131,5 +139,67 @@ func TestCachedPDClientRotation(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2, <-seen)
 	require.Len(t, events.Events, 1)
-	require.Contains(t, <-events.Events, "Normal "+apicall.TLSClientCertificateRotated)
+	require.Contains(t, <-events.Events, "Normal "+apicall.TLSRotated)
+}
+
+func TestCachedPDClientAutomaticRotation(t *testing.T) {
+	old := httputil.MaxTransportLifetime
+	httputil.MaxTransportLifetime = 250 * time.Millisecond
+	t.Cleanup(func() { httputil.MaxTransportLifetime = old })
+
+	roots := x509.NewCertPool()
+	first, key := clientIdentity(t, 1, roots)
+	next, nextKey := clientIdentity(t, 2, roots)
+	var serial atomic.Int64
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serial.Store(r.TLS.PeerCertificates[0].SerialNumber.Int64())
+		_, _ = w.Write([]byte("[]"))
+	}))
+	srv.TLS = &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots, MinVersion: tls.VersionTLS12}
+	srv.StartTLS()
+	defer srv.Close()
+	cluster := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "a", UID: "a"}}
+	cluster.Spec.TLSCluster = &v1alpha1.TLSCluster{Enabled: true}
+	cluster.Status.PD = srv.URL
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "db-cluster-client-secret", Namespace: "a"},
+		Data: map[string][]byte{
+			"ca.crt":  pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}),
+			"tls.crt": first, "tls.key": key,
+		},
+	}
+	c := client.NewFakeClient(secret)
+	events := record.NewFakeRecorder(10)
+	pd, err := NewUnderlayClientFunc(apicall.WithTLSEvents(c, events))(cluster)
+	require.NoError(t, err)
+	ctx := t.Context()
+	_, err = pd.GetHealth(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, serial.Load())
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(secret), secret))
+	secret.Data["tls.crt"], secret.Data["tls.key"] = next, nextKey
+	require.NoError(t, c.Update(ctx, secret))
+
+	// Poll faster than the idle timeout. Only pool expiry should replace
+	// the live connection while the cached PD client keeps serving requests.
+	deadline := time.Now().Add(5 * time.Second)
+	for serial.Load() == 1 {
+		require.True(t, time.Now().Before(deadline), "PD kept using the original identity")
+		time.Sleep(20 * time.Millisecond)
+		_, err = pd.GetHealth(ctx)
+		require.NoError(t, err)
+	}
+	require.EqualValues(t, 2, serial.Load())
+	require.Len(t, events.Events, 1)
+	require.Contains(t, <-events.Events, "Normal "+apicall.TLSRotated)
+
+	// A peer rejecting the renewed identity must still produce a TLS Warning.
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(secret), secret))
+	secret.Data["tls.crt"], secret.Data["tls.key"] = clientIdentity(t, 3, x509.NewCertPool())
+	require.NoError(t, c.Update(ctx, secret))
+	time.Sleep(httputil.MaxTransportLifetime)
+	_, err = pd.GetHealth(ctx)
+	require.Error(t, err)
+	require.Len(t, events.Events, 1)
+	require.Contains(t, <-events.Events, "Warning "+apicall.TLSFailed)
 }

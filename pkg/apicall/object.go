@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
@@ -28,6 +29,8 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 )
+
+var errClientCertificate = errors.New("cannot load TLS client certificate")
 
 func GetClientTLSConfigByGroup[
 	S scope.Object[F, T],
@@ -71,7 +74,11 @@ func GetClientTLSConfig(ctx context.Context, c client.Client, cluster *v1alpha1.
 		// Cached clients can outlive the registration context and the identity.
 		// Read both keys from one Secret snapshot for each new handshake.
 		GetClientCertificate: func(req *tls.CertificateRequestInfo) (*tls.Certificate, error) {
-			return getCertKeyPair(req.Context(), c, namespace, certKeyPairName)
+			pair, err := getCertKeyPair(req.Context(), c, namespace, certKeyPairName)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", errClientCertificate, err)
+			}
+			return pair, nil
 		},
 	}, nil
 }
@@ -98,11 +105,11 @@ func getCertKeyPair(ctx context.Context, c client.Client, ns, name string) (*tls
 	cert, certExists := secret.Data[corev1.TLSCertKey]
 	key, keyExists := secret.Data[corev1.TLSPrivateKeyKey]
 	if !certExists || !keyExists {
-		return nil, fmt.Errorf("cert or key does not exist in the secret %s/%s", secret.Namespace, secret.Name)
+		return nil, fmt.Errorf("missing tls.crt or tls.key in secret %s/%s", secret.Namespace, secret.Name)
 	}
 	certKeyPair, err := tls.X509KeyPair(cert, key)
 	if err != nil {
-		return nil, fmt.Errorf("invalid client certificate or private key in secret %s/%s", ns, name)
+		return nil, fmt.Errorf("invalid tls.crt or tls.key in secret %s/%s: %w", ns, name, err)
 	}
 	return &certKeyPair, nil
 }

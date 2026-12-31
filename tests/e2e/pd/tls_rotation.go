@@ -135,9 +135,9 @@ func watchPDRotation(ctx context.Context, f *framework.Framework, rv string, exp
 				continue
 			}
 			switch ev.Reason {
-			case apicall.TLSConnectionFailed:
+			case apicall.TLSFailed:
 				return fmt.Errorf("operator connection failed during rotation: %s", ev.Message)
-			case apicall.TLSClientCertificateRotated:
+			case apicall.TLSRotated:
 				if expected != "" && ev.Annotations[apicall.TLSCertificateAnnotation] == expected {
 					return nil
 				}

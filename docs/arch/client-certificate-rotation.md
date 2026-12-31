@@ -14,9 +14,9 @@ that requests a client certificate reads both keys from the same Secret
 snapshot. This includes cached PD HTTP clients and new PD etcd connections.
 Reload takes effect at the next such handshake after the Kubernetes client
 sees the update. There is no separate polling interval. An incomplete or
-mismatched pair fails that handshake. Check the Secret name and key names in
-the client error, correct the Secret and retry. No restart or cluster
-registration is required.
+mismatched pair fails that handshake. Inspect `tls.crt` and `tls.key` in the
+Secret named in the client error. Correct the Secret and retry. No restart
+or cluster registration is required.
 
 By default, HTTP clients with TLS and keep-alive use a pool for 27 to 30
 minutes. Set `--tls-transport-max-lifetime` to a positive duration to adjust
@@ -30,9 +30,11 @@ The Operator reports Cluster Events for HTTPS requests to PD, TiKV, TiFlash,
 TiDB, TiCDC, TiProxy, TSO, Resource Manager, DM-Master and DM-Worker.
 It tracks each Cluster UID, component and endpoint across reconciles.
 The initial connection, repeated polling and pool changes using the same
-certificate are silent. After a response, the first transport failure raises
-a `TLSConnectionFailed` Warning. Another response re-arms failure reporting.
-A response with a changed client leaf raises a `TLSClientCertificateRotated`
+certificate are silent. After a response, the first client identity load error,
+certificate verification failure or TLS protocol error raises a `TLSFailed`
+Warning. Another response re-arms failure reporting. TCP dial errors, EOF and
+connection resets during pod restarts are ignored.
+A response with a changed client leaf raises a `TLSRotated`
 Normal Event with its SHA-256 fingerprint. Any HTTP status confirms connectivity.
 The history is bounded and resets on Operator restart. Kubernetes may aggregate
 or drop Events under load.
