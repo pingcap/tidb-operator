@@ -553,10 +553,8 @@ var _ = Describe("TiDB Cluster", func() {
 			Expect(k8sClient.Create(ctx, cdcg)).To(Succeed())
 
 			By("Waiting for the cluster to be ready")
-			var tcGet *v1alpha1.Cluster
 			Eventually(func(g Gomega) {
-				var ready bool
-				tcGet, ready = utiltidb.IsClusterReady(k8sClient, tc.Name, tc.Namespace)
+				_, ready := utiltidb.IsClusterReady(k8sClient, tc.Name, tc.Namespace)
 				g.Expect(ready).To(BeTrue())
 
 				g.Expect(utiltidb.AreAllInstancesReady(k8sClient, pdg,
@@ -565,9 +563,13 @@ var _ = Describe("TiDB Cluster", func() {
 			}).WithTimeout(createClusterTimeout).WithPolling(createClusterPolling).Should(Succeed())
 
 			By("Checking suspend condition is False")
-			checkSuspendCondtion(Default, metav1.ConditionFalse)
+			Eventually(func(g Gomega) {
+				checkSuspendCondtion(g, metav1.ConditionFalse)
+			}).WithTimeout(time.Minute).WithPolling(suspendResumePolling).Should(Succeed())
 
 			By("Suspending the TiDB cluster")
+			tcGet := &v1alpha1.Cluster{}
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(tc), tcGet)).To(Succeed())
 			tcGet.Spec.SuspendAction = &v1alpha1.SuspendAction{SuspendCompute: true}
 			Expect(k8sClient.Update(ctx, tcGet)).To(Succeed())
 
