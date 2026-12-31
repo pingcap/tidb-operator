@@ -108,7 +108,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(maxSurge).
 			WithMaxUnavailable(maxUnavailable).
 			WithRevision(updateRevision).
-			WithNewFactory(newFactory(m, dbg, updateRevision, state.FeatureGates())).
+			WithNewFactory(newFactory(m, dbg, updateRevision, features.ForObject[scope.TiDBGroup](state.Cluster(), dbg))).
 			WithAddHooks(
 				updater.AllocateName[scope.TiDB](allocator),
 				topoPolicy,
@@ -219,7 +219,7 @@ func (f *factory) updateTiDB(tidb *v1alpha1.TiDB) *v1alpha1.TiDB {
 	tidb.Spec.Subdomain = coreutil.HeadlessServiceName[scope.TiDBGroup](f.dbg) // same as headless service
 	tidb.Spec.TiDBTemplateSpec = *spec
 
-	if f.fg.Enabled(metav1alpha1.ClusterSubdomain) {
+	if f.fg.IsEnabled(metav1alpha1.ClusterSubdomain) {
 		tidb.Spec.Subdomain = coreutil.ClusterSubdomain(f.dbg.Spec.Cluster.Name)
 	}
 

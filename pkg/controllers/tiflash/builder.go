@@ -35,7 +35,6 @@ func (r *Reconciler) NewRunner(state *tasks.ReconcileContext, reporter task.Task
 
 		// get cluster info, FinalizerDel will use it
 		common.TaskContextCluster(state, r.Client),
-		common.TaskContextFeatureGates(state),
 		// check whether it's paused
 		task.IfBreak(common.CondClusterIsPaused(state)),
 

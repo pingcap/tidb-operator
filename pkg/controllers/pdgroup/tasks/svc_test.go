@@ -26,7 +26,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -135,7 +134,6 @@ func fakeState() State {
 		pdg:     fakePDGroup(),
 		cluster: fake.FakeObj[v1alpha1.Cluster]("aaa"),
 	}
-	task.RunTask(context.Background(), common.TaskContextFeatureGates(s))
 
 	return s
 }

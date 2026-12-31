@@ -83,6 +83,7 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tso"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/tsogroup"
 	"github.com/pingcap/tidb-operator/v2/pkg/crd"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/image"
 	"github.com/pingcap/tidb-operator/v2/pkg/metrics"
 	"github.com/pingcap/tidb-operator/v2/pkg/scheme"
@@ -230,6 +231,11 @@ func main() {
 	})
 	if err != nil {
 		setupLog.Error(err, "unable to new manager")
+		os.Exit(1)
+	}
+
+	if err := features.Precheck(ctx, mgr.GetAPIReader()); err != nil {
+		setupLog.Error(err, "feature gate precheck failed")
 		os.Exit(1)
 	}
 

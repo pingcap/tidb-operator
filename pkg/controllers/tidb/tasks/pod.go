@@ -63,7 +63,7 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 	return task.NameTaskFunc("Pod", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
 
-		expected := newPod(state.Cluster(), state.Object(), state.FeatureGates())
+		expected := newPod(state.Cluster(), state.Object())
 		pod := state.Pod()
 		if pod == nil {
 			if err := c.Apply(ctx, expected); err != nil {
@@ -96,7 +96,8 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 	})
 }
 
-func newPod(cluster *v1alpha1.Cluster, tidb *v1alpha1.TiDB, g features.Gates) *corev1.Pod {
+func newPod(cluster *v1alpha1.Cluster, tidb *v1alpha1.TiDB) *corev1.Pod {
+	g := features.ForObject[scope.TiDB](cluster, tidb)
 	vols := []corev1.Volume{
 		{
 			Name: v1alpha1.VolumeNameConfig,
@@ -217,7 +218,7 @@ func newPod(cluster *v1alpha1.Cluster, tidb *v1alpha1.TiDB, g features.Gates) *c
 		})
 	}
 
-	if g.Enabled(metav1alpha1.SessionTokenSigning) {
+	if g.IsEnabled(metav1alpha1.SessionTokenSigning) {
 		vols = append(vols, corev1.Volume{
 			Name: v1alpha1.VolumeNameTiDBSessionTokenSigningTLS,
 			VolumeSource: corev1.VolumeSource{
@@ -404,7 +405,7 @@ func buildSlowLogContainer(tidb *v1alpha1.TiDB, mount *corev1.VolumeMount, fg fe
 		"-c",
 	}
 
-	if fg.Enabled(metav1alpha1.TerminableLogTailer) {
+	if fg.IsEnabled(metav1alpha1.TerminableLogTailer) {
 		// 1. Need to trap TERM or the sidecar container cannot be terminated
 		// 2. Need to sleep 3 to avoid losing last logs
 		cmd = append(cmd, fmt.Sprintf(`trap "sleep 3; exit 0" TERM; touch %s; tail -n0 -F %s & wait $!`, slowlogFile, slowlogFile))

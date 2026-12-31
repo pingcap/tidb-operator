@@ -32,20 +32,20 @@ import (
 	"github.com/pingcap/tidb-operator/v2/pkg/volumes"
 )
 
-type taskPVCState[F client.Object] interface {
+type taskPVCState[S scope.Scheme, F client.Object] interface {
 	stateutil.Cluster
-	stateutil.Object[F]
-	stateutil.FeatureGates
+	stateutil.ScopedObject[S, F]
 }
 
-func TaskPVC[F client.Object](state taskPVCState[F], c client.Client, vm volumes.ModifierFactory, builder PVCBuilder[F]) task.Task {
+func TaskPVC[S scope.Object[F, T], F client.Object, T runtime.Object](state taskPVCState[S, F], c client.Client, vm volumes.ModifierFactory, builder PVCBuilder[F]) task.Task {
 	return task.NameTaskFunc("PVC", func(ctx context.Context) task.Result {
 		cluster := state.Cluster()
 		obj := state.Object()
 
-		pvcs := builder.NewPVCs(cluster, obj, state.FeatureGates())
+		fg := features.ForObject[S](cluster, obj)
+		pvcs := builder.NewPVCs(cluster, obj, fg)
 
-		if state.FeatureGates().Enabled(meta.VolumeAttributesClass) {
+		if fg.IsEnabled(meta.VolumeAttributesClass) {
 			if err := volumes.SyncPVCs(ctx, c, pvcs); err != nil {
 				if task.IsWaitError(err) {
 					return task.Wait().With("%v", err)
@@ -87,7 +87,7 @@ func DefaultPVCBuilder[
 			pvcs := coreutil.PVCs[S](
 				cluster,
 				obj,
-				coreutil.EnableVAC(fg.Enabled(meta.VolumeAttributesClass)),
+				coreutil.EnableVAC(fg.IsEnabled(meta.VolumeAttributesClass)),
 			)
 
 			return pvcs

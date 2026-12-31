@@ -22,6 +22,7 @@ import (
 
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
@@ -93,7 +94,7 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager) task
 			state.SetHealthy()
 		}
 
-		if state.FeatureGates().Enabled(metav1alpha1.UseTiKVReadyAPI) {
+		if features.ForObject[scope.TiKV](state.Cluster(), state.Object()).IsEnabled(metav1alpha1.UseTiKVReadyAPI) {
 			// always set it as healthy
 			state.SetHealthy()
 		}
@@ -123,6 +124,6 @@ func TaskContextInfoFromPD(state *ReconcileContext, cm pdm.PDClientManager) task
 
 func CondNeedsTiKVWorkers(state State) task.Condition {
 	return task.CondFunc(func() bool {
-		return state.Object().Spec.RemoteWorkers != nil && state.FeatureGates().Enabled(metav1alpha1.TiKVWorkerScaleToZero)
+		return state.Object().Spec.RemoteWorkers != nil && features.ForObject[scope.TiKV](state.Cluster(), state.Object()).IsEnabled(metav1alpha1.TiKVWorkerScaleToZero)
 	})
 }

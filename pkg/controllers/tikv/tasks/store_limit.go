@@ -45,7 +45,7 @@ func TaskStoreLimitAdjust(state *ReconcileContext, c client.Client, m pdm.PDClie
 		kv := state.Object()
 		offline := coreutil.IsOffline[scope.TiKV](kv)
 		saved := kv.Annotations[v1alpha1.AnnoKeyStoreLimits]
-		if offline && !features.NewFromCluster(state.Cluster().Spec.FeatureGates).Enabled(meta.TiKVSequentialScaleIn) || !offline && saved == "" {
+		if offline && !features.ForCluster(state.Cluster()).IsEnabled(meta.TiKVSequentialScaleIn) || !offline && saved == "" {
 			return task.Complete().With("no store limit adjustment needed")
 		}
 		if !state.PDSynced {

@@ -112,7 +112,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(maxSurge).
 			WithMaxUnavailable(maxUnavailable).
 			WithRevision(updateRevision).
-			WithNewFactory(TiProxyNewer(proxyg, updateRevision, state.FeatureGates())).
+			WithNewFactory(TiProxyNewer(proxyg, updateRevision, features.ForObject[scope.TiProxyGroup](state.Cluster(), proxyg))).
 			WithAddHooks(
 				updater.AllocateName[scope.TiProxy](allocator),
 				topoPolicy,
@@ -201,7 +201,7 @@ func TiProxyNewer(proxyg *v1alpha1.TiProxyGroup, rev string, fg features.Gates) 
 			},
 		}
 
-		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
+		if fg.IsEnabled(metav1alpha1.ClusterSubdomain) {
 			proxy.Spec.Subdomain = coreutil.ClusterSubdomain(proxyg.Spec.Cluster.Name)
 		}
 

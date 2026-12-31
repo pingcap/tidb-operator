@@ -49,7 +49,7 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 		ck := state.Cluster()
 		obj := state.Object()
 		logger := logr.FromContextOrDiscard(ctx)
-		expected := newPod(ck, obj, state.FeatureGates())
+		expected := newPod(ck, obj)
 		pod := state.Pod()
 		if pod == nil {
 			if err := c.Apply(ctx, expected); err != nil {
@@ -83,7 +83,8 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 	})
 }
 
-func newPod(cluster *v1alpha1.Cluster, scheduling *v1alpha1.Scheduling, fg features.Gates) *corev1.Pod {
+func newPod(cluster *v1alpha1.Cluster, scheduling *v1alpha1.Scheduling) *corev1.Pod {
+	fg := features.ForObject[scope.Scheduling](cluster, scheduling)
 	vols := []corev1.Volume{
 		{
 			Name: v1alpha1.VolumeNameConfig,
@@ -170,7 +171,7 @@ func newPod(cluster *v1alpha1.Cluster, scheduling *v1alpha1.Scheduling, fg featu
 		},
 	}
 
-	if fg.Enabled(metav1alpha1.UseSchedulingReadyAPI) {
+	if fg.IsEnabled(metav1alpha1.UseSchedulingReadyAPI) {
 		pod.Spec.Containers[0].ReadinessProbe = buildReadinessProbe(cluster, coreutil.SchedulingClientPort(scheduling))
 	}
 

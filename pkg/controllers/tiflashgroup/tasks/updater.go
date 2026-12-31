@@ -91,7 +91,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(TiFlashNewer(fg, updateRevision, state.FeatureGates())).
+			WithNewFactory(TiFlashNewer(fg, updateRevision, features.ForObject[scope.TiFlashGroup](state.Cluster(), fg))).
 			WithAddHooks(
 				updater.AllocateName[scope.TiFlash](allocator),
 				topoPolicy,
@@ -141,7 +141,7 @@ func TiFlashNewer(fg *v1alpha1.TiFlashGroup, rev string, g features.Gates) updat
 				Offline:             ptr.To(false),
 			},
 		}
-		if g.Enabled(metav1alpha1.ClusterSubdomain) {
+		if g.IsEnabled(metav1alpha1.ClusterSubdomain) {
 			tiflash.Spec.Subdomain = coreutil.ClusterSubdomain(fg.Spec.Cluster.Name)
 		}
 

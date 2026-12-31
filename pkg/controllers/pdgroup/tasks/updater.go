@@ -90,7 +90,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(PDNewer(pdg, updateRevision, state.FeatureGates())).
+			WithNewFactory(PDNewer(pdg, updateRevision, features.ForObject[scope.PDGroup](state.Cluster(), pdg))).
 			WithAddHooks(
 				updater.AllocateName[scope.PD](allocator),
 				topoPolicy,
@@ -155,7 +155,7 @@ func PDNewer(pdg *v1alpha1.PDGroup, rev string, fg features.Gates) updater.NewFa
 				PDTemplateSpec: *spec,
 			},
 		}
-		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
+		if fg.IsEnabled(metav1alpha1.ClusterSubdomain) {
 			peer.Spec.Subdomain = coreutil.ClusterSubdomain(pdg.Spec.Cluster.Name)
 		}
 

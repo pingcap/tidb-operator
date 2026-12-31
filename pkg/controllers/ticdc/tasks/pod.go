@@ -56,7 +56,7 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 	return task.NameTaskFunc("Pod", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
 
-		expected := newPod(state.Cluster(), state.Object(), state.FeatureGates())
+		expected := newPod(state.Cluster(), state.Object())
 		pod := state.Pod()
 		if pod == nil {
 			// Pod needs PD address as a parameter
@@ -104,7 +104,8 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 	})
 }
 
-func newPod(cluster *v1alpha1.Cluster, ticdc *v1alpha1.TiCDC, fg features.Gates) *corev1.Pod {
+func newPod(cluster *v1alpha1.Cluster, ticdc *v1alpha1.TiCDC) *corev1.Pod {
+	fg := features.ForObject[scope.TiCDC](cluster, ticdc)
 	vols := []corev1.Volume{
 		{
 			Name: v1alpha1.VolumeNameConfig,
@@ -252,7 +253,7 @@ func newPod(cluster *v1alpha1.Cluster, ticdc *v1alpha1.TiCDC, fg features.Gates)
 		},
 	}
 
-	if fg.Enabled(metav1alpha1.TiCDCDynamicSecretSyncer) {
+	if fg.IsEnabled(metav1alpha1.TiCDCDynamicSecretSyncer) {
 		pod.Spec.InitContainers = append(pod.Spec.InitContainers, *resourceSyncer(ticdc))
 		pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
 			Name: v1alpha1.VolumeNameKubeResource,

@@ -89,7 +89,7 @@ func ResolveWorkerGroups(refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates) Wo
 	}
 	if refs.Coprocessor != nil {
 		groups.Coprocessor = refs.Coprocessor.Name
-		if !fg.Enabled(metav1alpha1.IndependentKVEngineWorker) {
+		if !fg.IsEnabled(metav1alpha1.IndependentKVEngineWorker) {
 			groups.Worker = groups.Coprocessor
 		}
 	}
@@ -133,7 +133,7 @@ func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg feat
 	}
 
 	if refs := tikv.Spec.RemoteWorkers; refs != nil {
-		if fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && !fg.Enabled(metav1alpha1.TiKVConfigHotReload) {
+		if fg.IsEnabled(metav1alpha1.TiKVWorkerScaleToZero) && !fg.IsEnabled(metav1alpha1.TiKVConfigHotReload) {
 			return fmt.Errorf("TiKVWorkerScaleToZero requires TiKVConfigHotReload")
 		}
 		c.overlayWorkers(cluster, refs, fg, ready)
@@ -145,7 +145,7 @@ func (c *Config) Overlay(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, fg feat
 func (c *Config) overlayWorkers(cluster *v1alpha1.Cluster, refs *v1alpha1.TiKVRemoteWorkers, fg features.Gates, ready sets.Set[string]) {
 	groups := ResolveWorkerGroups(refs, fg)
 	available := func(group string) bool {
-		return !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || ready.Has(group)
+		return !fg.IsEnabled(metav1alpha1.TiKVWorkerScaleToZero) || ready.Has(group)
 	}
 
 	var worker, coprocessor *string

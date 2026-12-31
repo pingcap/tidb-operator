@@ -104,7 +104,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(maxSurge).
 			WithMaxUnavailable(maxUnavailable).
 			WithRevision(updateRevision).
-			WithNewFactory(TiCDCNewer(cdcg, updateRevision, state.FeatureGates())).
+			WithNewFactory(TiCDCNewer(cdcg, updateRevision, features.ForObject[scope.TiCDCGroup](state.Cluster(), cdcg))).
 			WithAddHooks(
 				updater.AllocateName[scope.TiCDC](allocator),
 				topoPolicy,
@@ -157,7 +157,7 @@ func TiCDCNewer(cdcg *v1alpha1.TiCDCGroup, rev string, fg features.Gates) update
 				TiCDCTemplateSpec: *spec,
 			},
 		}
-		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
+		if fg.IsEnabled(metav1alpha1.ClusterSubdomain) {
 			ticdc.Spec.Subdomain = coreutil.ClusterSubdomain(cdcg.Spec.Cluster.Name)
 		}
 

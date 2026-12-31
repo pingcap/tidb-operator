@@ -27,7 +27,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	pdapi "github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
@@ -325,7 +324,7 @@ func TestOfflineRejectionAllowsWorkerReconciliation(t *testing.T) {
 		State:    &state{cluster: &v1alpha1.Cluster{}, tikv: kv, storeState: pdv1.NodeStateServing},
 		PDSynced: true, Store: &pdv1.Store{ID: "1"},
 	}
-	rc.SetFeatureGates(features.NewFromFeatures([]meta.Feature{meta.TiKVConfigHotReload, meta.TiKVWorkerScaleToZero}))
+	kv.Spec.Features = []meta.Feature{meta.FeatureModification, meta.TiKVConfigHotReload, meta.TiKVWorkerScaleToZero}
 	ctrl := gomock.NewController(t)
 	pc := pdm.NewMockPDClient(ctrl)
 	pd := pdapi.NewMockPDClient(ctrl)

@@ -19,13 +19,14 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
 
 func TaskContextTiKVs(state State, c client.Client) task.Task {
 	return task.If(task.CondFunc(func() bool {
-		return state.FeatureGates().Enabled(meta.TiKVWorkerScaleToZero) &&
+		return features.ForObject[scope.TiKVWorkerGroup](state.Cluster(), state.Object()).IsEnabled(meta.TiKVWorkerScaleToZero) &&
 			coreutil.Replicas[scope.TiKVWorkerGroup](state.Object()) == 0 && len(state.InstanceSlice()) > 0
 	}), common.TaskContextClusterInstanceSlice[scope.TiKV](state.TiKV(), c))
 }

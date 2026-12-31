@@ -14,18 +14,20 @@
 
 package features
 
-import meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
+import (
+	"slices"
+
+	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
+)
 
 // ClusterFeatures returns the effective list to propagate to Groups/Instances.
 // Explicit entries retain spec order; default-only entries follow log order.
 func ClusterFeatures(fs []meta.FeatureGate) []meta.Feature {
-	configured := NewFromCluster(fs)
+	configured := clusterGates{overrides: fs, defaults: logs[len(logs)-1]}
 	enabled := make([]meta.Feature, 0, len(fs))
-	seen := make(map[meta.Feature]bool)
 	appendEnabled := func(name meta.Feature) {
-		if !seen[name] && configured.Enabled(name) {
+		if !slices.Contains(enabled, name) && configured.IsEnabled(name) {
 			enabled = append(enabled, name)
-			seen[name] = true
 		}
 	}
 	for _, feature := range fs {

@@ -91,7 +91,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(SchedulingNewer(obj, updateRevision, state.FeatureGates())).
+			WithNewFactory(SchedulingNewer(obj, updateRevision, features.ForObject[scope.SchedulingGroup](state.Cluster(), obj))).
 			WithAddHooks(
 				updater.AllocateName[scope.Scheduling](allocator),
 				topoPolicy,
@@ -140,7 +140,7 @@ func SchedulingNewer(sg *v1alpha1.SchedulingGroup, rev string, fg features.Gates
 				SchedulingTemplateSpec: *spec,
 			},
 		}
-		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
+		if fg.IsEnabled(metav1alpha1.ClusterSubdomain) {
 			scheduling.Spec.Subdomain = coreutil.ClusterSubdomain(sg.Spec.Cluster.Name)
 		}
 

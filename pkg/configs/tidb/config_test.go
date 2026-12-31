@@ -158,7 +158,7 @@ func TestOverlay(t *testing.T) {
 	}
 
 	cfg := &Config{}
-	err := cfg.Overlay(cluster, tidb, features.NewFromFeatures(nil))
+	err := cfg.Overlay(cluster, tidb, features.Features{})
 	require.NoError(t, err)
 	assert.Equal(t, "tikv", cfg.Store)
 	assert.Equal(t, "basic-tidb-0.basic-tidb-peer.ns1.svc", cfg.AdvertiseAddress)
@@ -191,13 +191,13 @@ func TestOverlay(t *testing.T) {
 		},
 	}
 	cfg2 := &Config{}
-	err = cfg2.Overlay(cluster, tidb2, features.NewFromFeatures(nil))
+	err = cfg2.Overlay(cluster, tidb2, features.Features{})
 	require.NoError(t, err)
 	assert.Equal(t, "/var/log/tidb/slowlog", cfg2.Log.SlowQueryFile)
 
 	// `session-token-signing-key` and `session-token-signing-cert` should be set when the feature is enabled.
 	cfg3 := Config{}
-	err = cfg3.Overlay(cluster, tidb, features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.SessionTokenSigning}))
+	err = cfg3.Overlay(cluster, tidb, features.Features{metav1alpha1.SessionTokenSigning})
 	require.NoError(t, err)
 	assert.Equal(t, "/var/lib/tidb-session-token-signing-tls/tls.crt", cfg3.Security.SessionTokenSigningCert)
 	assert.Equal(t, "/var/lib/tidb-session-token-signing-tls/tls.key", cfg3.Security.SessionTokenSigningKey)
@@ -208,7 +208,7 @@ func TestOverlay(t *testing.T) {
 			EnableSEM: ptr.To(false),
 		},
 	}
-	err = cfg4.Overlay(cluster, tidb, features.NewFromFeatures(nil))
+	err = cfg4.Overlay(cluster, tidb, features.Features{})
 	require.NoError(t, err)
 	assert.False(t, *cfg4.Security.EnableSEM)
 }

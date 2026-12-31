@@ -49,7 +49,7 @@ const (
 func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventRecorder) task.Task {
 	return task.NameTaskFunc("Pod", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
-		expected := newPod(state.Cluster(), state.Object(), state.Store, state.FeatureGates())
+		expected := newPod(state.Cluster(), state.Object(), state.Store)
 		pod := state.Pod()
 		if pod == nil {
 			if err := c.Apply(ctx, expected); err != nil {
@@ -81,7 +81,8 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 	})
 }
 
-func newPod(cluster *v1alpha1.Cluster, tiflash *v1alpha1.TiFlash, store *pdv1.Store, fg features.Gates) *corev1.Pod {
+func newPod(cluster *v1alpha1.Cluster, tiflash *v1alpha1.TiFlash, store *pdv1.Store) *corev1.Pod {
+	fg := features.ForObject[scope.TiFlash](cluster, tiflash)
 	vols := []corev1.Volume{
 		{
 			Name: v1alpha1.VolumeNameConfig,
@@ -220,7 +221,7 @@ func newPod(cluster *v1alpha1.Cluster, tiflash *v1alpha1.TiFlash, store *pdv1.St
 		pod.Labels[v1alpha1.LabelKeyStoreID] = store.ID
 	}
 
-	if fg.Enabled(metav1alpha1.UseTiFlashReadyAPI) {
+	if fg.IsEnabled(metav1alpha1.UseTiFlashReadyAPI) {
 		pod.Spec.Containers[0].ReadinessProbe = buildReadinessProbe(cluster, coreutil.TiFlashProxyStatusPort(tiflash))
 	}
 
@@ -251,7 +252,7 @@ func buildLogTailerContainer(
 		"-c",
 	}
 
-	if fg.Enabled(metav1alpha1.TerminableLogTailer) {
+	if fg.IsEnabled(metav1alpha1.TerminableLogTailer) {
 		// 1. Need to trap TERM or the sidecar container cannot be terminated
 		// 2. Need to sleep 3 to avoid losing last logs
 		cmd = append(cmd, fmt.Sprintf(`trap "sleep 3; exit 0" TERM; touch %s; tail -n0 -F %s & wait $!`, logFile, logFile))

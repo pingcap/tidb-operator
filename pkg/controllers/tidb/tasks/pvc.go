@@ -33,7 +33,7 @@ func PVCBuilder() common.PVCBuilder[*v1alpha1.TiDB] {
 			cluster,
 			tidb,
 			coreutil.WithLegacyK8sAppLabels(),
-			coreutil.EnableVAC(fg.Enabled(meta.VolumeAttributesClass)),
+			coreutil.EnableVAC(fg.IsEnabled(meta.VolumeAttributesClass)),
 			coreutil.PVCPatchFunc(func(_ *v1alpha1.Volume, pvc *corev1.PersistentVolumeClaim) {
 				// legacy labels in v1
 				if cluster.Status.ID != "" {

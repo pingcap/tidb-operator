@@ -52,7 +52,7 @@ func TestPVCBuilder(t *testing.T) {
 				dw.Spec.RelayVolume.Storage = size
 			})
 
-			pvcs := PVCBuilder().NewPVCs(cluster, dw, features.NewFromFeatures(nil))
+			pvcs := PVCBuilder().NewPVCs(cluster, dw, features.Features{})
 			if assert.Len(t, pvcs, 1) {
 				pvc := pvcs[0]
 				assert.Equal(t, "relay-aaa-dm-worker-0", pvc.Name)
@@ -95,7 +95,7 @@ func TestPVCBuilderAppliesRelayAndAdditionalVolumeOverlays(t *testing.T) {
 		}
 	})
 
-	pvcs := PVCBuilder().NewPVCs(cluster, dw, features.NewFromFeatures(nil))
+	pvcs := PVCBuilder().NewPVCs(cluster, dw, features.Features{})
 	require.Len(t, pvcs, 2)
 	assert.Equal(t, "dm-worker", pvcs[0].Labels["cloud-tag"])
 	assert.Equal(t, "relay", pvcs[0].Annotations["owner"])

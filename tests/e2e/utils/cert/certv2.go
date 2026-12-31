@@ -217,7 +217,7 @@ func registerTiProxyMySQLCerts(ctx context.Context, f *factory, ns, cluster stri
 	if err != nil {
 		return err
 	}
-	fg := features.NewFromFeatures(coreutil.EnabledFeatures(c))
+	fg := features.ForCluster(c)
 
 	gs, err := apicall.ListGroups[scope.TiProxyGroup](ctx, f.c, ns, cluster)
 	if err != nil {
@@ -229,7 +229,7 @@ func registerTiProxyMySQLCerts(ctx context.Context, f *factory, ns, cluster stri
 		}
 		ca := coreutil.TiProxyGroupMySQLCASecretName(g)
 		certKeyPair := coreutil.TiProxyGroupMySQLCertKeyPairSecretName(g)
-		s, err := newCertKeyPair(typeTiProxyMySQLServer, ns, certKeyPair, cluster, g.GetName(), scope.Component[scope.TiProxyGroup](), "", false, fg.Enabled(metav1alpha1.ClusterSubdomain), false)
+		s, err := newCertKeyPair(typeTiProxyMySQLServer, ns, certKeyPair, cluster, g.GetName(), scope.Component[scope.TiProxyGroup](), "", false, fg.IsEnabled(metav1alpha1.ClusterSubdomain), false)
 		if err != nil {
 			return err
 		}
@@ -272,7 +272,7 @@ func registerTiDBMySQLCerts(ctx context.Context, f *factory, ns, cluster string)
 	if err != nil {
 		return err
 	}
-	fg := features.NewFromFeatures(coreutil.EnabledFeatures(c))
+	fg := features.ForCluster(c)
 
 	gs, err := apicall.ListGroups[scope.TiDBGroup](ctx, f.c, ns, cluster)
 	if err != nil {
@@ -284,7 +284,7 @@ func registerTiDBMySQLCerts(ctx context.Context, f *factory, ns, cluster string)
 		}
 		ca := coreutil.TiDBGroupMySQLCASecretName(g)
 		certKeyPair := coreutil.TiDBGroupMySQLCertKeyPairSecretName(g)
-		s, err := newCertKeyPair(typeTiDBMySQLServer, ns, certKeyPair, cluster, g.GetName(), scope.Component[scope.TiDBGroup](), "", false, fg.Enabled(metav1alpha1.ClusterSubdomain), false)
+		s, err := newCertKeyPair(typeTiDBMySQLServer, ns, certKeyPair, cluster, g.GetName(), scope.Component[scope.TiDBGroup](), "", false, fg.IsEnabled(metav1alpha1.ClusterSubdomain), false)
 		if err != nil {
 			return err
 		}
@@ -332,7 +332,7 @@ func registerCertsForComponents[
 	if err != nil {
 		return err
 	}
-	fg := features.NewFromFeatures(coreutil.EnabledFeatures(c))
+	fg := features.ForCluster(c)
 
 	gs, err := apicall.ListGroups[S](ctx, f.c, ns, cluster)
 	if err != nil {
@@ -344,8 +344,8 @@ func registerCertsForComponents[
 		s, err := newCertKeyPair(
 			typeCluster, ns, certKeyPair, cluster, g.GetName(), scope.Component[S](), coreutil.ClusterPD(c),
 			true,
-			fg.Enabled(metav1alpha1.ClusterSubdomain),
-			fg.Enabled(metav1alpha1.MultiPDGroup),
+			fg.IsEnabled(metav1alpha1.ClusterSubdomain),
+			fg.IsEnabled(metav1alpha1.MultiPDGroup),
 		)
 		if err != nil {
 			return err

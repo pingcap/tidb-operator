@@ -79,7 +79,7 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 		logger := logr.FromContextOrDiscard(ctx)
 		pod := state.Pod()
 		if pod == nil {
-			expected := newPod(state.Cluster(), state.Object(), state.Store, state.FeatureGates())
+			expected := newPod(state.Cluster(), state.Object(), state.Store)
 			if err := c.Apply(ctx, expected); err != nil {
 				k8s.RecordFailedCreatePod(recorder, state.Object(), err)
 				return task.Fail().With("can't apply pod of tikv: %v", err)
@@ -140,7 +140,7 @@ func TaskPod(state *ReconcileContext, c client.Client, cm pdm.PDClientManager, r
 				tikv.Spec.Config = last.Spec.Config
 			}
 		}
-		expected := newPod(state.Cluster(), tikv, state.Store, state.FeatureGates())
+		expected := newPod(state.Cluster(), tikv, state.Store)
 		if err := c.Apply(ctx, expected); err != nil {
 			return task.Fail().With("can't apply pod of tikv: %v", err)
 		}
@@ -193,7 +193,8 @@ func countNonSelfDownPeers(downPeerInfo *pdapi.RegionsCheckInfo, store *pdv1.Sto
 	return remainingDownPeerCount
 }
 
-func newPod(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, store *pdv1.Store, g features.Gates) *corev1.Pod {
+func newPod(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, store *pdv1.Store) *corev1.Pod {
+	g := features.ForObject[scope.TiKV](cluster, tikv)
 	vols := []corev1.Volume{
 		{
 			Name: v1alpha1.VolumeNameConfig,
@@ -345,7 +346,7 @@ func newPod(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV, store *pdv1.Store, g
 		pod.Labels[v1alpha1.LabelKeyStoreID] = store.ID
 	}
 
-	if g.Enabled(metav1alpha1.UseTiKVReadyAPI) {
+	if g.IsEnabled(metav1alpha1.UseTiKVReadyAPI) {
 		pod.Spec.Containers[0].ReadinessProbe = buildReadinessProbeWithReadyAPI(cluster, coreutil.TiKVStatusPort(tikv))
 	}
 

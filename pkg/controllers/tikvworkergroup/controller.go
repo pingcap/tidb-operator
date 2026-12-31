@@ -127,8 +127,8 @@ func (r *Reconciler) workerScaleRequests(ctx context.Context, obj client.Object)
 		r.Logger.Error(err, "cannot get cluster for TiKV", "name", kv.Name)
 		return nil
 	}
-	fg := features.NewFromCluster(cluster.Spec.FeatureGates)
-	if !fg.Enabled(meta.TiKVWorkerScaleToZero) && !fg.Enabled(meta.FeatureModification) {
+	fg := features.ForCluster(cluster)
+	if !fg.IsEnabled(meta.TiKVWorkerScaleToZero) && !fg.IsEnabled(meta.FeatureModification) {
 		return nil
 	}
 	groups, err := apicall.ListGroups[scope.TiKVWorkerGroup](ctx, r.Client, cluster.Namespace, cluster.Name)
