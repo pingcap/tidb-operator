@@ -57,7 +57,26 @@ type executor struct {
 	maxSurge            int
 	maxUnavailable      int
 
+	// allowParallelInPlaceUpdate only bypasses the
+	// available <= minimum wait in the in-place update branch
+	// (actual == maximum, update < desired, no unavailable outdated).
+	// It must never be used to relax scale-in/scale-out: those branches
+	// keep enforcing maxUnavailable, so a single Do can never offline
+	// or delete more than maxUnavailable instances at once.
+	allowParallelInPlaceUpdate bool
+
 	act Actor
+}
+
+// ExecutorOption configures an Executor created by NewExecutor.
+type ExecutorOption func(*executor)
+
+// AllowParallelInPlaceUpdate enables parallel in-place updates of all
+// remaining outdated instances. See executor.allowParallelInPlaceUpdate.
+func AllowParallelInPlaceUpdate(allow bool) ExecutorOption {
+	return func(ex *executor) {
+		ex.allowParallelInPlaceUpdate = allow
+	}
 }
 
 func NewExecutor(
@@ -69,8 +88,9 @@ func NewExecutor(
 	unavailableOutdated,
 	maxSurge,
 	maxUnavailable int,
+	opts ...ExecutorOption,
 ) Executor {
-	return &executor{
+	ex := &executor{
 		update:              update,
 		outdated:            outdated,
 		desired:             desired,
@@ -80,6 +100,10 @@ func NewExecutor(
 		maxUnavailable:      maxUnavailable,
 		act:                 act,
 	}
+	for _, opt := range opts {
+		opt(ex)
+	}
+	return ex
 }
 
 // TODO: add scale in/out rate limit
@@ -95,6 +119,7 @@ func (ex *executor) Do(ctx context.Context) (bool, error) {
 		"unavailableOutdated", ex.unavailableOutdated,
 		"maxSurge", ex.maxSurge,
 		"maxUnavailable", ex.maxUnavailable,
+		"allowParallelInPlaceUpdate", ex.allowParallelInPlaceUpdate,
 	)
 
 	for ex.update != ex.desired || ex.outdated != 0 {
@@ -124,11 +149,22 @@ func (ex *executor) Do(ctx context.Context) (bool, error) {
 					ex.update += 1
 					ex.unavailableUpdate += 1
 				} else {
-					// DON'T decrease available if available is less than minimum
-					if available <= minimum {
+					// DON'T decrease available if available is less than minimum,
+					// unless the caller has proven this update is purely
+					// in-place (e.g. a volume resize/VAC change that TaskPod
+					// applies without recreating the pod) and explicitly
+					// opted into parallel in-place updates. This bypass is
+					// intentionally confined to this branch: it does not
+					// change maxUnavailable and does not affect scale-in,
+					// scale-out or cleanup below.
+					if available <= minimum && !ex.allowParallelInPlaceUpdate {
 						logger.Info("wait for update: available instances below minimum threshold",
 							"available", available, "minimum", minimum)
 						return true, nil
+					}
+					if available <= minimum {
+						logger.V(verbose).Info("update available outdated in parallel despite available instances at minimum threshold",
+							"available", available, "minimum", minimum)
 					}
 
 					logger.V(verbose).Info("update available outdated")

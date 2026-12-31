@@ -468,3 +468,31 @@ func TestBuilderPodDeletionCost(t *testing.T) {
 		})
 	}
 }
+
+func TestBuilderAllowParallelInPlaceUpdate(t *testing.T) {
+	cases := []struct {
+		desc            string
+		allowParallel   bool
+		noInPlaceUpdate bool
+		expected        bool
+	}{
+		{desc: "disabled by default"},
+		{desc: "enabled", allowParallel: true, expected: true},
+		{desc: "explicitly disabled", allowParallel: false},
+		{
+			desc:            "no-in-place update overrides parallel",
+			allowParallel:   true,
+			noInPlaceUpdate: true,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.desc, func(t *testing.T) {
+			ex := New[scope.PD]().
+				WithAllowParallelInPlaceUpdate(c.allowParallel).
+				WithNoInPaceUpdate(c.noInPlaceUpdate).
+				Build()
+			assert.Equal(t, c.expected, ex.(*executor).allowParallelInPlaceUpdate)
+		})
+	}
+}

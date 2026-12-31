@@ -890,3 +890,122 @@ func TestExecutor(t *testing.T) {
 		})
 	}
 }
+
+func TestExecutorAllowParallelInPlaceUpdate(t *testing.T) {
+	cases := []struct {
+		desc                string
+		update              int
+		outdated            int
+		desired             int
+		unavailableUpdate   int
+		unavailableOutdated int
+		maxSurge            int
+		maxUnavailable      int
+		allowParallel       bool
+		preferAvailable     bool
+
+		expectedActions []action
+		expectedWait    bool
+	}{
+		{
+			desc:              "parallel updates all remaining outdated when one update is unavailable",
+			update:            1,
+			outdated:          2,
+			desired:           3,
+			unavailableUpdate: 1,
+			maxUnavailable:    1,
+			allowParallel:     true,
+			expectedActions:   []action{actionUpdate, actionUpdate},
+			expectedWait:      true,
+		},
+		{
+			desc:              "without parallel, available at minimum waits",
+			update:            1,
+			outdated:          2,
+			desired:           3,
+			unavailableUpdate: 1,
+			maxUnavailable:    1,
+			allowParallel:     false,
+			expectedWait:      true,
+		},
+		{
+			desc:                "parallel updates unavailable outdated first then all healthy outdated",
+			update:              0,
+			outdated:            3,
+			desired:             3,
+			unavailableOutdated: 1,
+			maxUnavailable:      1,
+			allowParallel:       true,
+			expectedActions:     []action{actionUpdate, actionUpdate, actionUpdate},
+			expectedWait:        true,
+		},
+		{
+			desc:                "without parallel, stops after unavailable outdated",
+			update:              0,
+			outdated:            3,
+			desired:             3,
+			unavailableOutdated: 1,
+			maxUnavailable:      1,
+			allowParallel:       false,
+			expectedActions:     []action{actionUpdate},
+			expectedWait:        true,
+		},
+		{
+			// actual > maximum: scale-in of an available outdated must
+			// still stop at maxUnavailable even with parallel enabled.
+			desc:              "parallel does not bypass scale-in gate when actual exceeds maximum",
+			update:            3,
+			outdated:          1,
+			desired:           3,
+			unavailableUpdate: 1,
+			maxUnavailable:    1,
+			allowParallel:     true,
+			preferAvailable:   true,
+			expectedActions:   []action{actionScaleInOutdated},
+			expectedWait:      true,
+		},
+		{
+			// actual == maximum && update >= desired: the
+			// ScaleInOutdated gate must not be bypassed either.
+			desc:              "parallel does not bypass scale-in gate when update already reaches desired",
+			update:            3,
+			outdated:          1,
+			desired:           3,
+			unavailableUpdate: 2,
+			maxSurge:          1,
+			maxUnavailable:    1,
+			allowParallel:     true,
+			expectedWait:      true,
+		},
+		{
+			desc:            "parallel keeps scale-out behavior unchanged",
+			update:          0,
+			outdated:        0,
+			desired:         3,
+			maxUnavailable:  1,
+			allowParallel:   true,
+			expectedActions: []action{actionScaleOut, actionScaleOut, actionScaleOut},
+			expectedWait:    true,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.desc, func(tt *testing.T) {
+			tt.Parallel()
+
+			act := &FakeActor{
+				update:              c.update,
+				outdated:            c.outdated,
+				unavailableUpdate:   c.unavailableUpdate,
+				unavailableOutdated: c.unavailableOutdated,
+				preferAvailable:     c.preferAvailable,
+			}
+			e := NewExecutor(act, c.update, c.outdated, c.desired, c.unavailableUpdate, c.unavailableOutdated, c.maxSurge, c.maxUnavailable,
+				AllowParallelInPlaceUpdate(c.allowParallel))
+			wait, err := e.Do(context.TODO())
+			require.NoError(tt, err)
+			assert.Equal(tt, c.expectedWait, wait, c.desc)
+			assert.Equal(tt, c.expectedActions, act.Actions, c.desc)
+		})
+	}
+}
