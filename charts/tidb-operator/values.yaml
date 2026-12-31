@@ -7,6 +7,7 @@ clusterScoped: true
 # Enable read-only PTP allocation for newly created TiKV Pods on Azure Linux nodes.
 # If the webhook is unavailable or times out, new TiKV Pods can start without PTP
 # and get the device when recreated after the webhook recovers.
+# For the separate TiKV lease fencing settings and metrics, see docs/azure-hyperv-ptp.md.
 azureHypervPTP:
   enabled: false
   # Default plugin image for upstream revision 0ae001198898ea589dc7b18546f1052d87ee611a.
