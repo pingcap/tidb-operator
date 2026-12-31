@@ -1,4 +1,4 @@
-{{- if .Values.admissionWebhook.create }}
+{{- if or .Values.admissionWebhook.create (.Values.azureHypervPTP).enabled }}
 apiVersion: apiregistration.k8s.io/v1
 kind: APIService
 metadata:
@@ -23,6 +23,7 @@ spec:
   service:
     name: tidb-admission-webhook
     namespace: {{ .Release.Namespace }}
+{{- if .Values.admissionWebhook.create }}
 ---
 {{- if .Values.admissionWebhook.validation.statefulSets }}
 apiVersion: admissionregistration.k8s.io/v1
@@ -131,5 +132,44 @@ webhooks:
         apiGroups: [ "pingcap.com"]
         apiVersions: ["v1alpha1"]
         resources: ["tidbclusters"]
+{{- end }}
+{{- end }}
+{{- if (.Values.azureHypervPTP).enabled }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: tidb-azure-hyperv-ptp
+webhooks:
+  - name: hyperv-ptp.tidb.pingcap.com
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Ignore
+    timeoutSeconds: 2
+    {{- if or .Values.azureHypervPTP.namespaces (not .Values.clusterScoped) }}
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: {{ .Values.azureHypervPTP.namespaces | default (list .Release.Namespace) | toJson }}
+    {{- end }}
+    objectSelector:
+      matchLabels:
+        app.kubernetes.io/managed-by: tidb-operator
+        app.kubernetes.io/component: tikv
+    rules:
+      - operations: ["CREATE"]
+        apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["pods"]
+        scope: Namespaced
+    clientConfig:
+      service:
+        name: kubernetes
+        namespace: default
+        path: /apis/admission.tidb.pingcap.com/v1alpha1/hypervptpmutations
+      {{- with .Values.admissionWebhook.cabundle }}
+      caBundle: {{ . }}
+      {{- end }}
 {{- end }}
 {{- end }}

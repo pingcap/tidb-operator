@@ -1,4 +1,4 @@
-{{- if .Values.admissionWebhook.create }}
+{{- if or .Values.admissionWebhook.create (.Values.azureHypervPTP).enabled }}
 apiVersion: v1
 kind: Service
 metadata:

@@ -70,7 +70,8 @@ cat >> $TMP_ADMISSION_WEBHOOK_DEPLOYMENT <<EOF
               name: coverage
 EOF
 tail -n +$(($line+1)) $ADMISSION_WEBHOOK_DEPLOYMENT >> $TMP_ADMISSION_WEBHOOK_DEPLOYMENT
-sed -i 's/^{{\- end }}$//g' $TMP_ADMISSION_WEBHOOK_DEPLOYMENT
+# Move only the outer Helm condition's closing line past the coverage volume.
+sed -i '$s/^{{- end }}$//' "$TMP_ADMISSION_WEBHOOK_DEPLOYMENT"
 cat >> $TMP_ADMISSION_WEBHOOK_DEPLOYMENT << EOF
         - name: coverage
           hostPath:

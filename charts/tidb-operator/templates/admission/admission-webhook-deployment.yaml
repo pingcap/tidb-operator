@@ -1,4 +1,12 @@
-{{- if .Values.admissionWebhook.create }}
+{{- if or .Values.admissionWebhook.create (.Values.azureHypervPTP).enabled }}
+{{- if (.Values.azureHypervPTP).enabled }}
+{{- /* Reject old release tags before changing the shared admission deployment. */}}
+{{- $image := first (splitList "@" .Values.operatorImage) }}
+{{- $tag := regexFind `:v?[0-9]+\.[0-9]+\.[0-9]+(-fips)?$` $image | trimPrefix ":" | trimSuffix "-fips" }}
+{{- if and $tag (semverCompare "<=1.6.6" $tag) }}
+{{- fail (printf "operatorImage %s predates --azure-hyperv-ptp. Use a PTP-capable Operator image. For upgrades, load the new chart defaults with --reset-then-reuse-values." $image) }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -41,6 +49,9 @@ spec:
             - /usr/local/bin/tidb-admission-webhook
             # use > 1024 port, then we can run it as non-root user
             - --secure-port=6443
+            {{- if (.Values.azureHypervPTP).enabled }}
+            - --azure-hyperv-ptp
+            {{- end }}
             {{- if eq .Values.admissionWebhook.apiservice.insecureSkipTLSVerify false }}
             - --tls-cert-file=/var/serving-cert/tls.crt
             - --tls-private-key-file=/var/serving-cert/tls.key
