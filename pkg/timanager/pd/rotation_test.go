@@ -30,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/record"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
@@ -78,7 +79,8 @@ func TestCachedPDClientRotation(t *testing.T) {
 	isolated.Namespace = "b"
 	isolated.Data["tls.crt"], isolated.Data["tls.key"] = other, otherKey
 	c := client.NewFakeClient(secret, isolated)
-	newClient := NewUnderlayClientFunc(c)
+	events := record.NewFakeRecorder(10)
+	newClient := newUnderlayClientFunc(c, events)
 	pd, err := newClient(cluster)
 	require.NoError(t, err)
 	cluster.Namespace = "b"
@@ -105,6 +107,13 @@ func TestCachedPDClientRotation(t *testing.T) {
 		_, err = pd.GetHealth(ctx)
 		require.ErrorContains(t, err, "a/db-cluster-client-secret")
 		require.NotContains(t, err.Error(), "synthetic-invalid-key")
+		select {
+		case event := <-events.Events:
+			require.Contains(t, event, "Warning "+PDConnectionFailed)
+			require.NotContains(t, event, "synthetic-invalid-key")
+		default:
+			t.Fatal("missing PD connection failure event")
+		}
 		_, err = peer.GetHealth(ctx)
 		require.NoError(t, err)
 		require.EqualValues(t, 3, <-seen)

@@ -18,11 +18,19 @@ mismatched pair fails that handshake. Check the Secret name and key names in
 the client error, correct the Secret and retry. No restart or cluster
 registration is required.
 
-HTTP clients with TLS and keep-alive use a connection pool for 27 to 30
-minutes. The Operator staggers rotation to avoid simultaneous reconnects.
+By default, HTTP clients with TLS and keep-alive use a pool for 27 to 30
+minutes. Set `--tls-transport-max-lifetime` to a positive duration to adjust
+the upper bound. The flag overrides `TLS_TRANSPORT_MAX_LIFETIME`. The Operator
+shortens each lifetime by up to 10% to stagger reconnects.
 The first request after expiry uses a fresh pool and performs a new TLS
 handshake. Requests already using the old pool can finish. Idle connections
 close after 90 seconds by default. No background task opens connections.
+
+For PD HTTPS clients, the Operator reports Events on the Cluster. After
+the first response, transport failures produce a `PDConnectionFailed` Warning.
+The first successful 2xx response on each replacement pool produces a
+`PDTransportRotated` Normal Event. Kubernetes can combine repeated Events
+or drop them under load. Check the last occurrence time and count.
 
 This rotation does not cover PD etcd connections. Established connections
 retain their negotiated identity until closed by the client, peer or network.

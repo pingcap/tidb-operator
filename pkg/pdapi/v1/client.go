@@ -193,12 +193,17 @@ type pdClient struct {
 
 // NewPDClient returns a new PDClient
 func NewPDClient(address string, timeout time.Duration, tlsConfig *tls.Config) PDClient {
+	return NewPDClientWithObserver(address, timeout, tlsConfig, nil)
+}
+
+// NewPDClientWithObserver reports TLS transport events for a managed PD client.
+func NewPDClientWithObserver(address string, timeout time.Duration, tlsConfig *tls.Config, observer httputil.RotationObserver) PDClient {
 	return &pdClient{
 		url: address,
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport:     httputil.NewRotatingTransport(&http.Transport{TLSClientConfig: tlsConfig}),
+			Transport:     httputil.NewObservedTransport(&http.Transport{TLSClientConfig: tlsConfig}, observer),
 		},
 		tlsConfig:     tlsConfig,
 		pdEtcdClients: make(map[string]PDEtcdClient),

@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/client-go/tools/record"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/apicall"
@@ -187,7 +189,14 @@ func getPDMode(c client.Client, cluster *v1alpha1.Cluster) (v1alpha1.PDMode, err
 	return mode, nil
 }
 
-var NewUnderlayClientFunc = func(c client.Client) timanager.NewUnderlayClientFunc[*v1alpha1.Cluster, pdapi.PDClient] {
+func NewUnderlayClientFunc(c client.Client) timanager.NewUnderlayClientFunc[*v1alpha1.Cluster, pdapi.PDClient] {
+	return newUnderlayClientFunc(c, nil)
+}
+
+func newUnderlayClientFunc(
+	c client.Client,
+	recorder record.EventRecorder,
+) timanager.NewUnderlayClientFunc[*v1alpha1.Cluster, pdapi.PDClient] {
 	return func(cluster *v1alpha1.Cluster) (pdapi.PDClient, error) {
 		if cluster.Status.PD == "" {
 			return nil, fmt.Errorf("no pd addr, waiting until pd groups are created")
@@ -204,15 +213,23 @@ var NewUnderlayClientFunc = func(c client.Client) timanager.NewUnderlayClientFun
 			tlsConfig = cfg
 		}
 
+		if recorder != nil && tlsConfig != nil {
+			events := &transportEvents{recorder: recorder, cluster: cluster.DeepCopy()}
+			return pdapi.NewPDClientWithObserver(cluster.Status.PD, defaultTimeout, tlsConfig, events), nil
+		}
 		pc := pdapi.NewPDClient(cluster.Status.PD, defaultTimeout, tlsConfig)
 		return pc, nil
 	}
 }
 
 func NewPDClientManager(logger logr.Logger, c client.Client) PDClientManager {
+	return NewPDClientManagerWithRecorder(logger, c, nil)
+}
+
+func NewPDClientManagerWithRecorder(logger logr.Logger, c client.Client, recorder record.EventRecorder) PDClientManager {
 	m := timanager.NewManagerBuilder[*v1alpha1.Cluster, pdapi.PDClient, PDClient]().
 		WithLogger(logger).
-		WithNewUnderlayClientFunc(NewUnderlayClientFunc(c)).
+		WithNewUnderlayClientFunc(newUnderlayClientFunc(c, recorder)).
 		WithNewClientFunc(NewClientFunc(c)).
 		WithCacheKeysFunc(CacheKeysFunc(c)).
 		WithNewPollerFunc(&pdv1.Store{}, NewStorePoller).
@@ -221,4 +238,22 @@ func NewPDClientManager(logger logr.Logger, c client.Client) PDClientManager {
 		Build()
 
 	return m
+}
+
+const (
+	PDConnectionFailed = "PDConnectionFailed"
+	PDTransportRotated = "PDTransportRotated"
+)
+
+type transportEvents struct {
+	recorder record.EventRecorder
+	cluster  *v1alpha1.Cluster
+}
+
+func (e *transportEvents) RequestFailed(err error) {
+	e.recorder.Eventf(e.cluster, corev1.EventTypeWarning, PDConnectionFailed, "PD HTTPS request failed: %v", err)
+}
+
+func (e *transportEvents) RotationSucceeded() {
+	e.recorder.Event(e.cluster, corev1.EventTypeNormal, PDTransportRotated, "PD HTTPS request succeeded on a new TLS connection pool")
 }

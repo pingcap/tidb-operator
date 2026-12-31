@@ -27,6 +27,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type testObserver struct {
+	rotations atomic.Int32
+	failures  atomic.Int32
+}
+
+func (o *testObserver) RequestFailed(error) { o.failures.Add(1) }
+func (o *testObserver) RotationSucceeded()  { o.rotations.Add(1) }
+
 func TestRotatingTransport(t *testing.T) {
 	for _, proto := range []string{"HTTP/1.1", "HTTP/2.0"} {
 		t.Run(proto, func(t *testing.T) {
@@ -55,7 +63,8 @@ func testRotation(t *testing.T, proto string) {
 		handshakes.Add(1)
 		return &srv.TLS.Certificates[0], nil
 	}
-	client.Transport = NewRotatingTransport(base)
+	observer := &testObserver{}
+	client.Transport = NewObservedTransport(base, observer)
 	require.Equal(t, defaultIdleConnTimeout, base.IdleConnTimeout)
 
 	poll := func() {
@@ -75,11 +84,15 @@ func testRotation(t *testing.T, proto string) {
 		poll()
 	}
 	require.EqualValues(t, 1, handshakes.Load())
+	require.Zero(t, observer.rotations.Load())
 	for range 4 {
 		time.Sleep(time.Minute)
 		poll()
 	}
 	require.EqualValues(t, 2, handshakes.Load())
+	poll()
+	require.EqualValues(t, 1, observer.rotations.Load())
+	require.Zero(t, observer.failures.Load())
 	time.Sleep(defaultIdleConnTimeout + time.Second)
 	synctest.Wait()
 	require.EqualValues(t, 2, closed.Load())
@@ -98,10 +111,13 @@ func TestConcurrentRotation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		base := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
 		rt := NewRotatingTransport(base).(*rotatingTransport)
-		time.Sleep(maxTransportLifetime)
+		time.Sleep(MaxTransportLifetime)
 		pools := make(chan *http.Transport, 16)
 		for range cap(pools) {
-			go func() { pools <- rt.transport() }()
+			go func() {
+				pool, _ := rt.transport()
+				pools <- pool
+			}()
 		}
 		synctest.Wait()
 		close(pools)

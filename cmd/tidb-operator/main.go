@@ -91,6 +91,7 @@ import (
 	fm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tiflash"
 	tikvm "github.com/pingcap/tidb-operator/v2/pkg/timanager/tikv"
 	tsom "github.com/pingcap/tidb-operator/v2/pkg/timanager/tso"
+	httputil "github.com/pingcap/tidb-operator/v2/pkg/utils/http"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/informertest"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/kubefeat"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/tracker"
@@ -115,6 +116,15 @@ func main() {
 	var allowEmptyOldVersion bool
 	var skipCRDsManagement bool
 
+	const lifetimeFlag = "tls-transport-max-lifetime"
+	flag.DurationVar(&httputil.MaxTransportLifetime, lifetimeFlag, httputil.MaxTransportLifetime,
+		"Maximum lifetime of an HTTP connection pool with TLS and keep-alive.")
+	if value := os.Getenv("TLS_TRANSPORT_MAX_LIFETIME"); value != "" {
+		if err := flag.Set(lifetimeFlag, value); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	}
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metric endpoint binds to.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
 	flag.StringVar(&brConf.backupManagerImage, "backup-manager-image", "", "The image of backup-manager.")
@@ -153,6 +163,10 @@ func main() {
 	}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
+	if httputil.MaxTransportLifetime <= 0 {
+		fmt.Fprintln(os.Stderr, "--tls-transport-max-lifetime must be positive")
+		os.Exit(2)
+	}
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
@@ -275,7 +289,7 @@ func setup(ctx context.Context, mgr ctrl.Manager) error {
 	logger := mgr.GetLogger()
 
 	logger.Info("setup client manager")
-	pdcm := pdm.NewPDClientManager(mgr.GetLogger(), c)
+	pdcm := pdm.NewPDClientManagerWithRecorder(logger, c, mgr.GetEventRecorderFor("pd-client"))
 	tsocm := tsom.NewTSOClientManager(mgr.GetLogger(), c)
 	rmcm := rmm.NewResourceManagerClientManager(mgr.GetLogger(), c)
 	fcm := fm.NewTiFlashClientManager(mgr.GetLogger(), c)

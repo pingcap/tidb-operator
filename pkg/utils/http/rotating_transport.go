@@ -15,22 +15,34 @@
 package httputil
 
 import (
+	"context"
+	"errors"
 	"math/rand/v2"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-const (
-	maxTransportLifetime   = 30 * time.Minute
-	maxJitter              = maxTransportLifetime / 10
-	defaultIdleConnTimeout = 90 * time.Second
-)
+// MaxTransportLifetime is configured at startup, before creating any clients.
+var MaxTransportLifetime = 30 * time.Minute
+
+const defaultIdleConnTimeout = 90 * time.Second
+
+// RotationObserver receives failures after initial connectivity and the first 2xx
+// response from each replacement pool. Callbacks may run concurrently.
+type RotationObserver interface {
+	RequestFailed(error)
+	RotationSucceeded()
+}
 
 type rotatingTransport struct {
 	mu        sync.Mutex
 	current   *http.Transport
 	expiresAt time.Time
+	pending   *sync.Once
+	observer  RotationObserver
+	connected atomic.Bool
 }
 
 // NewRotatingTransport bounds how long a TLS connection pool can serve new
@@ -42,32 +54,53 @@ type rotatingTransport struct {
 // to the old pool can finish, then IdleConnTimeout reclaims idle connections
 // for both HTTP/1.1 and HTTP/2 without a background rotation loop.
 func NewRotatingTransport(base *http.Transport) http.RoundTripper {
+	return NewObservedTransport(base, nil)
+}
+
+// NewObservedTransport adds optional reporting to NewRotatingTransport.
+func NewObservedTransport(base *http.Transport, observer RotationObserver) http.RoundTripper {
 	if base.TLSClientConfig == nil || base.DisableKeepAlives {
 		return base
 	}
 	if base.IdleConnTimeout <= 0 {
 		base.IdleConnTimeout = defaultIdleConnTimeout
 	}
-	return &rotatingTransport{current: base, expiresAt: nextExpiration()}
+	return &rotatingTransport{current: base, expiresAt: nextExpiration(), observer: observer}
 }
 
 func nextExpiration() time.Time {
 	// Stagger reconnects across clients without exceeding the lifetime.
-	jitter := rand.N(maxJitter) //nolint:gosec // Jitter does not require cryptographic randomness.
-	return time.Now().Add(maxTransportLifetime - jitter)
+	const jitterDivisor = 10
+	jitter := rand.N(max(time.Nanosecond, MaxTransportLifetime/jitterDivisor)) //nolint:gosec // Non-security jitter.
+	return time.Now().Add(MaxTransportLifetime - jitter)
 }
 
-func (t *rotatingTransport) transport() *http.Transport {
+func (t *rotatingTransport) transport() (*http.Transport, *sync.Once) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-
 	if !time.Now().Before(t.expiresAt) {
 		t.current = t.current.Clone()
 		t.expiresAt = nextExpiration()
+		t.pending = &sync.Once{}
 	}
-	return t.current
+	return t.current, t.pending
 }
 
 func (t *rotatingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	return t.transport().RoundTrip(req)
+	tr, pending := t.transport()
+	resp, err := tr.RoundTrip(req)
+	if t.observer != nil {
+		switch {
+		// A service can still be starting when the client is registered. Report
+		// connection loss only after a response has established connectivity.
+		case err != nil && t.connected.Load() && !errors.Is(err, context.Canceled):
+			t.observer.RequestFailed(err)
+		case resp != nil:
+			t.connected.Store(true)
+			if pending != nil && resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+				pending.Do(t.observer.RotationSucceeded)
+			}
+		}
+	}
+	return resp, err
 }
