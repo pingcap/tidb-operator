@@ -167,7 +167,7 @@ func NewTiKVClient(url string, timeout time.Duration, tlsConfig *tls.Config, dis
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport: &http.Transport{
+			Transport: httputil.NewRotatingTransport(&http.Transport{
 				TLSClientConfig:       tlsConfig,
 				DisableKeepAlives:     disableKeepalive,
 				ResponseHeaderTimeout: 10 * time.Second,
@@ -175,7 +175,7 @@ func NewTiKVClient(url string, timeout time.Duration, tlsConfig *tls.Config, dis
 				DialContext: (&net.Dialer{
 					Timeout: 10 * time.Second,
 				}).DialContext,
-			},
+			}),
 		},
 	}
 }

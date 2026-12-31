@@ -79,7 +79,7 @@ func NewTiProxyClient(addr string, timeout time.Duration, tlsConfig *tls.Config)
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport: &http.Transport{
+			Transport: httputil.NewRotatingTransport(&http.Transport{
 				TLSClientConfig:       tlsConfig,
 				DisableKeepAlives:     disableKeepalive,
 				ResponseHeaderTimeout: 10 * time.Second,
@@ -87,7 +87,7 @@ func NewTiProxyClient(addr string, timeout time.Duration, tlsConfig *tls.Config)
 				DialContext: (&net.Dialer{
 					Timeout: 10 * time.Second,
 				}).DialContext,
-			},
+			}),
 		},
 	}
 }

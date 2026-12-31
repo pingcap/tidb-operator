@@ -198,7 +198,7 @@ func NewPDClient(address string, timeout time.Duration, tlsConfig *tls.Config) P
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport:     &http.Transport{TLSClientConfig: tlsConfig},
+			Transport:     httputil.NewRotatingTransport(&http.Transport{TLSClientConfig: tlsConfig}),
 		},
 		tlsConfig:     tlsConfig,
 		pdEtcdClients: make(map[string]PDEtcdClient),

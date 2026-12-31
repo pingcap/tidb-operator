@@ -59,14 +59,14 @@ func NewTiFlashClient(url string, timeout time.Duration, tlsConfig *tls.Config) 
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport: &http.Transport{
+			Transport: httputil.NewRotatingTransport(&http.Transport{
 				TLSClientConfig:       tlsConfig,
 				ResponseHeaderTimeout: 10 * time.Second,
 				TLSHandshakeTimeout:   10 * time.Second,
 				DialContext: (&net.Dialer{
 					Timeout: 10 * time.Second,
 				}).DialContext,
-			},
+			}),
 		},
 	}
 }

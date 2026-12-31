@@ -67,7 +67,6 @@ func TestCachedPDClientRotation(t *testing.T) {
 		}
 		return nil
 	}
-	srv.Config.SetKeepAlivesEnabled(false)
 	srv.StartTLS()
 	defer srv.Close()
 	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
@@ -99,6 +98,8 @@ func TestCachedPDClientRotation(t *testing.T) {
 		}
 		require.NoError(t, c.Update(ctx, s))
 	}
+	// Force a new handshake to exercise invalid Secret updates with keep-alive enabled.
+	srv.CloseClientConnections()
 	for _, bad := range [][]byte{nil, []byte("synthetic-invalid-key"), key} {
 		update(second, bad)
 		_, err = pd.GetHealth(ctx)

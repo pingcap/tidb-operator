@@ -51,9 +51,9 @@ func TaskContextInfoFromDM(state *ReconcileContext, c client.Client) task.Task {
 			httpClient = &http.Client{
 				CheckRedirect: httputil.RejectRedirect,
 				Timeout:       healthCheckTimeout,
-				Transport: &http.Transport{
+				Transport: httputil.NewRotatingTransport(&http.Transport{
 					TLSClientConfig: tlsConfig,
-				},
+				}),
 			}
 			scheme = "https"
 		} else {

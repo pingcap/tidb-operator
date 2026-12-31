@@ -18,8 +18,14 @@ mismatched pair fails that handshake. Check the Secret name and key names in
 the client error, correct the Secret and retry. No restart or cluster
 registration is required.
 
-Established connections retain their negotiated identity until closed by
-the client, peer or network. There is no deadline for persistent connections.
+HTTP clients with TLS and keep-alive use a connection pool for 27 to 30
+minutes. The Operator staggers rotation to avoid simultaneous reconnects.
+The first request after expiry uses a fresh pool and performs a new TLS
+handshake. Requests already using the old pool can finish. Idle connections
+close after 90 seconds by default. No background task opens connections.
+
+This rotation does not cover PD etcd connections. Established connections
+retain their negotiated identity until closed by the client, peer or network.
 To verify a rotation, check the client certificate serial in server-side
 TLS diagnostics on a fresh connection and monitor PD polling errors. For
 urgent retirement, drain old connections at the server. Issuance, revocation

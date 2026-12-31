@@ -62,7 +62,7 @@ func NewTSOClient(url string, timeout time.Duration, tlsConfig *tls.Config) TSOC
 		httpClient: &http.Client{
 			CheckRedirect: httputil.RejectRedirect,
 			Timeout:       timeout,
-			Transport:     &http.Transport{TLSClientConfig: tlsConfig},
+			Transport:     httputil.NewRotatingTransport(&http.Transport{TLSClientConfig: tlsConfig}),
 		},
 		tlsConfig: tlsConfig,
 	}
