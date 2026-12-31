@@ -28,8 +28,9 @@ close after 90 seconds by default. No background task opens connections.
 
 For PD HTTPS clients, the Operator reports Events on the Cluster. After
 the first response, transport failures produce a `PDConnectionFailed` Warning.
-The first successful 2xx response on each replacement pool produces a
-`PDTransportRotated` Normal Event. Kubernetes can combine repeated Events
+The first HTTP response on each replacement pool produces a
+`PDTransportRotated` Normal Event regardless of the HTTP status code.
+This confirms TLS connectivity. Kubernetes can combine repeated Events
 or drop them under load. Check the last occurrence time and count.
 
 This rotation does not cover PD etcd connections. Established connections

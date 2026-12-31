@@ -121,7 +121,7 @@ func watchPDRotation(ctx context.Context, f *framework.Framework, rv string, exp
 			if ev.LastTimestamp.Time.After(last) {
 				last = ev.LastTimestamp.Time
 				rotations++
-				ginkgo.By(fmt.Sprintf("PD HTTPS request succeeded on a new pool at %s", last))
+				ginkgo.By(fmt.Sprintf("Received a PD HTTPS response on a new pool at %s", last))
 			}
 		}
 		return rotations == 2, nil

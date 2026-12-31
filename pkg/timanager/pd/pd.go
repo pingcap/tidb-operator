@@ -255,5 +255,5 @@ func (e *transportEvents) RequestFailed(err error) {
 }
 
 func (e *transportEvents) RotationSucceeded() {
-	e.recorder.Event(e.cluster, corev1.EventTypeNormal, PDTransportRotated, "PD HTTPS request succeeded on a new TLS connection pool")
+	e.recorder.Event(e.cluster, corev1.EventTypeNormal, PDTransportRotated, "Received a PD HTTPS response on a new connection pool")
 }

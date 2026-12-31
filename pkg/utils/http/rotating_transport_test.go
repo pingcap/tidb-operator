@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -37,18 +38,20 @@ func (o *testObserver) RotationSucceeded()  { o.rotations.Add(1) }
 
 func TestRotatingTransport(t *testing.T) {
 	for _, proto := range []string{"HTTP/1.1", "HTTP/2.0"} {
-		t.Run(proto, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				testRotation(t, proto)
+		for _, status := range []int{http.StatusNoContent, http.StatusInternalServerError} {
+			t.Run(proto+"/"+strconv.Itoa(status), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					testRotation(t, proto, status)
+				})
 			})
-		})
+		}
 	}
 }
 
-func testRotation(t *testing.T, proto string) {
+func testRotation(t *testing.T, proto string, status int) {
 	var handshakes, closed atomic.Int32
 	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
+		w.WriteHeader(status)
 	}))
 	srv.EnableHTTP2 = proto == "HTTP/2.0"
 	srv.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS12}
@@ -74,6 +77,7 @@ func testRotation(t *testing.T, proto string) {
 		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
 		require.Equal(t, proto, resp.Proto)
+		require.Equal(t, status, resp.StatusCode)
 		synctest.Wait()
 	}
 

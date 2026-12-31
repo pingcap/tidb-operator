@@ -29,7 +29,7 @@ var MaxTransportLifetime = 30 * time.Minute
 
 const defaultIdleConnTimeout = 90 * time.Second
 
-// RotationObserver receives failures after initial connectivity and the first 2xx
+// RotationObserver receives failures after initial connectivity and the first HTTP
 // response from each replacement pool. Callbacks may run concurrently.
 type RotationObserver interface {
 	RequestFailed(error)
@@ -97,7 +97,7 @@ func (t *rotatingTransport) RoundTrip(req *http.Request) (*http.Response, error)
 			t.observer.RequestFailed(err)
 		case resp != nil:
 			t.connected.Store(true)
-			if pending != nil && resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+			if pending != nil {
 				pending.Do(t.observer.RotationSucceeded)
 			}
 		}
