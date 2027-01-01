@@ -92,7 +92,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(TiKVNewer(kvg, updateRevision, state.FeatureGates())).
+			WithNewFactory(TiKVNewer(kvg, updateRevision, features.ForObject[scope.TiKVGroup](state.Cluster(), kvg))).
 			WithAddHooks(
 				updater.AllocateName[scope.TiKV](allocator),
 				topoPolicy,
@@ -142,7 +142,7 @@ func TiKVNewer(kvg *v1alpha1.TiKVGroup, rev string, fg features.Gates) updater.N
 				Offline:          ptr.To(false),
 			},
 		}
-		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
+		if fg.IsEnabled(metav1alpha1.ClusterSubdomain) {
 			tikv.Spec.Subdomain = coreutil.ClusterSubdomain(kvg.Spec.Cluster.Name)
 		}
 

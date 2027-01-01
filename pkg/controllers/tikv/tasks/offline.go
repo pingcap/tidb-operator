@@ -48,7 +48,7 @@ func TaskOfflineStore(state *ReconcileContext, m pdm.PDClientManager, c client.C
 
 		// If the store is nil, it means the store has been deleted or not created yet.
 		// No need to check if leaders are evicted.
-		if state.Store != nil && isOffline && !features.NewFromCluster(state.Cluster().Spec.FeatureGates).Enabled(meta.TiKVSequentialScaleIn) {
+		if state.Store != nil && isOffline && !features.ForCluster(state.Cluster()).IsEnabled(meta.TiKVSequentialScaleIn) {
 			state.ShouldEvictLeader = true
 
 			if err := CheckTiKVLeadersEvictedOrTimeout(tikv, defaultLeaderEvictTimeout); err != nil {
@@ -62,7 +62,7 @@ func TaskOfflineStore(state *ReconcileContext, m pdm.PDClientManager, c client.C
 			return task.Wait().With("pd client is not registered")
 		}
 
-		isSelected := !features.NewFromCluster(state.Cluster().Spec.FeatureGates).Enabled(meta.TiKVSequentialScaleIn) ||
+		isSelected := !features.ForCluster(state.Cluster()).IsEnabled(meta.TiKVSequentialScaleIn) ||
 			tikv.Annotations[v1alpha1.AnnoKeySelectedToDelete] == v1alpha1.AnnoValTrue
 
 		if err := common.TaskOfflineStore[scope.TiKV](
@@ -82,7 +82,7 @@ func TaskOfflineStore(state *ReconcileContext, m pdm.PDClientManager, c client.C
 
 			// PD may reject scale-in while there are too few stores. Keep
 			// reconciling routes even during deletion or after the last ref was removed.
-			if isOffline && state.FeatureGates().Enabled(meta.TiKVWorkerScaleToZero) {
+			if isOffline && features.ForObject[scope.TiKV](state.Cluster(), state.Object()).IsEnabled(meta.TiKVWorkerScaleToZero) {
 				return task.Retry(0).With("cannot offline store: %v", err)
 			}
 			return task.Fail().With("%v", err)

@@ -51,7 +51,7 @@ func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventR
 		ck := state.Cluster()
 		obj := state.Object()
 		logger := logr.FromContextOrDiscard(ctx)
-		expected := newPod(ck, obj, state.FeatureGates())
+		expected := newPod(ck, obj)
 		pod := state.Pod()
 		if pod == nil {
 			if err := c.Apply(ctx, expected); err != nil {
@@ -140,7 +140,8 @@ func preDeleteCheck(
 	return false, nil
 }
 
-func newPod(cluster *v1alpha1.Cluster, tso *v1alpha1.TSO, fg features.Gates) *corev1.Pod {
+func newPod(cluster *v1alpha1.Cluster, tso *v1alpha1.TSO) *corev1.Pod {
+	fg := features.ForObject[scope.TSO](cluster, tso)
 	vols := []corev1.Volume{
 		{
 			Name: v1alpha1.VolumeNameConfig,
@@ -227,7 +228,7 @@ func newPod(cluster *v1alpha1.Cluster, tso *v1alpha1.TSO, fg features.Gates) *co
 		},
 	}
 
-	if fg.Enabled(metav1alpha1.UseTSOReadyAPI) {
+	if fg.IsEnabled(metav1alpha1.UseTSOReadyAPI) {
 		pod.Spec.Containers[0].ReadinessProbe = buildReadinessProbe(cluster, coreutil.TSOClientPort(tso))
 	}
 

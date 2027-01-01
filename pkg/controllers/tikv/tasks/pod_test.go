@@ -30,8 +30,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	pdapi "github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
@@ -555,7 +553,6 @@ func TestTaskPod(t *testing.T) {
 			for _, obj := range c.objs {
 				require.NoError(tt, fc.Apply(ctx, obj), c.desc)
 			}
-			task.RunTask(ctx, common.TaskContextFeatureGates(c.state))
 
 			ctrl := gomock.NewController(tt)
 			var manager pdm.PDClientManager
@@ -598,7 +595,7 @@ func TestTaskPod(t *testing.T) {
 			assert.Equal(tt, c.expectedShouldEvict, c.state.ShouldEvictLeader, c.desc)
 
 			if c.expectUpdatedPod {
-				expectedPod := newPod(c.state.Cluster(), c.state.Object(), nil, c.state.FeatureGates())
+				expectedPod := newPod(c.state.Cluster(), c.state.Object(), nil)
 				actual := c.state.Pod().DeepCopy()
 				actual.Kind = ""
 				actual.APIVersion = ""
@@ -610,7 +607,7 @@ func TestTaskPod(t *testing.T) {
 }
 
 func fakePod(c *v1alpha1.Cluster, tikv *v1alpha1.TiKV) *corev1.Pod {
-	return newPod(c, tikv, nil, features.NewFromFeatures(nil))
+	return newPod(c, tikv, nil)
 }
 
 func setLeadersEvicted(tikv *v1alpha1.TiKV) {

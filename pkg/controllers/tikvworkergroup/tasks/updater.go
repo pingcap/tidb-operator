@@ -104,7 +104,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(maxSurge).
 			WithMaxUnavailable(maxUnavailable).
 			WithRevision(updateRevision).
-			WithNewFactory(TiKVWorkerNewer(obj, updateRevision, state.FeatureGates())).
+			WithNewFactory(TiKVWorkerNewer(obj, updateRevision, features.ForObject[scope.TiKVWorkerGroup](state.Cluster(), obj))).
 			WithAddHooks(
 				updater.AllocateName[scope.TiKVWorker](allocator),
 				topoPolicy,
@@ -175,7 +175,7 @@ func TiKVWorkerNewer(wg *v1alpha1.TiKVWorkerGroup, rev string, fg features.Gates
 				TiKVWorkerTemplateSpec: *spec,
 			},
 		}
-		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
+		if fg.IsEnabled(metav1alpha1.ClusterSubdomain) {
 			w.Spec.Subdomain = coreutil.ClusterSubdomain(wg.Spec.Cluster.Name)
 		}
 

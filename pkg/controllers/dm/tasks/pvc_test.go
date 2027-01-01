@@ -52,7 +52,7 @@ func TestPVCBuilder(t *testing.T) {
 				dm.Spec.DataVolume.Storage = size
 			})
 
-			pvcs := PVCBuilder().NewPVCs(cluster, dm, features.NewFromFeatures(nil))
+			pvcs := PVCBuilder().NewPVCs(cluster, dm, features.Features{})
 			if assert.Len(t, pvcs, 1) {
 				pvc := pvcs[0]
 				assert.Equal(t, "data-aaa-dm-master-0", pvc.Name)
@@ -95,7 +95,7 @@ func TestPVCBuilderAppliesDataAndAdditionalVolumeOverlays(t *testing.T) {
 		}
 	})
 
-	pvcs := PVCBuilder().NewPVCs(cluster, dm, features.NewFromFeatures(nil))
+	pvcs := PVCBuilder().NewPVCs(cluster, dm, features.Features{})
 	require.Len(t, pvcs, 2)
 	assert.Equal(t, "dm-master", pvcs[0].Labels["cloud-tag"])
 	assert.Equal(t, "data", pvcs[0].Annotations["owner"])

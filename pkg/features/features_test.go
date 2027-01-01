@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 )
 
@@ -30,14 +31,16 @@ func TestClusterFeatures(t *testing.T) {
 		{Name: "Beta", Enabled: &disabled},
 		{Name: "Explicit", Enabled: &enabled},
 	}
-	configured := NewFromCluster(spec)
+	c := &v1alpha1.Cluster{}
+	c.Spec.FeatureGates = spec
+	configured := ForCluster(c)
 	want := []meta.Feature{"Alpha", "Explicit", "NewBeta"}
 	if got := ClusterFeatures(spec); !reflect.DeepEqual(got, want) {
 		t.Fatalf("wrong propagated features: got %v, want %v", got, want)
 	}
-	group := NewFromFeatures(ClusterFeatures(spec))
+	group := Features(ClusterFeatures(spec))
 	for _, name := range []meta.Feature{"Alpha", "Beta", "NewBeta", "Explicit", "Unknown"} {
-		if group.Enabled(name) != configured.Enabled(name) {
+		if group.IsEnabled(name) != configured.IsEnabled(name) {
 			t.Fatalf("propagated gate mismatch for %s", name)
 		}
 	}

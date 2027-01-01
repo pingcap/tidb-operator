@@ -43,8 +43,6 @@ type state struct {
 	storeBusy     bool
 
 	healthy bool
-
-	stateutil.WithFeatureGates
 }
 
 type State interface {
@@ -56,7 +54,6 @@ type State interface {
 	stateutil.RWPod
 	stateutil.RWHealth
 	stateutil.RWStore
-	stateutil.RWFeatureGates
 }
 
 func NewState(key types.NamespacedName) State {

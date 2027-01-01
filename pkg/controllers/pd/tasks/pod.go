@@ -54,7 +54,7 @@ const (
 func TaskPod(state *ReconcileContext, c client.Client, recorder ...record.EventRecorder) task.Task {
 	return task.NameTaskFunc("Pod", func(ctx context.Context) task.Result {
 		logger := logr.FromContextOrDiscard(ctx)
-		expected := newPod(state.Cluster(), state.Object(), state.FeatureGates(), state.ClusterID, state.MemberID)
+		expected := newPod(state.Cluster(), state.Object(), state.ClusterID, state.MemberID)
 		pod := state.Pod()
 		if pod == nil {
 			// We have to refresh cache of members to make sure a pd without pod is unhealthy.
@@ -141,7 +141,8 @@ func preDeleteCheck(
 	return false, nil
 }
 
-func newPod(cluster *v1alpha1.Cluster, pd *v1alpha1.PD, g features.Gates, clusterID, memberID string) *corev1.Pod {
+func newPod(cluster *v1alpha1.Cluster, pd *v1alpha1.PD, clusterID, memberID string) *corev1.Pod {
+	g := features.ForObject[scope.PD](cluster, pd)
 	vols := []corev1.Volume{
 		{
 			Name: v1alpha1.VolumeNameConfig,
@@ -242,18 +243,18 @@ func newPod(cluster *v1alpha1.Cluster, pd *v1alpha1.PD, g features.Gates, cluste
 		},
 	}
 
-	if !g.Enabled(metav1alpha1.DisablePDDefaultReadinessProbe) {
+	if !g.IsEnabled(metav1alpha1.DisablePDDefaultReadinessProbe) {
 		pod.Spec.Containers[0].ReadinessProbe = buildPDReadinessProbe(coreutil.PDClientPort(pd))
 	}
 
-	if g.Enabled(metav1alpha1.UsePDReadyAPI) {
+	if g.IsEnabled(metav1alpha1.UsePDReadyAPI) {
 		version := semver.MustParse(pd.Spec.Version)
 		if compatibility.Check(version, compatibility.PDReadyAPI) {
 			pod.Spec.Containers[0].ReadinessProbe = buildPDReadinessProbeWithReadyAPI(cluster, coreutil.PDClientPort(pd), false)
 		}
 	}
 
-	if g.Enabled(metav1alpha1.UsePDReadyAPIV2) {
+	if g.IsEnabled(metav1alpha1.UsePDReadyAPIV2) {
 		pod.Spec.Containers[0].ReadinessProbe = buildPDReadinessProbeWithReadyAPI(cluster, coreutil.PDClientPort(pd), true)
 	}
 

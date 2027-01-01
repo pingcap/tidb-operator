@@ -29,7 +29,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/adoption"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -281,8 +280,6 @@ func TestTaskUpdater(t *testing.T) {
 		t.Run(c.desc, func(tt *testing.T) {
 			tt.Parallel()
 
-			task.RunTask(context.Background(), common.TaskContextFeatureGates(c.state))
-
 			ctx := context.Background()
 			c.objs = append(c.objs, c.state.Object(), c.state.Cluster())
 			fc := client.NewFakeClient(c.objs...)
@@ -311,7 +308,7 @@ func TestTaskUpdater(t *testing.T) {
 }
 
 func fakeAvailableTiDB(name string, dbg *v1alpha1.TiDBGroup, rev string) *v1alpha1.TiDB {
-	f := newFactory(nil, dbg, rev, features.NewFromFeatures(nil))
+	f := newFactory(nil, dbg, rev, features.Features{})
 
 	return fake.FakeObj(name, func(obj *v1alpha1.TiDB) *v1alpha1.TiDB {
 		tidb := f.New()

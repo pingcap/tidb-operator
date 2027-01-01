@@ -27,7 +27,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
@@ -162,7 +161,6 @@ func TestTaskUpdaterAnnotatesOnlyHPAScaleIn(t *testing.T) {
 				},
 				updateRevision: newRevision,
 			}
-			task.RunTask(context.Background(), common.TaskContextFeatureGates(s))
 
 			fc := client.NewFakeClient(proxyg, s.cluster)
 			for _, obj := range s.proxies {
@@ -233,7 +231,6 @@ func TestTaskUpdaterManualScaleInClearsStaleHPAAnnotation(t *testing.T) {
 		proxies:        proxies,
 		updateRevision: newRevision,
 	}
-	task.RunTask(context.Background(), common.TaskContextFeatureGates(s))
 
 	fc := client.NewFakeClient(proxyg, s.cluster)
 	for _, obj := range s.proxies {

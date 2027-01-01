@@ -89,7 +89,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(ResourceManagerNewer(obj, updateRevision, state.FeatureGates())).
+			WithNewFactory(ResourceManagerNewer(obj, updateRevision, features.ForObject[scope.ResourceManagerGroup](state.Cluster(), obj))).
 			WithAddHooks(
 				updater.AllocateName[scope.ResourceManager](allocator),
 				topoPolicy,
@@ -137,7 +137,7 @@ func ResourceManagerNewer(rmg *v1alpha1.ResourceManagerGroup, rev string, fg fea
 			},
 		}
 
-		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
+		if fg.IsEnabled(metav1alpha1.ClusterSubdomain) {
 			rm.Spec.Subdomain = coreutil.ClusterSubdomain(rmg.Spec.Cluster.Name)
 		}
 

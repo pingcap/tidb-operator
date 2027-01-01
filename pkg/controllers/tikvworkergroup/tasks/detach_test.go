@@ -36,7 +36,7 @@ func TestWorkerDetached(t *testing.T) {
 	wg := &v1alpha1.TiKVWorkerGroup{ObjectMeta: metav1.ObjectMeta{Name: "wg", UID: "uid", Generation: 3}}
 	kv := &v1alpha1.TiKV{ObjectMeta: metav1.ObjectMeta{Generation: 7}}
 	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{Worker: v1alpha1.WorkerReference{Name: wg.Name}}
-	fg := features.NewFromFeatures([]meta.Feature{meta.TiKVWorkerScaleToZero, meta.TiKVConfigHotReload})
+	fg := features.Features{meta.TiKVWorkerScaleToZero, meta.TiKVConfigHotReload}
 	const key = coreutil.AnnoKeyWorkerGroupAttachments
 	const detached = `{"wg":{"uid":"uid","generation":3,"attached":false}}`
 	const attached = `{"wg":{"uid":"uid","generation":2,"attached":true}}`
@@ -55,7 +55,7 @@ func TestWorkerDetached(t *testing.T) {
 	kv.Status.Conditions = []metav1.Condition{{Type: v1alpha1.CondReady, Status: metav1.ConditionFalse}}
 	kv.Annotations[key] = detached
 	require.True(t, workerDetached(kv, wg, fg))
-	require.False(t, workerDetached(kv, wg, features.NewFromFeatures(nil)))
+	require.False(t, workerDetached(kv, wg, features.Features{}))
 	kv.DeletionTimestamp = ptr.To(metav1.Now())
 	kv.Status.Conditions = []metav1.Condition{{Type: v1alpha1.CondSynced, Status: metav1.ConditionFalse}}
 	require.True(t, workerDetached(kv, wg, fg))
@@ -93,7 +93,6 @@ func TestScaleInUsesConsumerFeatures(t *testing.T) {
 	tikv := rc.TiKV()
 	rc.SetCluster(cluster)
 	require.Same(t, cluster, tikv.Cluster())
-	rc.SetFeatureGates(features.NewFromCluster(cluster.Spec.FeatureGates))
 	fc := client.NewFakeClient(kv)
 	res, _ := task.RunTask(t.Context(), TaskContextTiKVs(rc, fc))
 	require.Equal(t, task.SComplete, res.Status())
@@ -103,7 +102,7 @@ func TestScaleInUsesConsumerFeatures(t *testing.T) {
 	require.Contains(t, res.Message(), "consumer")
 	// Without FeatureModification, legacy routing uses the coprocessor group.
 	kv.Spec.Features = nil
-	require.True(t, workerDetached(kv, wg, tikv.FeatureGates(kv)))
+	require.True(t, workerDetached(kv, wg, features.ForObject[scope.TiKV](tikv.Cluster(), kv)))
 }
 
 func TestTiKVDetachCondition(t *testing.T) {

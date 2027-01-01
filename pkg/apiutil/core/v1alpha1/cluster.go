@@ -50,10 +50,6 @@ func EnabledFeatures(c *v1alpha1.Cluster) []metav1alpha1.Feature {
 	return features.ClusterFeatures(c.Spec.FeatureGates)
 }
 
-func IsFeatureEnabled(c *v1alpha1.Cluster, f metav1alpha1.Feature) bool {
-	return features.NewFromCluster(c.Spec.FeatureGates).Enabled(f)
-}
-
 // ClusterSubdomain returns the subdomain for all components of the cluster
 func ClusterSubdomain(clusterName string) string {
 	// add a suffix to avoid svc name conflict

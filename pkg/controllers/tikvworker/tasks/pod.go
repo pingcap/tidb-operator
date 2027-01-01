@@ -29,7 +29,6 @@ import (
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/image"
 	"github.com/pingcap/tidb-operator/v2/pkg/overlay"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
@@ -48,7 +47,7 @@ func TaskPod(state State, c client.Client, recorder ...record.EventRecorder) tas
 		ck := state.Cluster()
 		obj := state.Object()
 		logger := logr.FromContextOrDiscard(ctx)
-		expected := newPod(ck, obj, state.FeatureGates())
+		expected := newPod(ck, obj)
 		pod := state.Pod()
 		if pod == nil {
 			if err := c.Apply(ctx, expected); err != nil {
@@ -82,7 +81,7 @@ func TaskPod(state State, c client.Client, recorder ...record.EventRecorder) tas
 	})
 }
 
-func newPod(cluster *v1alpha1.Cluster, w *v1alpha1.TiKVWorker, _ features.Gates) *corev1.Pod {
+func newPod(cluster *v1alpha1.Cluster, w *v1alpha1.TiKVWorker) *corev1.Pod {
 	vols := []corev1.Volume{
 		{
 			Name: v1alpha1.VolumeNameConfig,

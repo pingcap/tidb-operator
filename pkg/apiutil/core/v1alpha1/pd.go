@@ -20,6 +20,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 )
 
 func PDGroupClientPort(pdg *v1alpha1.PDGroup) int32 {
@@ -54,7 +55,7 @@ func PDPeerPort(pd *v1alpha1.PD) int32 {
 func PDServiceURL(c *v1alpha1.Cluster, pdg *v1alpha1.PDGroup) string {
 	svc := ClusterPD(c)
 	port := int32(v1alpha1.DefaultPDPortClient)
-	if !IsFeatureEnabled(c, metav1alpha1.MultiPDGroup) {
+	if !features.ForCluster(c).IsEnabled(metav1alpha1.MultiPDGroup) {
 		svc = pdg.Name + "-pd"
 		port = PDGroupClientPort(pdg)
 	}

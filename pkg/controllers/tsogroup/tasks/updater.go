@@ -93,7 +93,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(TSONewer(obj, updateRevision, state.FeatureGates())).
+			WithNewFactory(TSONewer(obj, updateRevision, features.ForObject[scope.TSOGroup](state.Cluster(), obj))).
 			WithAddHooks(
 				updater.AllocateName[scope.TSO](allocator),
 				topoPolicy,
@@ -146,7 +146,7 @@ func TSONewer(tg *v1alpha1.TSOGroup, rev string, fg features.Gates) updater.NewF
 				TSOTemplateSpec: *spec,
 			},
 		}
-		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
+		if fg.IsEnabled(metav1alpha1.ClusterSubdomain) {
 			tso.Spec.Subdomain = coreutil.ClusterSubdomain(tg.Spec.Cluster.Name)
 		}
 

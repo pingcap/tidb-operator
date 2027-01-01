@@ -76,11 +76,11 @@ func TestPVCBuilder(t *testing.T) {
 				c.patch(pvc)
 			}
 
-			fg := features.NewFromFeatures(nil)
+			fg := features.Features{}
 			if c.enableVAC {
-				fg = features.NewFromFeatures([]meta.Feature{
+				fg = features.Features{
 					meta.VolumeAttributesClass,
-				})
+				}
 			}
 
 			actual := PVCBuilder().NewPVCs(c.c, c.obj, fg)

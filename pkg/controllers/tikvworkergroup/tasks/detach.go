@@ -41,7 +41,7 @@ func TaskCheckTiKVDetached(state State) task.Task {
 		tikv := state.TiKV()
 		var pending []string
 		for _, kv := range tikv.InstanceSlice() {
-			if !workerDetached(kv, wg, tikv.FeatureGates(kv)) {
+			if !workerDetached(kv, wg, features.ForObject[scope.TiKV](tikv.Cluster(), kv)) {
 				pending = append(pending, kv.Name)
 			}
 		}
@@ -88,6 +88,6 @@ func workerDetached(kv *v1alpha1.TiKV, wg *v1alpha1.TiKVWorkerGroup, fg features
 		return true
 	}
 	// A referenced group needs confirmation for this exact scale-to-zero cycle.
-	return fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) && found &&
+	return fg.IsEnabled(metav1alpha1.TiKVWorkerScaleToZero) && found &&
 		record.UID == wg.UID && record.Generation == wg.Generation
 }

@@ -89,7 +89,7 @@ func TaskUpdater(state *ReconcileContext, c client.Client, af tracker.AllocateFa
 			WithMaxSurge(0).
 			WithMaxUnavailable(1).
 			WithRevision(updateRevision).
-			WithNewFactory(RouterNewer(obj, updateRevision, state.FeatureGates())).
+			WithNewFactory(RouterNewer(obj, updateRevision, features.ForObject[scope.RouterGroup](state.Cluster(), obj))).
 			WithAddHooks(
 				updater.AllocateName[scope.Router](allocator),
 				topoPolicy,
@@ -137,7 +137,7 @@ func RouterNewer(rg *v1alpha1.RouterGroup, rev string, fg features.Gates) update
 			},
 		}
 
-		if fg.Enabled(metav1alpha1.ClusterSubdomain) {
+		if fg.IsEnabled(metav1alpha1.ClusterSubdomain) {
 			router.Spec.Subdomain = coreutil.ClusterSubdomain(rg.Spec.Cluster.Name)
 		}
 

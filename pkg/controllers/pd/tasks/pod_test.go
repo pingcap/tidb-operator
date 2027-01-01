@@ -28,10 +28,7 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/controllers/common"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/pdapi/v1"
-	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 	pdm "github.com/pingcap/tidb-operator/v2/pkg/timanager/pd"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/fake"
@@ -548,7 +545,6 @@ func TestTaskPod(t *testing.T) {
 			}
 
 			c.state.PDClient = NewFakePDClient(t, acts...)
-			task.RunTask(context.Background(), common.TaskContextFeatureGates(c.state))
 
 			if c.unexpectedErr {
 				// cannot update pod
@@ -563,10 +559,8 @@ func TestTaskPod(t *testing.T) {
 
 			assert.Equal(tt, c.expectedPodIsTerminating, c.state.IsPodTerminating(), c.desc)
 
-			g := features.NewFromObject[scope.PD](c.state.Object())
-
 			if c.expectUpdatedPod {
-				expectedPod := newPod(c.state.Cluster(), c.state.Object(), g, "", "")
+				expectedPod := newPod(c.state.Cluster(), c.state.Object(), "", "")
 				actual := c.state.Pod().DeepCopy()
 				actual.Kind = ""
 				actual.APIVersion = ""
@@ -606,6 +600,5 @@ func transferLeader(ctx context.Context, name string, err error) action {
 }
 
 func fakePod(c *v1alpha1.Cluster, pd *v1alpha1.PD) *corev1.Pod {
-	g := features.NewFromObject[scope.PD](pd)
-	return newPod(c, pd, g, "", "")
+	return newPod(c, pd, "", "")
 }

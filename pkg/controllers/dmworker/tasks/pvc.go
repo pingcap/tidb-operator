@@ -58,7 +58,7 @@ func PVCBuilder() common.PVCBuilder[*v1alpha1.DMWorker] {
 						StorageClassName: relayVol.StorageClassName,
 					},
 				}
-				if fg.Enabled(meta.VolumeAttributesClass) {
+				if fg.IsEnabled(meta.VolumeAttributesClass) {
 					relayPVC.Spec.VolumeAttributesClassName = relayVol.VolumeAttributesClassName
 				}
 				if cluster.Status.ID != "" {
@@ -88,7 +88,7 @@ func PVCBuilder() common.PVCBuilder[*v1alpha1.DMWorker] {
 			additionalPVCs := coreutil.PVCs[scope.DMWorker](
 				cluster,
 				additionalDMWorker,
-				coreutil.EnableVAC(fg.Enabled(meta.VolumeAttributesClass)),
+				coreutil.EnableVAC(fg.IsEnabled(meta.VolumeAttributesClass)),
 				coreutil.PVCPatchFunc(func(_ *v1alpha1.Volume, pvc *corev1.PersistentVolumeClaim) {
 					if cluster.Status.ID != "" {
 						pvc.Labels[v1alpha1.LabelKeyClusterID] = cluster.Status.ID

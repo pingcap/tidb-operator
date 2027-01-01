@@ -25,6 +25,7 @@ import (
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/compare"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/podutil"
@@ -71,7 +72,7 @@ func TaskStatus(state *ReconcileContext, c client.Client) task.Task {
 		}
 
 		// If UseTiKVReadyAPI is enabled, no need to retry, just wait until pod is ready
-		if !state.FeatureGates().Enabled(metav1alpha1.UseTiKVReadyAPI) {
+		if !features.ForObject[scope.TiKV](state.Cluster(), state.Object()).IsEnabled(metav1alpha1.UseTiKVReadyAPI) {
 			// pod available cannot be watched so that we have to retry
 			if !ready && state.IsStoreReady && podutil.IsReady(pod) {
 				return task.Retry(storeStatusStabilizationSeconds*time.Second).

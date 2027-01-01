@@ -40,6 +40,7 @@ import (
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
 	tikvcfg "github.com/pingcap/tidb-operator/v2/pkg/configs/tikv"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/reloadable"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	tikvapi "github.com/pingcap/tidb-operator/v2/pkg/tikvapi/v1"
@@ -126,8 +127,8 @@ func readyWorkerGroups(workers TiKVWorkerState) sets.Set[string] {
 }
 
 func desiredWorkerAttachments(state State, ready sets.Set[string]) coreutil.WorkerGroupAttachments {
-	fg := state.FeatureGates()
-	if !fg.Enabled(metav1alpha1.TiKVWorkerScaleToZero) || !fg.Enabled(metav1alpha1.TiKVConfigHotReload) {
+	fg := features.ForObject[scope.TiKV](state.Cluster(), state.Object())
+	if !fg.IsEnabled(metav1alpha1.TiKVWorkerScaleToZero) || !fg.IsEnabled(metav1alpha1.TiKVConfigHotReload) {
 		return nil
 	}
 	desired := make(coreutil.WorkerGroupAttachments)
@@ -178,7 +179,7 @@ func TaskConfigMap(
 			return task.Fail().With("tikv config cannot be decoded: %v", err)
 		}
 		ready := readyWorkerGroups(state.TiKVWorker())
-		if err := cfg.Overlay(state.Cluster(), state.Object(), state.FeatureGates(), ready); err != nil {
+		if err := cfg.Overlay(state.Cluster(), state.Object(), features.ForObject[scope.TiKV](state.Cluster(), state.Object()), ready); err != nil {
 			return task.Fail().With("cannot generate tikv config: %v", err)
 		}
 
@@ -308,7 +309,7 @@ func checkConfigReloadPreconditions(
 	cache *ConfigReloadCache,
 ) (task.Result, bool) {
 	tikv := state.Object()
-	if !state.FeatureGates().Enabled(metav1alpha1.TiKVConfigHotReload) {
+	if !features.ForObject[scope.TiKV](state.Cluster(), state.Object()).IsEnabled(metav1alpha1.TiKVConfigHotReload) {
 		cache.Delete(state.Key())
 		if clearConfigReloadCond(tikv) {
 			state.SetStatusChanged()

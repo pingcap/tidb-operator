@@ -41,8 +41,6 @@ type state struct {
 
 	statusChanged bool
 	pdmsProtected bool
-
-	stateutil.WithFeatureGates
 }
 
 type State interface {
@@ -53,7 +51,6 @@ type State interface {
 	stateutil.RWStatusChanged
 	stateutil.RWInstanceSlice[*v1alpha1.TSO]
 	stateutil.RWRevision
-	stateutil.RWFeatureGates
 
 	SetPDMSProtected(bool)
 	PDMSProtected() bool

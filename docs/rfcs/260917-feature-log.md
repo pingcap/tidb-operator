@@ -6,7 +6,8 @@
 - [Generation and tests](#generation-and-tests)
 - [Lint entry point](#lint-entry-point)
 - [Append-only lint](#append-only-lint)
-- [Constructing feature gates](#constructing-feature-gates)
+- [Resolving feature gates](#resolving-feature-gates)
+- [Startup compatibility check](#startup-compatibility-check)
 - [Restart requirements](#restart-requirements)
 - [Cluster status checkpoint](#cluster-status-checkpoint)
 <!-- /toc -->
@@ -152,30 +153,38 @@ logs still fail. If another PR uses
 the next revision first, update the target baseline and move this PR's new entries
 to the next index. Re-run CI against the latest target commit before merging.
 
-## Constructing feature gates
+## Resolving feature gates
 
-`NewFromHash(hash)` reconstructs the default-enabled gates at the requested
-revision. Empty and unknown hashes return errors, rather than falling back to the
-current defaults.
+Use `features.ForCluster(cluster).IsEnabled(name)` for cluster decisions.
+An entry in `spec.featureGates` enables the gate unless it sets `enabled: false`.
+An omitted entry uses the current definition's default.
 
-There are three gate configurations:
+Use `features.ForObject[scope.PD](cluster, pd).IsEnabled(name)` for a Group
+or Instance, selecting the corresponding scope. When the object's
+`spec.features` includes `FeatureModification`, that list is the complete
+snapshot for the object. Otherwise the object follows the Cluster. This lets
+instances use different snapshots during a rolling update.
 
-- Group/Instance gates (`NewFromObject` and `NewFromFeatures`) use only their complete
-  `spec.features` lists. They never read defaults.
-- Default gates are constructed once in `defaultGates`. Historical defaults are
-  available through `NewFromHash(hash)`.
-- Cluster gates (`NewFromCluster`) use `spec.featureGates` as overrides over current
-  defaults. `NewFromClusterWithHash` uses the defaults from a specific historical hash.
+Both helpers read the underlying slices directly. Reconciliation state stores
+no gate cache. `coreutil.EnabledFeatures` materializes the Cluster's effective
+enabled list for propagation and sync checks.
 
-Cluster feature entries have an optional `enabled` field with default true.
-Omitting an entire feature uses its default; including `{name: FeatureA}` enables
-it, and `{name: FeatureA, enabled: false}` disables it. Overrides are copied by
-value so caller mutations cannot affect constructed gates or shared defaults.
+## Startup compatibility check
 
-`ClusterFeatures` materializes the effective enabled list for propagation to
-Groups/Instances, including default-enabled features and excluding explicit false
-entries. `coreutil.EnabledFeatures` uses this same resolution, so propagation,
-sync checks, and runtime decisions agree.
+After CRD setup and before starting controllers, the operator reads all Clusters
+directly from the API server, including paused Clusters. It applies each
+Cluster's explicit settings to both the definitions identified by
+`status.featureGatesHash` and the current definitions. For Clusters without a
+checkpoint it treats unconfigured gates as previously disabled. An unknown
+nonempty hash or a failure to list Clusters blocks startup.
+
+If effective values would change, the operator exits and reports the affected
+Clusters and gates. The check never updates a Cluster. For a gate that will
+default to enabled, explicitly enable it with the previous operator and wait
+for the rollout to finish before upgrading. If the gate must stay disabled,
+pin it with `enabled: false`. Both choices make the effective value independent
+of the new default. If required by Cluster validation, enable
+`FeatureModification` in a separate update first.
 
 ## Restart requirements
 

@@ -112,7 +112,7 @@ level = "info"`),
 	}
 
 	cfg := &Config{}
-	err := cfg.Overlay(cluster, tikv, features.NewFromFeatures(nil), nil)
+	err := cfg.Overlay(cluster, tikv, features.Features{}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "[::]:20160", cfg.Server.Addr)
 	assert.Equal(t, "basic-tikv-0.basic-tikv-peer.ns1:20160", cfg.Server.AdvertiseAddr)
@@ -253,7 +253,7 @@ func TestOverlayRemoteWorkers(t *testing.T) {
 				gateFeatures = []metav1alpha1.Feature{metav1alpha1.IndependentKVEngineWorker}
 			}
 
-			require.NoError(t, cfg.Overlay(cluster, tikv, features.NewFromFeatures(gateFeatures), nil))
+			require.NoError(t, cfg.Overlay(cluster, tikv, features.Features(gateFeatures), nil))
 			assert.Equal(t, tc.wantRemoteCoprocessorAddr, cfg.KVEngine.RemoteCoprocessorAddr)
 			assert.Equal(t, &tc.wantRemoteWorkerAddr, cfg.KVEngine.RemoteWorkerAddr)
 			assert.Equal(t, &tc.wantRemoteCompactorAddr, cfg.DFS.RemoteCompactorAddr)
@@ -285,7 +285,7 @@ func TestOverlayWithoutRemoteWorkersPreservesAbsentCoprocessorAddr(t *testing.T)
 	require.NoError(t, decoder.Decode([]byte(`[dfs]
 remote-compactor-addr = "configured-compactor"
 `), cfg))
-	require.NoError(t, cfg.Overlay(cluster, tikv, features.NewFromFeatures(nil), nil))
+	require.NoError(t, cfg.Overlay(cluster, tikv, features.Features{}, nil))
 
 	data, err := encoder.Encode(cfg)
 	require.NoError(t, err)
@@ -304,7 +304,7 @@ func TestWorkerGroupRoutingWhenOnlyDefaultGroupIsReady(t *testing.T) {
 		if independent {
 			fs = append(fs, metav1alpha1.IndependentKVEngineWorker)
 		}
-		fg := features.NewFromFeatures(fs)
+		fg := features.Features(fs)
 		decoder, encoder := toml.Codec[Config]()
 		cfg := &Config{}
 		require.NoError(t, decoder.Decode(nil, cfg))
@@ -328,9 +328,9 @@ func TestWorkerAddressesWhenCoprocessorDisabled(t *testing.T) {
 		Worker:      v1alpha1.WorkerReference{Name: "default"},
 		Coprocessor: &v1alpha1.CoprocessorReference{Name: "copr", Enabled: ptr.To(false)},
 	}
-	fg := features.NewFromFeatures([]metav1alpha1.Feature{
+	fg := features.Features{
 		metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload, metav1alpha1.IndependentKVEngineWorker,
-	})
+	}
 	for _, input := range []string{"", `[kvengine]
 remote-worker-addr = "worker"
 remote-coprocessor-addr = "copr"
@@ -360,9 +360,9 @@ remote-compactor-addr = "compactor"
 func TestOverlayPreservesUnmanagedWorkerAddresses(t *testing.T) {
 	cluster := &v1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Namespace: "ns"}}
 	kv := &v1alpha1.TiKV{ObjectMeta: metav1.ObjectMeta{Name: "kv-0", Namespace: "ns"}}
-	fg := features.NewFromFeatures([]metav1alpha1.Feature{
+	fg := features.Features{
 		metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload,
-	})
+	}
 	decoder, encoder := toml.Codec[Config]()
 	cfg := &Config{}
 	require.NoError(t, decoder.Decode([]byte(`[kvengine]
@@ -385,7 +385,7 @@ func TestOverlayWorkerScaleToZeroRequiresHotReload(t *testing.T) {
 	kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{
 		Worker: v1alpha1.WorkerReference{Name: "default"},
 	}
-	fg := features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero})
+	fg := features.Features{metav1alpha1.TiKVWorkerScaleToZero}
 	cfg := &Config{}
 	require.ErrorContains(t, cfg.Overlay(cluster, kv, fg, nil), "TiKVWorkerScaleToZero requires TiKVConfigHotReload")
 }

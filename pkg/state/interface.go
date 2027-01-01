@@ -20,7 +20,6 @@ import (
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	pdv1 "github.com/pingcap/tidb-operator/v2/pkg/timanager/apis/pd/v1"
 )
@@ -168,17 +167,4 @@ type WStore interface {
 type RWStore interface {
 	Store
 	WStore
-}
-
-type FeatureGates interface {
-	FeatureGates() features.Gates
-}
-
-type WFeatureGates interface {
-	SetFeatureGates(features.Gates)
-}
-
-type RWFeatureGates interface {
-	FeatureGates
-	WFeatureGates
 }

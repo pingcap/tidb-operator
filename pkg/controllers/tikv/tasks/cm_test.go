@@ -91,7 +91,7 @@ func newFakeTiKVClientManager(cli tikvapi.TiKVClient, registerErr error) tikvm.T
 }
 
 func readyPodForTiKV(cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV) *corev1.Pod {
-	pod := newPod(cluster, tikv, nil, features.NewFromFeatures(tikv.Spec.Features))
+	pod := newPod(cluster, tikv, nil)
 	pod.Status.Phase = corev1.PodRunning
 	pod.Status.Conditions = []corev1.PodCondition{
 		{
@@ -233,8 +233,6 @@ func TestTaskConfigMap(t *testing.T) {
 				fc.WithError("patch", "*", errors.NewInternalError(fmt.Errorf("fake internal err")))
 			}
 
-			task.RunTask(ctx, common.TaskContextFeatureGates(c.state))
-
 			res, done := task.RunTask(ctx, TaskConfigMap(c.state, fc, nil, nil))
 			assert.Equal(tt, c.expectedStatus.String(), res.Status().String(), res.Message())
 			assert.False(tt, done, c.desc)
@@ -255,11 +253,10 @@ func TestTaskConfigMap(t *testing.T) {
 func renderedConfigSHA256(t *testing.T, cluster *v1alpha1.Cluster, tikv *v1alpha1.TiKV) string {
 	t.Helper()
 	st := &state{cluster: cluster, tikv: tikv}
-	task.RunTask(context.Background(), common.TaskContextFeatureGates(st))
 	cfg := tikvcfg.Config{}
 	decoder, encoder := toml.Codec[tikvcfg.Config]()
 	require.NoError(t, decoder.Decode([]byte(tikv.Spec.Config), &cfg))
-	require.NoError(t, cfg.Overlay(cluster, tikv, st.FeatureGates(), nil))
+	require.NoError(t, cfg.Overlay(cluster, tikv, features.ForObject[scope.TiKV](st.Cluster(), st.Object()), nil))
 	data, err := encoder.Encode(&cfg)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
@@ -472,7 +469,7 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 			desc: "pod not ready invalidates stale cache and waits for pod ready event",
 			tikv: newHotReloadTiKV(changedConfig, v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload),
 			pod: func() *corev1.Pod {
-				p := newPod(cluster, newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload), nil, features.NewFromFeatures([]metav1alpha1.Feature{metav1alpha1.TiKVConfigHotReload}))
+				p := newPod(cluster, newHotReloadTiKV("", v1alpha1.ConfigUpdateStrategyHotReload, metav1alpha1.TiKVConfigHotReload), nil)
 				p.Status.Phase = corev1.PodPending
 				return p
 			}(),
@@ -715,7 +712,6 @@ func TestTaskConfigMapHotReload(t *testing.T) {
 				tikv:    tc.tikv.DeepCopy(),
 				pod:     tc.pod.DeepCopy(),
 			}
-			task.RunTask(context.Background(), common.TaskContextFeatureGates(st))
 			rtx := &ReconcileContext{
 				State: st,
 			}
@@ -806,7 +802,6 @@ func TestConfigReloadAfterRollbackAndContainerRestart(t *testing.T) {
 	pod.UID = "first"
 	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: v1alpha1.ContainerNameTiKV, ContainerID: "container-1"}}
 	st := &state{key: client.ObjectKeyFromObject(kv), cluster: cluster, tikv: kv, pod: pod}
-	task.RunTask(context.Background(), common.TaskContextFeatureGates(st))
 
 	shaA := renderedConfigSHA256(t, cluster, kv)
 	mounted, running := shaA, shaA
@@ -888,7 +883,6 @@ func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 		tikv:    tikv.DeepCopy(),
 		pod:     pod.DeepCopy(),
 	}
-	task.RunTask(context.Background(), common.TaskContextFeatureGates(st1))
 	rtx1 := &ReconcileContext{State: st1}
 	res1, _ := task.RunTask(context.Background(), TaskConfigMap(rtx1, fc, kvcm, cache, rec))
 	assert.Equal(t, task.SRetry, res1.Status())
@@ -907,7 +901,6 @@ func TestTaskConfigMapHotReloadStableTransportErrorMessage(t *testing.T) {
 		tikv:    rtx1.Object().DeepCopy(),
 		pod:     pod.DeepCopy(),
 	}
-	task.RunTask(context.Background(), common.TaskContextFeatureGates(st2))
 	rtx2 := &ReconcileContext{State: st2}
 	res2, _ := task.RunTask(context.Background(), TaskConfigMap(rtx2, fc, kvcm, cache, rec))
 	assert.Equal(t, task.SRetry, res2.Status())
@@ -976,7 +969,6 @@ prefix = "data"
 	kv.ResourceVersion = "1"
 	pod := readyPodForTiKV(cluster, kv)
 	st := &state{key: client.ObjectKeyFromObject(kv), cluster: cluster, tikv: kv, pod: pod}
-	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
 	cli := &fakeTiKVClient{onReload: func(_ context.Context, want string) (*tikvapi.ReloadConfigResult, error) {
 		return &tikvapi.ReloadConfigResult{AppliedSHA256: want}, nil
 	}}
@@ -1073,7 +1065,6 @@ prefix = "data"
 
 	// A disabled gate must preserve static addresses without listing workers.
 	cluster.Spec.FeatureGates = []metav1alpha1.FeatureGate{{Name: metav1alpha1.TiKVConfigHotReload}}
-	task.RunTask(t.Context(), common.TaskContextFeatureGates(st))
 	res := run()
 	require.Equal(t, task.SComplete, res.Status(), res.Message())
 	require.NotContains(t, kv.Annotations, coreutil.AnnoKeyWorkerGroupAttachments)
@@ -1094,7 +1085,6 @@ func TestAcknowledgeWorkerDrainOnlyAfterReload(t *testing.T) {
 	kv.Spec.Offline = ptr.To(true)
 	pod := readyPodForTiKV(cluster, kv)
 	rc := &ReconcileContext{State: &state{cluster: cluster, tikv: kv, pod: pod}}
-	task.RunTask(ctx, common.TaskContextFeatureGates(rc))
 	wg := fake.FakeObj[v1alpha1.TiKVWorkerGroup]("wg")
 	wg.UID = "group"
 	wg.Generation = 3
@@ -1173,7 +1163,6 @@ func TestDisableHotReloadClearsWorkerAttachments(t *testing.T) {
 				fc.WithError("patch", "tikvs", stderrors.New("patch failed"))
 			}
 			rc := &ReconcileContext{State: &state{cluster: fake.FakeObj[v1alpha1.Cluster]("tc"), tikv: kv}}
-			rc.SetFeatureGates(features.NewFromFeatures(nil))
 			res, _ := task.RunTask(t.Context(), TaskConfigMap(rc, fc, nil, NewConfigReloadCache()))
 			require.Equal(t, tc.want, res.Status(), res.Message())
 			var got v1alpha1.TiKV
@@ -1207,9 +1196,9 @@ func TestWorkerAttachmentsFollowEffectiveRouting(t *testing.T) {
 	}
 	s.TiKVWorker().SetGroupSlice(groups)
 	fg := []metav1alpha1.Feature{metav1alpha1.TiKVWorkerScaleToZero, metav1alpha1.TiKVConfigHotReload}
-	s.SetFeatureGates(features.NewFromFeatures(fg))
+	kv.Spec.Features = append(fg, metav1alpha1.FeatureModification)
 	require.ElementsMatch(t, []string{"copr", "compact"}, slices.Collect(maps.Keys(desiredWorkerAttachments(s, nil))))
-	s.SetFeatureGates(features.NewFromFeatures(append(fg, metav1alpha1.IndependentKVEngineWorker)))
+	kv.Spec.Features = append(kv.Spec.Features, metav1alpha1.IndependentKVEngineWorker)
 	require.ElementsMatch(t, []string{"worker", "compact"}, slices.Collect(maps.Keys(desiredWorkerAttachments(s, nil))))
 }
 
@@ -1250,7 +1239,6 @@ func TestWorkerAttachmentTransition(t *testing.T) {
 				kv.Spec.RemoteWorkers = &v1alpha1.TiKVRemoteWorkers{Worker: v1alpha1.WorkerReference{Name: wg.Name}}
 			}
 			rc := &ReconcileContext{State: &state{cluster: cluster, tikv: kv, pod: readyPodForTiKV(cluster, kv)}}
-			rc.SetFeatureGates(features.NewFromFeatures(kv.Spec.Features))
 			rc.TiKVWorker().SetGroupSlice([]*v1alpha1.TiKVWorkerGroup{wg})
 			rc.TiKVWorker().SetInstanceSlice([]*v1alpha1.TiKVWorker{readyWorker(cluster.Name, wg.Name)})
 			fc := client.NewFakeClient(kv)

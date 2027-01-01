@@ -26,6 +26,7 @@ import (
 	metav1alpha1 "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
 	coreutil "github.com/pingcap/tidb-operator/v2/pkg/apiutil/core/v1alpha1"
 	"github.com/pingcap/tidb-operator/v2/pkg/client"
+	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	"github.com/pingcap/tidb-operator/v2/pkg/utils/task/v3"
 )
@@ -39,8 +40,8 @@ func TaskService(state State, c client.Client) task.Task {
 			return task.Fail().With("%s", fmt.Sprintf("can't create headless service of pd: %v", err))
 		}
 
-		fg := state.FeatureGates()
-		if !fg.Enabled(metav1alpha1.MultiPDGroup) {
+		fg := features.ForObject[scope.PDGroup](state.Cluster(), state.Object())
+		if !fg.IsEnabled(metav1alpha1.MultiPDGroup) {
 			svc := newInternalService(pdg)
 			if err := c.Apply(ctx, svc); err != nil {
 				return task.Fail().With("%s", fmt.Sprintf("can't create internal service of pd: %v", err))

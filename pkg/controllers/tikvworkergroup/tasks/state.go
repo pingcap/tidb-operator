@@ -18,8 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pingcap/tidb-operator/api/v2/core/v1alpha1"
-	meta "github.com/pingcap/tidb-operator/api/v2/meta/v1alpha1"
-	"github.com/pingcap/tidb-operator/v2/pkg/features"
 	"github.com/pingcap/tidb-operator/v2/pkg/runtime/scope"
 	stateutil "github.com/pingcap/tidb-operator/v2/pkg/state"
 )
@@ -44,9 +42,7 @@ type state struct {
 	statusChanged        bool
 	waitingForTiKVDetach bool
 
-	tikvs        stateutil.WithInstanceSlice[*v1alpha1.TiKV]
-	clusterGates features.Gates
-	stateutil.WithFeatureGates
+	tikvs stateutil.WithInstanceSlice[*v1alpha1.TiKV]
 }
 
 type State interface {
@@ -57,7 +53,6 @@ type State interface {
 	stateutil.RWStatusChanged
 	stateutil.RWInstanceSlice[*v1alpha1.TiKVWorker]
 	stateutil.RWRevision
-	stateutil.RWFeatureGates
 	TiKV() TiKVState
 	WaitingForTiKVDetach() bool
 	SetWaitingForTiKVDetach(bool)
@@ -66,7 +61,6 @@ type State interface {
 type TiKVState interface {
 	stateutil.Cluster
 	stateutil.RWInstanceSlice[*v1alpha1.TiKV]
-	FeatureGates(*v1alpha1.TiKV) features.Gates
 }
 
 type tikvState struct {
@@ -108,7 +102,6 @@ func (s *state) SetInstanceSlice(ws []*v1alpha1.TiKVWorker) {
 
 func (s *state) SetCluster(cluster *v1alpha1.Cluster) {
 	s.cluster = cluster
-	s.clusterGates = features.NewFromCluster(cluster.Spec.FeatureGates)
 }
 
 func (s *state) IsStatusChanged() bool {
@@ -139,13 +132,4 @@ func (s *state) SetWaitingForTiKVDetach(waiting bool) {
 
 func (s *state) TiKV() TiKVState {
 	return tikvState{parent: s, RWInstanceSlice: &s.tikvs}
-}
-
-// Feature rollouts can leave a TiKV on different gates than its worker group.
-func (s tikvState) FeatureGates(kv *v1alpha1.TiKV) features.Gates {
-	gates := features.NewFromObject[scope.TiKV](kv)
-	if gates.Enabled(meta.FeatureModification) {
-		return gates
-	}
-	return s.parent.clusterGates
 }
